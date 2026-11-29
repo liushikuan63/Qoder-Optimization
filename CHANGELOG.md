@@ -9,13 +9,15 @@ During the 0.x line, minor versions may contain breaking changes.
 ### 中文摘要
 - 补强前端设计扩展的技术栈适配、品牌与真实内容边界、组件状态、无障碍和浏览器验收要求，纠正颜色与响应式布局示例及门禁结果解释。
 - 修复响应式预览覆盖项目文件、重复刷新、错误 URL 崩溃和多 iframe 连接阻塞；加入精确宽高、缩放布局与 Windows 截图命令回归，部分截图失败返回失败状态。
-- 完善素材表单提交、移动导航焦点和动画偏好处理；恢复 taste-skill 与 Impeccable 的上游许可和第三方通知，并检查核心包及素材包的许可保留。
+- 完善素材表单提交、移动导航与标签页键盘语义、动画偏好和可卸载生命周期；恢复 taste-skill 与 Impeccable 的上游许可和第三方通知，并检查核心包及素材包的许可保留。
+- 加固 Impeccable Windows 启动器参数传递；素材维护 CLI 与截图工具验证最终主文档状态、隔离浏览器配置并在失败时清理自有子进程。
 - 修正跨技能文档引用的目录与白名单归属，避免有效参考误报，同时继续拦截真实缺失引用。
 
 ### English Summary
 - Strengthen frontend stack, brand/content, component-state, accessibility and browser-verification guidance; correct color/responsive examples and gate-result semantics.
 - Fix preview file replacement, reload loops, malformed-URL crashes and multi-frame connection starvation. Cover exact viewport sizes, scaled layout and portable screenshot invocation; report partial captures as failures.
-- Improve material form submission, mobile navigation focus and motion preferences. Restore upstream taste-skill/Impeccable licenses and notices and enforce their presence in core and material distribution.
+- Improve material form submission, mobile navigation and tab keyboard semantics, motion preferences and disposable lifecycles. Restore upstream taste-skill/Impeccable licenses and notices and enforce their presence in core and material distribution.
+- Harden the Impeccable Windows launcher; asset-maintenance and screenshot CLIs validate final main-document status, isolate browser profiles and clean up their owned child processes on failure.
 - Resolve linked skill documents and exemptions in their owning skill, preventing false missing-reference reports without suppressing real broken links.
 
 ## [0.2.9] - 2026-11-29

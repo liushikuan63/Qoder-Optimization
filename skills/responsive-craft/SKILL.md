@@ -218,8 +218,9 @@ the latest run, including total failure. Previous reports are archived in `histo
 images remain available. Read the manifest for current paths and recorded PNG dimensions/SHA256.
 Each PNG must pass chunk CRC, compressed-data, scanline and requested-dimension checks. Any
 requested capture failure returns nonzero; HTTP errors, navigation/selector timeouts and cleanup
-failure also fail. Final document HTTP status is checked after readiness; a new document during
-capture is rejected. A partial report shows only this run's successful captures.
+failure also fail. Final document HTTP status is checked after readiness. A navigation during the
+readiness wait is checked again for the new document's status and readiness; navigation during the
+screenshot capture is rejected. A partial report shows only this run's successful captures.
 
 `--before` writes a baseline under `before/`. Capture before and after with the same URL, widths,
 height, selector, timeout and provider/browser settings. A comparison requires a completed matching

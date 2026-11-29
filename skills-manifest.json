@@ -76,7 +76,7 @@
   {
    "name": "design-taste-frontend",
    "tier": "library",
-   "files": 44,
+   "files": 46,
    "optionalAssets": "design-assets"
   },
   {
@@ -182,7 +182,7 @@
   {
    "name": "impeccable",
    "tier": "library",
-   "files": 66
+   "files": 67
   },
   {
    "name": "injected-context-slimming",
