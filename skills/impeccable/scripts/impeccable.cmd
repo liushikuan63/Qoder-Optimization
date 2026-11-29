@@ -1,14 +1,16 @@
 @echo off
-setlocal
+setlocal DisableDelayedExpansion
 rem Impeccable launcher (Windows). Runs bin\windows-<arch>\impeccable.exe next
 rem to this file, else a cached or freshly downloaded engine binary.
 rem
-rem Structure notes (this file is exercised by dry parsing and string-level
-rem tests, not yet on a real Windows machine):
+rem Qoder-Optimization local adaptation (2026-11-29): preserve literal arguments
+rem and require an exact engine handshake. launcher-windows.test.js exercises
+rem real cmd.exe/certutil with inert native fixtures; no live engine/download.
+rem Structure notes:
 rem - No multi-line parenthesized blocks: cmd expands %var% at block parse
 rem   time, which made the old download path read back empty %url%/%cached%.
-rem   Linear goto flow keeps every expansion on its own line, and avoids
-rem   delayed expansion eating ! characters in user arguments.
+rem   Linear goto flow keeps every expansion on its own line. Explicitly
+rem   disabling inherited delayed expansion preserves ! in paths and arguments.
 rem - The unversioned user binary and the PATH candidate are validated with
 rem   the engine-probe handshake (see :probe) so the retired 3.x npm CLI,
 rem   whose bin is also named impeccable, is never exec'd. The sibling binary
@@ -93,10 +95,10 @@ goto run
 :no_cache
 
 if defined IMPECCABLE_LAUNCHER_PROBE goto download
-rem The first impeccable on PATH, resolved once so the probe and the run see
-rem the same file. A batch shim (npm writes impeccable.cmd) must run under
-rem call to return here (#1240), and call expands % in the arguments a second
-rem time; a real binary runs directly so a target such as a%20b reaches it intact.
+rem The first impeccable on PATH, resolved once so the probe and run see
+rem the same file. Only the probe needs CALL to return here (#1240). The final
+rem batch execution intentionally transfers control: CALL would expand percent
+rem escapes such as a%20b twice. The shim returns to our caller with its status.
 set "path_bin="
 rem where also lists npm's extensionless POSIX shim, which cmd cannot run:
 rem take the first match with a runnable extension.
@@ -106,13 +108,7 @@ for /f "delims=" %%c in ('where impeccable 2^>nul') do if not defined path_bin f
 if not defined path_bin goto download
 call :probe "%path_bin%"
 if not "%probe_ok%"=="1" goto download
-for %%k in ("%path_bin%") do set "path_ext=%%~xk"
-if /I "%path_ext%"==".cmd" goto path_shim
-if /I "%path_ext%"==".bat" goto path_shim
 "%path_bin%" %*
-exit /b %errorlevel%
-:path_shim
-call "%path_bin%" %*
 exit /b %errorlevel%
 
 :download
@@ -299,10 +295,10 @@ call "%~1" engine-probe >"%probe_tmp%" 2>nul
 set "probe_err=%ERRORLEVEL%"
 set "IMPECCABLE_LAUNCHER_PROBE="
 if not "%probe_err%"=="0" goto probe_done
-findstr /b /c:"impeccable-engine" "%probe_tmp%" >nul 2>nul
-if errorlevel 1 goto probe_done
-set "probe_ok=1"
-for /f "usebackq tokens=2" %%v in ("%probe_tmp%") do if not defined probe_version set "probe_version=%%v"
+rem Read the version from the same exact two-token handshake line. Prefixes,
+rem a missing version, and trailing tokens must not validate an unrelated CLI.
+for /f "usebackq tokens=1,2,*" %%a in ("%probe_tmp%") do if "%%a"=="impeccable-engine" if not "%%b"=="" if "%%c"=="" if not defined probe_version set "probe_version=%%b"
+if defined probe_version set "probe_ok=1"
 :probe_done
 del "%probe_tmp%" >nul 2>nul
 exit /b 0
