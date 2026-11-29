@@ -4,6 +4,20 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 During the 0.x line, minor versions may contain breaking changes.
 
+## [0.2.8] - 2026-11-29
+
+### 中文摘要
+- 继承 0.2.7 的触发稳定性、hook 升级与 MCP 事务保护；0.2.7 因 Windows 门禁失败未发布附件，保留原标签，不覆盖历史资产。
+- 将 Windows ACL 子进程的 PowerShell 模块路径限制在系统目录，显式导入系统 Utility 模块并关闭自动加载；仅隔离子进程，不修改宿主或系统设置。
+- ACL 子进程失败提供白名单错误码、阶段、退出状态、信号及耗时，不透传原始错误、配置值或安全描述符；保留 5 秒超时、失败拒绝与不自动重放的边界。
+- 补齐模块路径隔离、超时、异常输出和隐私保护回归；ACL 测试夹具沿用相同隔离，保留现有权限、继承标志、并发冲突与回滚判据。
+
+### English Summary
+- Carry forward the trigger, hook-upgrade and transactional MCP safeguards from 0.2.7. Its Windows gate failed before assets were published; the existing tag remains unchanged.
+- Fence each Windows ACL subprocess to system PowerShell modules, explicitly import the built-in Utility module and disable automatic module loading without changing host or system settings.
+- Diagnose ACL failures using allowlisted codes, phases, exit states, signals and elapsed time without exposing raw errors, settings or security descriptors. Keep the five-second deadline, fail-closed behavior and no automatic replay.
+- Add module-isolation, timeout, malformed-output and privacy regression coverage; apply the same isolation to ACL fixtures without weakening permission, inheritance, conflict or rollback checks.
+
 ## [0.2.7] - 2026-11-28
 
 ### 中文摘要

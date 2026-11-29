@@ -75,9 +75,16 @@ const identity = (stat) => `${stat.dev}:${stat.ino}`;
 // Owner/Group/Access 不含 SACL（不请求额外特权）；SDDL 保留 DACL 的继承/保护标志。
 const SECURITY_COMMAND = Buffer.from(`
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 try {
+  [Console]::Error.WriteLine('MCP_SECURITY_PHASE=bootstrap')
+  $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
+  Import-Module ([IO.Path]::Combine($PSHOME, 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1')) -ErrorAction Stop
+  $PSModuleAutoLoadingPreference = 'None'
+  [Console]::Error.WriteLine('MCP_SECURITY_PHASE=decode')
   $request = ConvertFrom-Json $env:MCP_TOGGLE_SECURITY_REQUEST
   $sections = [System.Security.AccessControl.AccessControlSections]'Access, Owner, Group'
+  [Console]::Error.WriteLine('MCP_SECURITY_PHASE=read')
   $acl = [System.IO.File]::GetAccessControl($request.file, $sections)
   if ($request.operation -eq 'copy') {
     if ($acl.GetSecurityDescriptorSddlForm($sections) -cne $request.before) { exit 2 }
@@ -89,11 +96,14 @@ try {
       if ($acl.GetOwner($sidType) -ne $copy.GetOwner($sidType)) { $acl.SetOwner($copy.GetOwner($sidType)) }
       if ($acl.GetGroup($sidType) -ne $copy.GetGroup($sidType)) { $acl.SetGroup($copy.GetGroup($sidType)) }
       $acl.SetSecurityDescriptorSddlForm($request.descriptor, [System.Security.AccessControl.AccessControlSections]::Access)
+      [Console]::Error.WriteLine('MCP_SECURITY_PHASE=copy')
       [System.IO.File]::SetAccessControl($request.file, $acl)
     }
+    [Console]::Error.WriteLine('MCP_SECURITY_PHASE=verify')
     $acl = [System.IO.File]::GetAccessControl($request.file, $sections)
     if ($acl.GetSecurityDescriptorSddlForm($sections) -cne $request.descriptor) { exit 3 }
   } elseif ($request.operation -ne 'read') { exit 4 }
+  [Console]::Error.WriteLine('MCP_SECURITY_PHASE=encode')
   [Console]::Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($acl.GetSecurityDescriptorSddlForm($sections))))
 } catch { exit 1 }
 `, 'utf16le').toString('base64');
@@ -103,14 +113,23 @@ function windowsSecurity(file, copy) {
   const root = process.env.SystemRoot;
   if (!root || !path.isAbsolute(root)) throw safeError('无法定位系统 Windows PowerShell，拒绝写入安全描述符');
   const request = { file, operation: copy ? 'copy' : 'read', ...copy };
+  const env = { ...process.env, MCP_TOGGLE_SECURITY_REQUEST: JSON.stringify(request) };
+  for (const key of Object.keys(env)) if (/^(?:PSModulePath|WinPSModulePath)$/i.test(key)) delete env[key];
+  env.PSModulePath = path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules');
+  const started = Date.now();
   const result = spawnSync(path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), [
     '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', SECURITY_COMMAND,
-  ], { encoding: 'utf8', timeout: 5000, maxBuffer: 256 * 1024, windowsHide: true,
-    env: { ...process.env, MCP_TOGGLE_SECURITY_REQUEST: JSON.stringify(request) } });
+  ], { encoding: 'utf8', timeout: 5000, maxBuffer: 256 * 1024, windowsHide: true, env });
   // 不转发子进程错误或描述符；权限不足/复制后不等价均安全拒绝，不降级继承 ACL。
   const encoded = (result.stdout || '').trim();
-  if (result.status !== 0 || !encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
-    throw safeError(`Windows 安全描述符${copy ? '复制/核验' : '读取'}失败，拒绝继续：${file}`, result.status === 2);
+  if (result.error || result.status !== 0 || !encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+    const knownCodes = ['EACCES', 'EPERM', 'ENOENT', 'ETIMEDOUT', 'ENOBUFS', 'EINVAL', 'EIO'];
+    const code = result.error ? (knownCodes.includes(result.error.code) ? result.error.code : 'PROCESS_ERROR') :
+      (Number.isInteger(result.status) && result.status !== 0 ? 'PROCESS_EXIT' : result.status === 0 ? 'PROCESS_OUTPUT' : 'PROCESS_ERROR');
+    const phase = [...String(result.stderr || '').matchAll(/^MCP_SECURITY_PHASE=(bootstrap|decode|read|copy|verify|encode)\r?$/gm)].at(-1)?.[1] || 'unknown';
+    const signal = ['SIGTERM', 'SIGKILL', 'SIGINT', 'SIGBREAK'].includes(result.signal) ? result.signal : 'none';
+    const diagnostic = `code=${code}; phase=${phase}; status=${Number.isInteger(result.status) ? result.status : 'none'}; signal=${signal}; elapsedMs=${Date.now() - started}; timeoutMs=5000`;
+    throw safeError(`Windows 安全描述符${copy ? '复制/核验' : '读取'}失败（${diagnostic}），拒绝继续：${file}`, result.status === 2);
   }
   const descriptor = Buffer.from(encoded, 'base64').toString('utf8');
   if (copy && descriptor !== copy.descriptor) throw safeError(`CONFLICT Windows 安全描述符复制后不等价：${file}`, true);

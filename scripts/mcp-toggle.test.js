@@ -168,7 +168,14 @@ function noSecrets(result, descriptors = []) {
     assert(!output.includes(descriptor) && !output.includes(Buffer.from(descriptor, 'utf8').toString('base64')), '安全描述符不得泄露到输出');
   }
 }
-function preloadFixture() {
+function securityEnv(env) {
+  const path = require('path');
+  const copy = { ...env };
+  for (const key of Object.keys(copy)) if (/^(?:PSModulePath|WinPSModulePath)$/i.test(key)) delete copy[key];
+  copy.PSModulePath = path.join(copy.SystemRoot || copy.SYSTEMROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules');
+  return copy;
+}
+function preloadFixture(securityEnv) {
   const fs = require('fs');
   const path = require('path');
   const cp = require('child_process');
@@ -194,7 +201,10 @@ function preloadFixture() {
   function changeFixtureAcl(file) {
     const script = `
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 try {
+  Import-Module ([IO.Path]::Combine($PSHOME, 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1')) -ErrorAction Stop
+  $PSModuleAutoLoadingPreference = 'None'
   $file = $env:MCP_TOGGLE_FIXTURE_ACL_FILE
   $acl = [System.IO.File]::GetAccessControl($file)
   $acl.SetAccessRuleProtection($true, $false)
@@ -207,7 +217,7 @@ try {
 `;
     const result = spawn(path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), [
       '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64'),
-    ], { encoding: 'utf8', timeout: 10000, windowsHide: true, env: { ...process.env, MCP_TOGGLE_FIXTURE_ACL_FILE: file } });
+    ], { encoding: 'utf8', timeout: 10000, windowsHide: true, env: { ...securityEnv(process.env), MCP_TOGGLE_FIXTURE_ACL_FILE: file } });
     if (result.status !== 0) throw new Error('sandbox ACL race injector failed');
     trace('fixture-acl-changed');
   }
@@ -399,7 +409,7 @@ try {
   };
 }
 const PRELOAD = path.join(ROOT, 'failure-preload.cjs');
-fs.writeFileSync(PRELOAD, `(${preloadFixture.toString()})();\n`);
+fs.writeFileSync(PRELOAD, `(${preloadFixture.toString()})(${securityEnv.toString()});\n`);
 function injected(fixture, mode, args = ['--disable', 'dbhub', '--both', '--apply', '--json'], bytes) {
   const replacement = bytes || Buffer.from(JSON.stringify({ ...fixture.data, concurrentWriter: SECRET }, null, 2) + '\n');
   const traceFile = path.join(fixture.home, 'preload-trace.txt');
@@ -654,7 +664,10 @@ scenario('㉜ 坏 JSON/UTF-8 不泄漏内容；无尾换行保持无尾换行', 
 function fixtureAcl(fixture, file = fixture.file, protect = false) {
   const command = `
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 try {
+  Import-Module ([IO.Path]::Combine($PSHOME, 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1')) -ErrorAction Stop
+  $PSModuleAutoLoadingPreference = 'None'
   $file = $env:MCP_TOGGLE_ACL_FIXTURE
   $sections = [System.Security.AccessControl.AccessControlSections]'Access, Owner, Group'
   $acl = [System.IO.File]::GetAccessControl($file, $sections)
@@ -673,8 +686,8 @@ try {
 `;
   const result = spawnSync(path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), [
     '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64'),
-  ], { encoding: 'utf8', timeout: 10000, windowsHide: true, env: { ...fixture.env, MCP_TOGGLE_ACL_FIXTURE: file, MCP_TOGGLE_ACL_PROTECT: String(protect) } });
-  assert.equal(result.status, 0, 'sandbox ACL helper must succeed');
+  ], { encoding: 'utf8', timeout: 10000, windowsHide: true, env: { ...securityEnv(fixture.env), MCP_TOGGLE_ACL_FIXTURE: file, MCP_TOGGLE_ACL_PROTECT: String(protect) } });
+  assert.equal(result.status, 0, `sandbox ACL helper must succeed (code=${result.error?.code || 'none'}; status=${result.status}; signal=${result.signal || 'none'})`);
   return JSON.parse(result.stdout.replace(/^﻿/, ''));
 }
 function windowsScenario(label, fn) {
