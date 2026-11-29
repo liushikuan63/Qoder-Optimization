@@ -10,7 +10,7 @@ argument-hint: "[audit|build|preview]"
 > Windows 通过 `rundll32.exe` 传参打开浏览器，不经命令解释器。自动化取证时设 `RESPONSIVE_PREVIEW_NO_OPEN=1`，用宿主已有浏览器打开打印的 URL，避免抢占前台；`RESPONSIVE_PREVIEW_PORT=<port>` 可指定起始端口。
 > 预览仅监听 `127.0.0.1`；专用路由 `/__responsive_preview__` 提供预览壳，不在目标目录复制、覆盖或删除 HTML。畸形编码和根目录外路径/符号链接会被拒绝；仅用于本地预览。
 > 预览壳独占 SSE 连接，iframe 不重复连接；握手不刷新页面，离页关闭、返回重连，文件变更才触发刷新。
-> `scripts/snapshot.js` 依赖 `dev-browser` CLI，先检查当前环境是否可用。缺失时使用已有浏览器截图能力并记录未执行范围；不自动安装依赖。
+> `scripts/snapshot.js` 默认使用 `dev-browser` CLI。显式传入 `--browser <Chrome-or-Edge-executable>` 或设置 `RESPONSIVE_BROWSER` 时，改用内置 Node/CDP 捕获；不自动安装依赖。默认 provider 和原生浏览器均不可用时，记录未执行范围，不把手动截图冒充为脚本产物。
 > 需要用户拍板的分叉沿用 AskUserQuestion，未安装时用文本给出 2–3 个备选。
 
 Implement responsive design that works across all viewports — compensating for the lack of a visual canvas by making deliberate decisions upfront.

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createProfile, removeProfile } from './chrome-profile.mjs';
+import { cleanupChrome, createProfile, removeProfile, terminateChild } from './chrome-profile.mjs';
 
 test('simultaneous capture runs preserve the supplied directory and other runs', t => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'taste-profile-'));
@@ -46,6 +46,42 @@ test('profile cleanup refuses a different ordinary directory at the same path', 
   fs.writeFileSync(path.join(run, 'sentinel'), 'not this run');
   assert.throws(() => removeProfile(run), /replaced/);
   assert.equal(fs.readFileSync(path.join(run, 'sentinel'), 'utf8'), 'not this run');
+});
+
+test('failed Windows taskkill falls back to the owned child process', () => {
+  for (const runTaskkill of [
+    () => ({ status: 5 }),
+    () => ({ error: new Error('taskkill unavailable'), status: null }),
+  ]) {
+    let kills = 0;
+    terminateChild({ pid: 123, kill: signal => { assert.equal(signal, 'SIGKILL'); kills++; } }, { platform: 'win32', runTaskkill });
+    assert.equal(kills, 1);
+  }
+  let kills = 0;
+  terminateChild({ pid: 123, kill: () => { kills++; } }, { platform: 'win32', runTaskkill: () => ({ status: 0 }) });
+  assert.equal(kills, 0, 'successful process-tree cleanup does not send a second signal');
+});
+
+test('effects cleanup failure sets a nonzero exit status and preserves replaced profiles', async t => {
+  t.mock.method(console, 'warn', () => {});
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'taste-profile-cleanup-error-'));
+  const previousExitCode = process.exitCode;
+  t.after(() => {
+    process.exitCode = previousExitCode;
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+  const run = createProfile(base);
+  fs.renameSync(run, run + '-moved');
+  fs.mkdirSync(run);
+  fs.writeFileSync(path.join(run, 'sentinel'), 'preserve');
+  process.exitCode = 0;
+  const cleaned = await cleanupChrome(run, { pid: 123, exitCode: 0, signalCode: null });
+  assert.equal(cleaned, false);
+  assert.equal(process.exitCode, 1);
+  assert.equal(fs.readFileSync(path.join(run, 'sentinel'), 'utf8'), 'preserve');
+  process.exitCode = 2;
+  assert.equal(await cleanupChrome(run, { pid: 123, exitCode: 0, signalCode: null }), false);
+  assert.equal(process.exitCode, 2, 'cleanup failure must preserve an existing failure status');
 });
 
 test('a capture watchdog exiting the process cleans only its child and owned profile', t => {

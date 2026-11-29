@@ -49,7 +49,8 @@
   screen is as tall as consistency.mjs takes it: 1440x900, 1024x768, a tablet upright (820x1180,
   768x1024) and a phone (390x844), so a hero sized to the screen is shot as that device shows it.
 */
-import { createProfile, removeProfile, spawnChrome } from './chrome-profile.mjs';
+import { createProfile, closeChrome, spawnChrome } from './chrome-profile.mjs';
+import { createMainDocumentGuard } from './navigation-status.mjs';
 import { createStaticHandler } from './local-static.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -317,6 +318,8 @@ const child = await spawnChrome(profile, findChrome, ['--headless=new', `--user-
 const kill = () => { if (child.exitCode != null) return; try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { try { child.kill(); } catch { /* gone */ } } };
 const noTiles = !!opt('no-tiles'), tilesDir = opt('tiles', null);
 const guard = setTimeout(() => { console.error('shoot: timed out'); kill(); process.exit(2); }, noTiles ? 300000 : 480000); // screens wait for their pictures and effects: a long page needs the time
+let requestClose = null;
+let browserClosed = false;
 
 try {
   let port = null;
@@ -331,16 +334,23 @@ try {
   const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
   const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
   const S = async (m, p) => { const r = await send(m, p, sessionId); if (r.error) throw new Error(`${m}: ${r.error.message}`); return r.result; };
+  requestClose = () => send('Browser.close');
   const ev = async x => (await S('Runtime.evaluate', { expression: x, awaitPromise: true, returnByValue: true })).result.value;
   subs.push(m => { if (m.method === 'Runtime.exceptionThrown') logs.push('exception: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0]); });
   await S('Page.enable'); await S('Runtime.enable');
+  const navigation = createMainDocumentGuard({
+    send: S,
+    subscribe: handler => { subs.push(handler); return () => { const i = subs.indexOf(handler); if (i >= 0) subs.splice(i, 1); }; },
+    sessionId,
+  });
+  await navigation.enable();
   await S('Emulation.setDeviceMetricsOverride', { width: W, height: VH, deviceScaleFactor: 1, mobile: W < 600 });
   const media = [];
   if (opt('reduced')) media.push({ name: 'prefers-reduced-motion', value: 'reduce' });
   if (opt('dark')) media.push({ name: 'prefers-color-scheme', value: 'dark' });
   if (media.length) await S('Emulation.setEmulatedMedia', { features: media });
   const loaded = new Promise(r => subs.push(m => { if (m.method === 'Page.loadEventFired') r(); }));
-  await S('Page.navigate', { url });
+  await navigation.navigate(url);
   await Promise.race([loaded, sleep(20000)]);
   await ev(`new Promise(r => { const t = performance.now(); (function w() { if (document.documentElement.dataset.ready || performance.now() - t > 6000) r(); else setTimeout(w, 50); })(); })`);
   await ev('document.fonts ? document.fonts.ready.then(() => 1) : 1');
@@ -399,7 +409,12 @@ try {
   // a WebGL ground or object on screen (mounted as it came into view) gets one more settle and two frames to draw its
   // first picture, so it is not shot as its bare ground
   const fxWait = `(() => { const on = [...document.querySelectorAll("canvas, [data-fx], [data-fx-mounted], [data-object], [data-scene], [data-big-scene]")].some(e => { const r = e.getBoundingClientRect(); return r.width > 40 && r.height > 40 && r.bottom > 0 && r.top < innerHeight; }); return on ? new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => r(1))), ${settle})) : 0; })()`;
-  const grab = async () => { const { data } = await S('Page.captureScreenshot', { format: 'png' }); return decodePNG(Buffer.from(data, 'base64')); };
+  const grab = async () => {
+    const before = await navigation.assertCurrent();
+    const { data } = await S('Page.captureScreenshot', { format: 'png' });
+    await navigation.assertUnchanged(before);
+    return decodePNG(Buffer.from(data, 'base64'));
+  };
   // the first screen, as the visitor lands on it
   await at(0);
   for (const s of (await ev(picsIn)) || []) slow.add(s);
@@ -453,7 +468,8 @@ try {
     const top = await snap(g);
     if (top > g || top + VH <= g) { const end = covered.find(([a]) => a > g)?.[0] ?? HI; gaps.push([g, end]); cover(g, end); }
   }
-  try { await Promise.race([send('Browser.close'), sleep(3000)]); } catch { /* closing */ }
+  await closeChrome(profile, child, requestClose);
+  browserClosed = true;
   const px = Buffer.alloc(W * HI * 4);
   for (const [top, img] of shots) {
     const rows = Math.min(img.h, HI - top);
@@ -470,8 +486,9 @@ try {
   process.exitCode = 1;
 } finally {
   clearTimeout(guard);
-  await sleep(400);
-  kill();
-  try { removeProfile(profile); } catch (error) { console.warn('shoot: profile cleanup: ' + error.message); }
+  if (!browserClosed) {
+    try { await closeChrome(profile, child, requestClose); }
+    catch (error) { console.warn('shoot: profile cleanup: ' + error.message); }
+  }
   server?.close();
 }

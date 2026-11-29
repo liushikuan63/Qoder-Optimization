@@ -32,13 +32,13 @@
   or other product page gets an empty deal (exit 0), so the caller places no effect (house rule: effects fit the trade). --quiet leaves out the focal grounds (meta "focal": true: a sphere,
   a beam, peaks), for slots that carry a big UI window, a screenshot or text.
 */
-import { createProfile, removeProfile, spawnChrome } from './chrome-profile.mjs';
+import { createProfile, cleanupChrome, spawnChrome } from './chrome-profile.mjs';
+import { createMainDocumentGuard } from './navigation-status.mjs';
 import { createStaticHandler } from './local-static.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pick as dealEffects, filterEffects, SLOTS, KINDS } from '../assets/effects/pick.js';
 import { pageKind } from './moments.mjs';
@@ -430,14 +430,7 @@ async function launch(a) {
   else args.push('--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'); // WebGL on the CPU: several GPU Chromes at once crashed an integrated GPU
   args.push('about:blank');
   const child = await spawnChrome(profile, findChrome, args, { stdio: 'ignore', windowsHide: true });
-  const close = async (cdp) => {
-    try { if (cdp) await Promise.race([cdp.send('Browser.close'), sleep(3000)]); } catch (_) { /* closing */ }
-    for (let i = 0; i < 40 && child.exitCode == null; i++) await sleep(100);
-    if (child.exitCode == null) {
-      try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (_) { try { child.kill(); } catch (_) { /* gone */ } }
-    }
-    try { removeProfile(profile); } catch (error) { console.warn('effects: profile cleanup: ' + error.message); }
-  };
+  const close = cdp => cleanupChrome(profile, child, cdp ? () => cdp.send('Browser.close') : null);
   let cdp;
   try {
     let port = null;
@@ -464,15 +457,22 @@ async function launch(a) {
     await S('Page.enable');
     await S('Runtime.enable');
     await S('Log.enable');
+    const navigation = createMainDocumentGuard({
+      send: S,
+      subscribe: handler => cdp.on(handler),
+      sessionId,
+    });
+    await navigation.enable();
     await S('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: +(a.dpr || 1), mobile: false });
     if (a.reduced) await S('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     const evalJS = async (expr) => (await S('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result.value;
     const goto = async (url) => {
       const loaded = new Promise(res => cdp.on(m => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired') res(); }));
-      await S('Page.navigate', { url });
+      await navigation.navigate(url);
       await Promise.race([loaded, sleep(15000)]);
+      return navigation.assertCurrent();
     };
-    return { cdp, S, evalJS, goto, logs, close: () => close(cdp), w, h, pid: child.pid };
+    return { cdp, S, evalJS, goto, navigation, logs, close: () => close(cdp), w, h, pid: child.pid };
   } catch (error) {
     await close(cdp);
     throw error;
@@ -503,8 +503,10 @@ async function shot(a) {
       await b.S('Emulation.setDeviceMetricsOverride', { width: b.w, height, deviceScaleFactor: +(a.dpr || 1), mobile: false });
     }
     await sleep(+(a.wait || 1500));
+    const capturedDocument = await b.navigation.assertCurrent();
     const rep = await b.evalJS(FX_REPORT);
     const { data } = await b.S('Page.captureScreenshot', { format: 'png' });
+    await b.navigation.assertUnchanged(capturedDocument);
     fs.mkdirSync(path.dirname(path.resolve(a.out)), { recursive: true });
     fs.writeFileSync(a.out, Buffer.from(data, 'base64'));
     console.log(`saved ${a.out}`);
@@ -512,7 +514,7 @@ async function shot(a) {
       // --zoom "x,y,w,h" [--factor 3]: also save an enlarged crop (nearest neighbour) as <out>-zoom.png
       const [x, y, zw, zh] = String(a.zoom).split(',').map(Number);
       const f = +(a.factor || 3);
-      await b.goto('about:blank');
+      await b.navigation.navigateAboutBlank();
       const url = await b.evalJS(`new Promise(res => { const im = new Image(); im.onload = () => {
         const c = document.createElement('canvas'); c.width = ${zw * f}; c.height = ${zh * f};
         const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
@@ -535,6 +537,7 @@ async function perf(a) {
   try {
     await b.goto(a.url);
     await sleep(+(a.wait || 1500));
+    const measuredDocument = await b.navigation.assertCurrent();
     const r = await b.evalJS(`new Promise(res => {
       const d = []; let last = 0; const end = performance.now() + ${secs * 1000};
       function f(t) { if (last) d.push(t - last); last = t; if (t < end) requestAnimationFrame(f); else {
@@ -543,6 +546,7 @@ async function perf(a) {
       } }
       requestAnimationFrame(f);
     })`);
+    await b.navigation.assertUnchanged(measuredDocument);
     const rep = await b.evalJS(FX_REPORT);
     console.log(JSON.stringify({ url: a.url, size: `${b.w}x${b.h}`, ...r, renderer: rep.renderer, fx: rep.fx }, null, 1));
     if (b.logs.length) console.log('console:\n  ' + b.logs.slice(0, 12).join('\n  '));

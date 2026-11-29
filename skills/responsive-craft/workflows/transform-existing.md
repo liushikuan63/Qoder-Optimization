@@ -132,7 +132,7 @@ Run the pre-flight scan (ai-failure-patterns.md) against the change before prese
 
 Load `references/testing-checklist.md` for the 10-point check and priority viewport list.
 
-**Snapshot comparison (optional):** For before/after documentation, use `node ${CLAUDE_SKILL_DIR}/scripts/snapshot.js <url> --before` before fixing, then `node ${CLAUDE_SKILL_DIR}/scripts/snapshot.js <url>` after fixing to generate a visual comparison.
+**Snapshot comparison (optional):** From the repository root, use `node "skills/responsive-craft/scripts/snapshot.js" <url> --before` before fixing, then run `node "skills/responsive-craft/scripts/snapshot.js" <url>` after fixing to generate a visual comparison. For an installed skill, replace the path with its actual directory and quote it; do not assume a host-specific skill-directory variable exists.
 
 After implementing fixes:
 
@@ -157,7 +157,7 @@ Remaining concerns: [list any, or "none"]
 
 > Want me to open a live responsive preview in your browser? You'll see 375px, 768px, 1024px, and 1440px side by side — you can scroll and navigate each one independently.
 
-If they accept, run `node ${CLAUDE_SKILL_DIR}/scripts/preview.js <url>`.
+If they accept, run `node "skills/responsive-craft/scripts/preview.js" <url>` from the repository root. For an installed skill, replace that path with the actual skill directory and quote it.
 
 ---
 

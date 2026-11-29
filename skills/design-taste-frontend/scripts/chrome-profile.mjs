@@ -12,10 +12,7 @@ let exitHooks = false;
 function cleanupActive() {
   for (const [run, child] of active) {
     if (child.pid && child.exitCode === null && child.signalCode === null) {
-      if (process.platform === 'win32') {
-        const result = spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
-        if (result.error) { try { child.kill('SIGKILL'); } catch {} }
-      } else { try { child.kill('SIGKILL'); } catch {} }
+        terminateChild(child);
     }
     try { removeProfile(run); }
     catch (error) { console.error('Chrome profile cleanup: ' + error.message); }
@@ -50,9 +47,71 @@ export function removeProfile(run) {
   if (!stat.isDirectory() || stat.isSymbolicLink() || fs.realpathSync(run) !== state.real || stat.dev !== state.dev || stat.ino !== state.ino) {
     throw new Error('Browser profile directory was replaced; refusing cleanup');
   }
-  fs.rmSync(run, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  fs.rmSync(run, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   state.removed = true;
   active.delete(run);
+}
+
+function waitForExit(child, timeoutMs) {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
+  return new Promise(resolve => {
+    const done = value => {
+      clearTimeout(timer);
+      child.removeListener('exit', onExit);
+      resolve(value);
+    };
+    const onExit = () => done(true);
+    const timer = setTimeout(() => done(false), timeoutMs);
+    child.once('exit', onExit);
+  });
+}
+
+// Close only the Chrome child started for this owned profile. Wait for the
+// process tree to release profile locks before deleting the owned directory.
+export async function closeChrome(profile, child, requestClose = null) {
+  if (requestClose) {
+    await new Promise(resolve => {
+      const timer = setTimeout(resolve, 1500);
+      Promise.resolve().then(requestClose).then(
+        () => { clearTimeout(timer); resolve(); },
+        () => { clearTimeout(timer); resolve(); },
+      );
+    });
+  }
+
+  if (!await waitForExit(child, 4000)) terminateChild(child);
+  if (!await waitForExit(child, 5000)) {
+    terminateChild(child);
+  }
+  if (!await waitForExit(child, 2000)) throw new Error(`Chrome process ${child.pid ?? '(unknown)'} did not exit; profile retained at ${profile}`);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  removeProfile(profile);
+}
+
+export function terminateChild(child, { platform = process.platform, runTaskkill = (args, options) => spawnSync('taskkill.exe', args, options) } = {}) {
+  if (platform === 'win32' && child.pid) {
+    let result;
+    try { result = runTaskkill(['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 }); }
+    catch (error) { result = { error }; }
+    if (!result || result.error || result.status !== 0) {
+      try { child.kill('SIGKILL'); } catch { /* already gone */ }
+    }
+    return;
+  }
+  try { child.kill('SIGKILL'); } catch { /* already gone */ }
+}
+
+// effects.mjs historically logged cleanup errors and could then exit successfully.
+// Keep cleanup best-effort during an existing failure, but never let it report green.
+export async function cleanupChrome(profile, child, requestClose = null) {
+  try {
+    await closeChrome(profile, child, requestClose);
+    return true;
+  } catch (error) {
+    console.warn('Chrome profile cleanup: ' + error.message);
+    if (!process.exitCode) process.exitCode = 1;
+    return false;
+  }
 }
 
 // Resolve the executable inside this boundary too: failed discovery or spawn must

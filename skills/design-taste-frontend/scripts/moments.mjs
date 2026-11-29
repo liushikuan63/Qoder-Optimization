@@ -50,8 +50,9 @@
   state so load and enter moments are caught fresh. Files: <out>/<id>-<w>-<state>.png and a contact
   sheet <out>/index.html. Chrome is closed by its own PID.
 */
-import { createProfile, removeProfile, spawnChrome } from './chrome-profile.mjs';
+import { createProfile, closeChrome, spawnChrome } from './chrome-profile.mjs';
 import { createStaticHandler } from './local-static.mjs';
+import { createMainDocumentGuard } from './navigation-status.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -349,6 +350,8 @@ async function cmdShoot(a) {
     `--window-size=${W0},${H0}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
   const kill = () => { if (child.exitCode != null) return; try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { try { child.kill(); } catch { /* gone */ } } };
   const guard = setTimeout(() => { console.error('shoot: timed out'); kill(); process.exit(2); }, 20 * 60 * 1000);
+  let requestClose = null;
+  let browserClosed = false;
   const report = [];
   try {
     let dport = null;
@@ -363,6 +366,7 @@ async function cmdShoot(a) {
     const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
     const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
     const S = async (m, p) => { const r = await send(m, p, sessionId); if (r.error) throw new Error(`${m}: ${r.error.message}`); return r.result; };
+    requestClose = () => send('Browser.close');
     const ev = async x => (await S('Runtime.evaluate', { expression: x, awaitPromise: true, returnByValue: true })).result.value;
     let logs = [];
     subs.push(m => {
@@ -371,6 +375,12 @@ async function cmdShoot(a) {
       if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) logs.push(`${m.params.type}: ${m.params.args.map(x => x.value ?? x.description ?? '').join(' ').slice(0, 200)}`);
     });
     await S('Page.enable'); await S('Runtime.enable');
+    const navigation = createMainDocumentGuard({
+      send: S,
+      subscribe: handler => { subs.push(handler); return () => { const i = subs.indexOf(handler); if (i >= 0) subs.splice(i, 1); }; },
+      sessionId,
+    });
+    await navigation.enable();
     if (a.reduced) await S('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     let loaded;
     subs.push(m => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired' && loaded) loaded(); });
@@ -383,7 +393,7 @@ async function cmdShoot(a) {
           logs = [];
           const url = `http://127.0.0.1:${port}/${m.demo || `assets/moments/${m.id}/demo.html`}`;
           const waitLoad = new Promise(r => { loaded = r; });
-          await S('Page.navigate', { url });
+          const originalDocument = await navigation.navigate(url);
           await Promise.race([waitLoad, sleep(15000)]);
           await ev(`new Promise(r => { const t = performance.now(); (function w() { if (document.documentElement.dataset.momentsReady != null || performance.now() - t > 6000) r(); else setTimeout(w, 30); })(); })`);
           await ev('document.fonts ? document.fonts.ready.then(() => 1) : 1');
@@ -414,7 +424,9 @@ async function cmdShoot(a) {
             }
           }
           await sleep(spec.wait ?? 400);
+          const beforeCapture = await navigation.assertUnchanged(originalDocument);
           const { data } = await S('Page.captureScreenshot', { format: 'png' });
+          await navigation.assertUnchanged(beforeCapture);
           const name = `${m.id}-${W}-${st}${a.reduced ? '-reduced' : ''}.png`;
           fs.writeFileSync(path.join(out, name), Buffer.from(data, 'base64'));
           if (a.probe && a.probe !== true) { try { console.log(`  probe: ${JSON.stringify(await ev(String(a.probe)))}`); } catch (e) { console.log(`  probe failed: ${e.message}`); } }
@@ -431,17 +443,21 @@ async function cmdShoot(a) {
         }
       }
     }
-    try { await Promise.race([send('Browser.close'), sleep(3000)]); } catch { /* closing */ }
+    await closeChrome(profile, child, requestClose);
+    browserClosed = true;
   } catch (e) {
     console.error('shoot:', e.message);
     process.exitCode = 1;
   } finally {
     clearTimeout(guard);
-    await sleep(300);
-    kill();
-    try { removeProfile(profile); } catch (error) { console.warn('moments: profile cleanup: ' + error.message); }
+    if (!browserClosed) {
+      try { await closeChrome(profile, child, requestClose); }
+      catch (error) { console.warn('moments: profile cleanup: ' + error.message); }
+    }
     srv.close();
   }
+  // A failed first navigation has no screenshot to present as an empty sheet.
+  if (!report.length) return;
   // contact sheet
   const byMoment = new Map();
   report.forEach(r => { if (!byMoment.has(r.id)) byMoment.set(r.id, []); byMoment.get(r.id).push(r); });

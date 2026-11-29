@@ -262,6 +262,12 @@ Read `copy.md`, `copy-voice.md`, `system.md`, `layout-v4.md` and `sections.md` i
    Local servers bind to `127.0.0.1`, reject malformed URLs, and keep symlinks and directory
    junctions inside the selected physical root. Then:
 
+    `effects.mjs shot/perf`, `shoot.mjs`, and `moments.mjs shoot` verify the final main-document
+    navigation before producing an image or metrics. HTTP errors, refused connections, and a failed
+    client-side redirect must return nonzero; a redirect that ends on a successful document is valid.
+    Retry only after fixing the navigation cause, and distinguish main-document failure from a
+    failed secondary asset reported by `consistency.mjs`.
+
    ```bash
    node <skill>/scripts/copy-lint.mjs index.html --kind <kind>
    node <skill>/scripts/consistency.mjs index.html --widths 1440,1024,820,768,390 --rhythm-widths 1440,820,768,390 --profile <dir> --page <kind> --category "<what is sold>" --primary "<main action>"
