@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
-const { verifyDelivery, downloadDelivery } = require('./verify-delivery.js');
+const { verifyDelivery, validateManifest, downloadDelivery } = require('./verify-delivery.js');
 const root = path.resolve(__dirname, '..');
 const hash = b => crypto.createHash('sha256').update(b).digest('hex');
 
@@ -16,10 +16,10 @@ async function fixture(body) {
   const manifest = { tag: 'v0.0.4', package: name, commit: 'a'.repeat(40), epoch: 1700000000, artifacts: [], files: {} };
   const blobs = new Map();
   try {
-    for (const [group, relative, text] of [['core', 'README.md', 'approved core'], ['offline', 'mcp/offline/tool.bin', 'approved offline']]) {
+    for (const [group, relative, text] of [['core', 'README.md', 'approved core'], ['offline', 'mcp/offline/tool.bin', 'approved offline'], ['design-assets', 'skills/design-taste-frontend/assets/system.css', 'approved design']]) {
       const input = path.join(dir, group, name), file = path.join(input, relative);
       fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text);
-      const asset = name + (group === 'offline' ? '-offline' : '') + '.zip';
+      const asset = name + (group === 'core' ? '' : '-' + group) + '.zip';
       const result = spawnSync(process.execPath, [path.join(root, 'scripts/pack-folder.js'), input, path.join(dir, asset)], { encoding: 'utf8' });
       assert.equal(result.status, 0, result.stderr);
       const bytes = fs.readFileSync(path.join(dir, asset)), sha = hash(bytes);
@@ -45,8 +45,8 @@ async function fixture(body) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-test('core and optional offline assets verify as a disjoint complete partition', () => fixture(f => {
-  assert.deepEqual(verifyDelivery(f.manifest, f.dir), { tag: 'v0.0.4', commit: 'a'.repeat(40), files: 2, artifacts: 2, verified: true });
+test('core, offline and design assets verify as a disjoint complete partition', () => fixture(f => {
+  assert.deepEqual(verifyDelivery(f.manifest, f.dir), { tag: 'v0.0.4', commit: 'a'.repeat(40), files: 3, artifacts: 3, verified: true });
   fs.appendFileSync(path.join(f.dir, f.manifest.artifacts[1].name), 'tampered');
   assert.throws(() => verifyDelivery(f.manifest, f.dir), /hash or size/);
 }));
@@ -59,11 +59,26 @@ test('missing or overlapping artifact members never report success', () => fixtu
   assert.throws(() => verifyDelivery(f.manifest, f.dir));
 }));
 
+test('design partition rejects misplaced members while allowing historical bundled assets', () => fixture(f => {
+  const misplaced = structuredClone(f.manifest);
+  [misplaced.artifacts[0].files, misplaced.artifacts[2].files] = [misplaced.artifacts[2].files, misplaced.artifacts[0].files];
+  assert.throws(() => validateManifest(misplaced), /partition/);
+  const legacy = structuredClone(f.manifest);
+  legacy.artifacts[0].files.push(...legacy.artifacts.pop().files);
+  assert.equal(validateManifest(legacy).length, 2);
+  legacy.tag = 'v0.2.9';
+  legacy.package = 'Qoder-Optimization-0.2.9';
+  for (const artifact of legacy.artifacts) artifact.name = artifact.name.replace('0.0.4', '0.2.9');
+  assert.throws(() => validateManifest(legacy), /partition/);
+  fs.appendFileSync(path.join(f.dir, f.manifest.artifacts[2].name), 'tampered design');
+  assert.throws(() => verifyDelivery(f.manifest, f.dir), /hash or size/);
+}));
+
 test('download resolves metadata, receives network bytes and verifies before marking complete', () => fixture(async f => {
   const dir = path.join(f.dir, 'download');
   const result = await downloadDelivery(f.manifest, dir, 'example/repository', { gh: f.gh, wait: async () => {} });
   assert.equal(result.verified, true);
-  assert.equal(f.calls.filter(c => c[1].includes('/releases/assets/')).length, 4);
+  assert.equal(f.calls.filter(c => c[1].includes('/releases/assets/')).length, 6);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'download-state.json'))).completed, true);
   const count = f.calls.length;
   await downloadDelivery(f.manifest, dir, 'example/repository', { gh: f.gh, wait: async () => {} });

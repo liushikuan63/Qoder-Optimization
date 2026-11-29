@@ -89,8 +89,8 @@ function publishRelease({ repo, tag, dest, gh = officialGh, root = process.cwd()
   const name = 'Qoder-Optimization-' + tag.slice(1);
   if (evidence.tag !== tag || evidence.package !== name || !/^[a-f0-9]{40}$/.test(evidence.commit || '')) throw new Error('build provenance does not match release');
   const artifacts = evidence.artifacts;
-  if (!Array.isArray(artifacts) || !artifacts.length || artifacts.length > 2 || artifacts[0].name !== name + '.zip' ||
-      new Set(artifacts.map(a => a.name)).size !== artifacts.length || artifacts.some(a => ![name + '.zip', name + '-offline.zip'].includes(a.name))) throw new Error('invalid build artifact list');
+  if (!Array.isArray(artifacts) || !artifacts.length || artifacts.length > 3 || artifacts[0].name !== name + '.zip' ||
+      new Set(artifacts.map(a => a.name)).size !== artifacts.length || artifacts.some(a => !['.zip', '-offline.zip', '-design-assets.zip'].some(suffix => a.name === name + suffix))) throw new Error('invalid build artifact list');
   const assets = artifacts.flatMap(artifact => [artifact.name, artifact.name + '.sha256']);
   for (const artifact of artifacts) {
     if (sha256(path.join(dest, artifact.name)) !== artifact.sha256 ||

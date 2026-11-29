@@ -73,6 +73,76 @@ test('installer help reports the actual complete-profile hook count', t => {
   assert.deepEqual(fs.readdirSync(f.client), []);
 });
 
+function designAssetsFixture(t) {
+  const f = fixture(t);
+  const entry = { id: 'skill:design-taste-frontend', name: 'design-taste-frontend', category: 'skill', tier: 'library', status: 'shipped', source: 'skills/design-taste-frontend', description: 'Optional design assets fixture', install: { mode: 'copy-skill', tier: 'library' } };
+  for (const pkg of [f.old, f.next]) {
+    const catalog = JSON.parse(fs.readFileSync(pkg.catalog, 'utf8'));
+    catalog.entries.push(entry);
+    fs.writeFileSync(pkg.catalog, JSON.stringify(catalog));
+    const skill = path.join(pkg.root, entry.source);
+    fs.mkdirSync(path.join(skill, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: design-taste-frontend\ndescription: Optional design assets fixture\n---\nRules remain without assets.\n');
+    fs.writeFileSync(path.join(skill, 'scripts/probe.cjs'), 'process.stdout.write(require("node:fs").readFileSync(require("node:path").join(__dirname, "../assets/system.css")));\n');
+  }
+  const asset = path.join(f.next.root, entry.source, 'assets/system.css');
+  fs.mkdirSync(path.dirname(asset));
+  fs.writeFileSync(asset, 'body { color: black; }\n');
+  const runDesign = (pkg, args) => spawnSync(process.execPath, [installer, '--profile', 'routing', '--client-root', f.client, '--catalog', pkg.catalog, '--install', entry.id, '--json', ...args], { env: f.env, encoding: 'utf8', input: '', timeout: 120000 });
+  return { ...f, runDesign };
+}
+
+for (const tier of ['library', 'core']) test('design assets can be added after core-only install without changing ' + tier + ' tier', t => {
+  const f = designAssetsFixture(t);
+  const initial = f.runDesign(f.old, ['--yes', ...(tier === 'core' ? ['--resident', 'skill:design-taste-frontend'] : [])]);
+  assert.equal(initial.status, 0, initial.stdout + initial.stderr);
+  const skill = path.join(f.client, tier === 'core' ? 'skills' : 'skills-library', 'design-taste-frontend');
+  assert.equal(fs.existsSync(path.join(skill, 'SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(skill, 'assets')), false);
+  const preview = f.runDesign(f.next, ['--dry-run', '--previous-catalog', f.old.catalog]);
+  assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+  assert.equal(JSON.parse(preview.stdout).plan.items.find(item => item.id === 'skill:design-taste-frontend').action, 'UPDATE');
+  assert.equal(fs.existsSync(path.join(skill, 'assets')), false);
+  const update = f.runDesign(f.next, ['--yes', '--previous-catalog', f.old.catalog]);
+  assert.equal(update.status, 0, update.stdout + update.stderr);
+  assert.equal(fs.readFileSync(path.join(skill, 'assets/system.css'), 'utf8'), 'body { color: black; }\n');
+  assert.equal(fs.existsSync(path.join(f.client, tier === 'core' ? 'skills-library' : 'skills', 'design-taste-frontend')), false);
+  const probe = spawnSync(process.execPath, [path.join(skill, 'scripts/probe.cjs')], { env: f.env, encoding: 'utf8' });
+  assert.equal(probe.status, 0, probe.stderr);
+  assert.equal(probe.stdout, 'body { color: black; }\n');
+});
+
+test('design add-on installation preserves local edits instead of forcing replacement', t => {
+  const f = designAssetsFixture(t);
+  const initial = f.runDesign(f.old, ['--yes']);
+  assert.equal(initial.status, 0, initial.stdout + initial.stderr);
+  const file = path.join(f.client, 'skills-library/design-taste-frontend/SKILL.md');
+  fs.appendFileSync(file, '\nLocal design guidance.\n');
+  const local = fs.readFileSync(file, 'utf8');
+  const preview = f.run(['--dry-run', '--previous-catalog', f.old.catalog, '--json']);
+  assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+  assert.equal(JSON.parse(preview.stdout).plan.items.find(item => item.id === 'skill:design-taste-frontend').action, 'REVIEW_UPDATE');
+  const result = f.runDesign(f.next, ['--yes', '--previous-catalog', f.old.catalog]);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /需要先审阅本地差异/);
+  assert.equal(fs.readFileSync(file, 'utf8'), local);
+  assert.equal(fs.existsSync(path.join(path.dirname(file), 'assets')), false);
+});
+
+test('a merged design package cold-installs the assets and a later core-only update removes them', t => {
+  const f = designAssetsFixture(t);
+  const initial = f.runDesign(f.next, ['--yes']);
+  assert.equal(initial.status, 0, initial.stdout + initial.stderr);
+  const asset = path.join(f.client, 'skills-library/design-taste-frontend/assets/system.css');
+  assert.equal(fs.existsSync(asset), true);
+  fs.appendFileSync(path.join(f.old.root, 'skills/design-taste-frontend/SKILL.md'), '\nUpdated design rules without materials.\n');
+  const update = f.runDesign(f.old, ['--yes', '--previous-catalog', f.next.catalog]);
+  assert.equal(update.status, 0, update.stdout + update.stderr);
+  assert.equal(JSON.parse(update.stdout).plan.items.find(item => item.id === 'skill:design-taste-frontend').action, 'UPDATE');
+  assert.equal(fs.existsSync(asset), false);
+  assert.equal(fs.existsSync(path.join(path.dirname(path.dirname(asset)), 'SKILL.md')), true);
+});
+
 function mcpToggleFixture(t) {
   const sources = ['commands/mcp-toggle.md', ...['mcp-toggle.cjs', 'backup-file.js', 'client-root.js', 'capability-roots.cjs'].map(name => 'scripts/' + name)];
   const frozen = new Map(sources.map(source => [source, fs.readFileSync(path.join(root, source))]));

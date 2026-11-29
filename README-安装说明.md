@@ -1,4 +1,4 @@
-# Qoder-Optimization-0.2.8 安装说明
+# Qoder-Optimization-0.2.9 安装说明
 
 ## 包内容与落点
 
@@ -40,6 +40,28 @@ node scripts/install-package.cjs --yes --install skill:parallel-orchestration --
 - `routing`：安装规则提醒、能力规划与检索依赖，合并唯一 `UserPromptSubmit` 接线（新装默认 `--workflow-mode model`；已有接线保留原 route/model，不强制切换），登记当前包并维护完整技能索引；冲突保留现场，不能把半套安装报成功。
 - 任务使用：相关已装能力主动提示是否用于本任务；`parallel-orchestration` 命中多模块/并行编排任务时自动触发加载与判定（派发前仍须计划确认，自动触发不等于自动派发）。已有明确指名或适用授权就读取入口执行，不重复询问。hook 不安装、不联网、不执行业务，问答与实际使用仍须宿主完成。
 - 详细偏好、更新与验收边界见[能力闭环](skills/skills-router/references/capability-lifecycle.md)。本机现役客户端是否完成真实触发须单独核验。
+
+## 前端设计素材（可选附件）
+
+自 v0.2.9 起，核心 ZIP 保留 `design-taste-frontend` 的 `SKILL.md`、规则、参考与脚本；完整 `assets/` 改由同版本 `Qoder-Optimization-<version>-design-assets.zip` 提供。源码仓库和 v0.2.8 及以前的已发布核心包仍含完整素材，旧版本没有独立素材附件。manifest 中该技能的 `files` 只统计核心文件，`optionalAssets: "design-assets"` 标记可选附件，因此合并素材前后不会产生元数据漂移。
+
+**新安装**：只阅读规则或评审现有页面时可仅装核心包。需要完整建站流程时，另取同版本素材 ZIP 及其 `.sha256`，核对摘要后将两个 ZIP 解压到同一父目录，确认内容合并到同一个 `Qoder-Optimization-<version>/skills/design-taste-frontend/assets/`，再进入该包根目录预演和安装：
+
+```powershell
+node scripts/install-package.cjs --dry-run --client-root "<客户端目录>" --install skill:design-taste-frontend
+node scripts/install-package.cjs --yes --client-root "<客户端目录>" --install skill:design-taste-frontend
+```
+
+**已安装后补素材**：不能只解压到下载目录就认为已安装技能已更新。保留原核心包目录不动，作为可信旧基线；在另一个新包目录合并同版本核心与素材，再从新目录执行：
+
+```powershell
+node scripts/install-package.cjs --dry-run --client-root "<客户端目录>" --previous-catalog "<旧包目录>/catalog.json" --install skill:design-taste-frontend
+node scripts/install-package.cjs --yes --client-root "<客户端目录>" --previous-catalog "<旧包目录>/catalog.json" --install skill:design-taste-frontend
+```
+
+主安装器保持已安装技能原有的常驻/按需层级；本地自改、额外文件或基线不明会保留为 `REVIEW_UPDATE`，应先审阅差异，不要用 `--force` 绕过。不要将素材合并进旧基线后再拿它证明本地原样。
+
+**后续升级**也要先合并新版本的素材附件，再预演整技能更新；若从未合并素材的核心包更新且触发整技能替换，原有 `assets/` 会被移除。没有完整素材时，`start.mjs`、`effects.mjs`、`photos.mjs`、`gate.mjs` 和模板复制流程可能缺依赖，只能使用规则阅读与评审模式，不得把缺失检查器算作通过。安装后的文件、脚本运行和真实浏览器建站效果分别验证。
 
 ## 完整工作流：分享包复现通用本机效果
 

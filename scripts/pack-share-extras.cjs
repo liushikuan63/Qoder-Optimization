@@ -28,6 +28,15 @@ function isPublicFile(rel) {
     PUBLIC_PATHS.includes(rel.split('/')[0]) && !PRIVATE_FILE.test(rel);
 }
 
+function hasSplitDesignAssets(version) {
+  const [major, minor, patch] = version.replace(/^v/, '').split('.').map(Number);
+  return major > 0 || minor > 2 || (minor === 2 && patch >= 9);
+}
+
+function isDesignAsset(file) {
+  return file.startsWith('skills/design-taste-frontend/assets/');
+}
+
 function filesUnder(root, rel) {
   const result = [];
   for (const name of fs.readdirSync(path.join(root, rel)).sort()) {
@@ -85,7 +94,8 @@ function metadataFor(root, options = {}) {
     const old = oldEntries.get('skill:' + skill) || {};
     const tier = oldSkills.get(skill)?.tier || old.tier || 'library';
     if (!['core', 'library'].includes(tier)) throw new Error('技能层级无效：' + skill);
-    skills.push({ ...oldSkills.get(skill), name: skill, tier, files: filesUnder(root, 'skills/' + skill).length });
+    skills.push({ ...oldSkills.get(skill), name: skill, tier, files: filesUnder(root, 'skills/' + skill).filter(file => !isDesignAsset(file)).length,
+      ...(skill === 'design-taste-frontend' ? { optionalAssets: 'design-assets' } : {}) });
     entries.push({ ...old, id: 'skill:' + skill, category: 'skill', name: skill, status: 'shipped', tier,
       description: descriptionOf(path.join(dir, 'SKILL.md')), source: 'skills/' + skill, install: { mode: 'copy-skill', tier } });
   }
@@ -136,7 +146,8 @@ function metadataFor(root, options = {}) {
     `共 ${entries.length} 条（全部为 \`shipped\`，可直接安装）：` + Object.entries(counts).map(([kind, count]) => `${kind}=${count}`).join(' / '), '',
     '- 状态：`shipped` 随包可直接装；`external` 只给官方安装方式；`template` 给合并说明。`external` / `template` 仅在收录非随包条目时出现，当前计数为 0。',
     '- 检索结果会标「本地未发现 / 与包内一致 / 内容与包内不同」；出现 `NEXT_ACTION` 时必须先询问用户是否安装/更新，未获明确选择不得写盘。',
-    '- 机器可读版：`catalog.json`。文件存在不代表已安装或已装载。', '',
+    '- 机器可读版：`catalog.json`。文件存在不代表已安装或已装载。',
+    '- `design-taste-frontend` 的规则与脚本随核心包提供；`assets/` 由同版本可选 `*-design-assets.zip` 提供，补装步骤见 `README-安装说明.md`。v0.2.8 及以前的已发布包未拆分素材。', '',
     '```bash', 'node scripts/pkg-catalog.cjs register <分享包目录>',
     'node scripts/pkg-catalog.cjs search "<关键词>"',
     'node scripts/pkg-catalog.cjs install <id>',
@@ -167,18 +178,23 @@ function metadataFor(root, options = {}) {
       if (!line.startsWith('| ' + originalVersion + ' |')) return [line];
       // 这两行是**本次发版**的编辑性摘要，生产者无法从代码推导，每次升版必须手工更新；
       // 留着上一版的文案会让 README 新版本行描述旧内容（四道包契约门禁抓不到这种漂移）。
-      const summary = row++ === 0 ? 'Stable triggers and safe hook upgrades: complete guard dependencies, ordered Stop hooks, effective timeouts, native-argv diagnostics, transactional MCP toggles, and portable UI checks' : '触发稳定性与安全升级：补齐守卫依赖、修正 Stop 顺序、贯通有效超时、识别原生 argv、保护 MCP 配置并发与回滚，并校准 UI 验证边界';
+      const summary = row++ === 0 ? 'Slim core with optional same-version frontend design assets; three-way archive and evidence checks, merge-before-install and baseline-safe add-on updates' : '设计素材独立可选包，核心保留规则与脚本；补齐三分区证据校验、同版本合并与安全补装';
       const url = 'https://github.com/liushikuan63/Qoder-Optimization/releases/';
       return [`| ${version} | ${date} | ${summary} | [zip](${url}download/v${version}/${name}-${version}.zip) · [notes](${url}tag/v${version}) |`, line];
     }).join('\n');
   }
   const offlineUrl = 'https://github.com/liushikuan63/Qoder-Optimization/releases/download/v' + version + '/' + name + '-' + version + '-offline.zip';
   readme = readme.replace(/\n<!-- offline-bundle:start -->[\s\S]*?<!-- offline-bundle:end -->\n?/g, '').trimEnd() + '\n\n<!-- offline-bundle:start -->\n### Optional offline bundle / 可选离线附件\n\nThe core ZIP excludes MCP offline binaries. Download the [offline bundle](' + offlineUrl + ') only when needed; verify its separate .sha256 and extract both ZIPs into the same directory. Links become available when that version is published.\n\n核心包不含 MCP 离线二进制；需要时单独下载离线附件，核对各自的 .sha256 后解压到同一目录。无需离线组件时只取核心包；链接仅在对应版本发布后可用。\n<!-- offline-bundle:end -->\n';
+  const designName = name + '-' + version + '-design-assets.zip';
+  const designDownload = hasSplitDesignAssets(version)
+    ? '[design assets](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v' + version + '/' + designName + ')'
+    : '`Qoder-Optimization-<version>-design-assets.zip` (next split release; not available for v0.2.8 or earlier)';
+  readme = readme.replace(/\n<!-- design-assets:start -->[\s\S]*?<!-- design-assets:end -->\n?/g, '').trimEnd() + '\n\n<!-- design-assets:start -->\n### Optional frontend design assets / 可选前端设计素材\n\nSplit builds keep the design skill rules, references and scripts in the core ZIP; photos, icons, demos, system.css, system.js and starter.html are in ' + designDownload + '. Verify its separate .sha256, then extract it beside the same-version core ZIP so both merge into one package directory. Install the skill from that merged directory. Without this attachment, use the design guidance only, not bundled templates or asset-copying commands.\n\n拆包版本另行提供素材附件；v0.2.8 及以前的已发布核心包仍内置素材，没有独立素材附件。拆包版本需要素材时，下载同版本 `*-design-assets.zip` 及 `.sha256`，校验后与核心包解压到同一父目录，合并到 `skills/design-taste-frontend/assets/`，再按安装说明安装或补装。只需规则时不必下载；源码仓库仍保留完整素材。\n<!-- design-assets:end -->\n';
   let install = readDoc('README-安装说明.md').replace(/^# Qoder-Optimization[^\n]*/, '# Qoder-Optimization-' + version + ' 安装说明');
   install = install.replace(/^包内实物：.*$/m, `包内实物：${skills.length} 个技能（${core.length} 常驻 + ${skills.length - core.length} 按需）；常驻描述 ${coreChars} 字符，全部技能描述 ${totalChars} 字符，占比 ${percentage}%。按 catalog 计算，不是接收者的已安装数量；${core.length} 只是默认起点，常驻数量由使用者按习惯在安装时与使用中决定。`);
   const oldList = readDoc('SKILLS-清单.md');
   const exclusion = oldList.indexOf('## 明确不随包');
-  const skillList = [`# ${name} - ${version} 技能清单`, '', `共 ${skills.length} 个源码随包技能：常驻 ${core.length} / 按需 ${skills.length - core.length}。机器可读版见 skills-manifest.json 与 catalog.json。`, '', '默认按需选择安装，安装时按使用习惯询问是否常驻；层级默认值与依赖以 catalog 为准，最终常驻数量由使用者决定。', '', '## 源码随包', '', ...skillEntries.map(e => '- `' + e.name + '`（' + (e.tier === 'core' ? '常驻' : '按需') + '）—— ' + e.description), '', exclusion >= 0 ? oldList.slice(exclusion).trimEnd() : '', ''].join('\n');
+  const skillList = [`# ${name} - ${version} 技能清单`, '', `共 ${skills.length} 个源码随包技能：常驻 ${core.length} / 按需 ${skills.length - core.length}。机器可读版见 skills-manifest.json 与 catalog.json。`, '', '默认按需选择安装，安装时按使用习惯询问是否常驻；层级默认值与依赖以 catalog 为准，最终常驻数量由使用者决定。', '', '- `design-taste-frontend` 的完整建站素材由同版本可选 `*-design-assets.zip` 提供；核心包保留规则、参考与脚本，安装与补装见 `README-安装说明.md`。v0.2.8 及以前的已发布包未拆分素材。', '', '## 源码随包', '', ...skillEntries.map(e => '- `' + e.name + '`（' + (e.tier === 'core' ? '常驻' : '按需') + '）—— ' + e.description), '', exclusion >= 0 ? oldList.slice(exclusion).trimEnd() : '', ''].join('\n');
   return { catalog, manifest, files: {
     VERSION: `v${version}\n${date}\n`,
     'README.md': readme,
@@ -218,7 +234,7 @@ function main(argv) {
   return check && changed.length ? 1 : 0;
 }
 
-module.exports = { PUBLIC_PATHS, PRIVATE_FILE, isPublicFile, filesUnder, scriptDirectoryFiles, descriptionOf, metadataFor };
+module.exports = { PUBLIC_PATHS, PRIVATE_FILE, isPublicFile, isDesignAsset, hasSplitDesignAssets, filesUnder, scriptDirectoryFiles, descriptionOf, metadataFor };
 if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); }
   catch (error) { console.error('PACKAGE_ERROR: ' + error.message); process.exitCode = 2; }

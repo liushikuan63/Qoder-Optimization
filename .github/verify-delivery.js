@@ -4,15 +4,20 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { archiveEntries } = require('../scripts/archive-entries.cjs');
+const { isDesignAsset, hasSplitDesignAssets } = require('../scripts/pack-share-extras.cjs');
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
 function validateManifest(manifest) {
   if (!/^v\d+\.\d+\.\d+$/.test(manifest.tag || '') || manifest.package !== 'Qoder-Optimization-' + manifest.tag.slice(1) || !/^[a-f0-9]{40}$/.test(manifest.commit || '')) throw new Error('invalid build provenance');
   const artifacts = manifest.artifacts;
-  if (!Array.isArray(artifacts) || !artifacts.length || artifacts.length > 2 || artifacts[0].name !== manifest.package + '.zip') throw new Error('invalid artifacts');
+  if (!Array.isArray(artifacts) || !artifacts.length || artifacts.length > 3 || artifacts[0].name !== manifest.package + '.zip') throw new Error('invalid artifacts');
+  const designBundle = artifacts.some(artifact => artifact.name === manifest.package + '-design-assets.zip');
   const files = [];
   for (const artifact of artifacts) {
-    if (![manifest.package + '.zip', manifest.package + '-offline.zip'].includes(artifact.name) || !/^[a-f0-9]{64}$/.test(artifact.sha256) || !Array.isArray(artifact.files)) throw new Error('invalid artifact');
+    if (!['.zip', '-offline.zip', '-design-assets.zip'].some(suffix => artifact.name === manifest.package + suffix) || !/^[a-f0-9]{64}$/.test(artifact.sha256) || !Array.isArray(artifact.files)) throw new Error('invalid artifact');
+    if (artifact.files.some(file => typeof file !== 'string' ||
+        file.startsWith('mcp/offline/') !== artifact.name.endsWith('-offline.zip') ||
+        ((designBundle || hasSplitDesignAssets(manifest.tag)) && isDesignAsset(file) !== artifact.name.endsWith('-design-assets.zip')))) throw new Error('invalid artifact partition');
     files.push(...artifact.files);
   }
   if (new Set(artifacts.map(a => a.name)).size !== artifacts.length || new Set(files).size !== files.length || JSON.stringify(files.sort()) !== JSON.stringify(Object.keys(manifest.files || {}).sort())) throw new Error('artifact file partition mismatch');

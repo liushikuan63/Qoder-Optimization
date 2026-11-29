@@ -1,6 +1,6 @@
 {
  "package_name": "Qoder-Optimization",
- "version": "0.2.8",
+ "version": "0.2.9",
  "generated": "2026-11-29",
  "skills": [
   {
@@ -76,7 +76,8 @@
   {
    "name": "design-taste-frontend",
    "tier": "library",
-   "files": 1631
+   "files": 37,
+   "optionalAssets": "design-assets"
   },
   {
    "name": "desktop-update-push-triage",

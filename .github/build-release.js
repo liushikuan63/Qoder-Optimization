@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
-const { isPublicFile } = require('../scripts/pack-share-extras.cjs');
+const { isPublicFile, isDesignAsset } = require('../scripts/pack-share-extras.cjs');
 const { checkRelease, walk } = require('./check-release.js');
 
 function run(command, args, cwd, env = process.env) {
@@ -58,7 +58,7 @@ function buildRelease({ root, tag, dest, ref = tag }) {
   if (!sourceFiles.length) throw new Error('empty release source');
   const name = 'Qoder-Optimization-' + tag.slice(1);
   fs.mkdirSync(dest, { recursive: true });
-  for (const file of [name, name + '.zip', name + '.zip.sha256', name + '-offline.zip', name + '-offline.zip.sha256', 'build.json']) {
+  for (const file of [name, name + '.zip', name + '.zip.sha256', name + '-offline.zip', name + '-offline.zip.sha256', name + '-design-assets.zip', name + '-design-assets.zip.sha256', 'build.json']) {
     if (fs.existsSync(path.join(dest, file))) throw new Error('output already exists; use a fresh directory: ' + file);
   }
   const temp = fs.mkdtempSync(path.join(dest, '.build-'));
@@ -94,8 +94,9 @@ function buildRelease({ root, tag, dest, ref = tag }) {
     fs.mkdirSync(verification);
     const artifacts = [];
     const groups = [
-      { suffix: '', files: sourceFiles.filter(file => !file.startsWith('mcp/offline/')) },
+      { suffix: '', files: sourceFiles.filter(file => !file.startsWith('mcp/offline/') && !isDesignAsset(file)) },
       { suffix: '-offline', files: sourceFiles.filter(file => file.startsWith('mcp/offline/')) },
+      { suffix: '-design-assets', files: sourceFiles.filter(isDesignAsset) },
     ].filter(group => group.files.length);
     for (const group of groups) {
       const directory = path.join(temp, group.suffix || 'core', name);

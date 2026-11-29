@@ -4,6 +4,20 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 During the 0.x line, minor versions may contain breaking changes.
 
+## [Unreleased]
+
+## [0.2.9] - 2026-11-29
+
+### 中文摘要
+- 将前端设计技能的 `assets/` 拆为同版本可选 `*-design-assets.zip`，独立提供 SHA-256；核心包保留规则、参考与脚本，源码素材及历史发布附件不变。
+- 核对核心、MCP 离线与设计素材三个归档分区互不重叠且合并完整，将素材附件纳入交付证据和发布校验，同时保留历史版本验证兼容。
+- 补齐仅规则与完整素材模式、先合并再安装、安全补装和后续升级说明；合并素材前后核心元数据一致，安装器保留已有层级并拒绝覆盖本地定制。
+
+### English Summary
+- Split `skills/design-taste-frontend/assets/` into an optional, same-version `*-design-assets.zip` with its own SHA-256; keep guidance, references and scripts in the core ZIP. Source assets and already published archives stay unchanged.
+- Verify core, MCP offline and design assets as a disjoint, complete archive partition; include the design attachment in delivery evidence and publication checks while retaining historical-release verification.
+- Document rules-only versus full-material usage, merge-before-install, baseline-safe add-on updates and upgrade retention. Keep core metadata identical before and after merging optional design assets.
+
 ## [0.2.8] - 2026-11-29
 
 ### 中文摘要

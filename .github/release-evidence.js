@@ -4,7 +4,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { sha256 } = require('./build-release.js');
 const { verifyDelivery, validateManifest } = require('./verify-delivery.js');
-const { isPublicFile } = require('../scripts/pack-share-extras.cjs');
+const { isPublicFile, hasSplitDesignAssets } = require('../scripts/pack-share-extras.cjs');
 const repository = 'liushikuan63/Qoder-Optimization';
 
 // This platform-specific companion was built separately. Verify the exact
@@ -143,8 +143,10 @@ function verifyEvidence(directory, { packageName, build, requireRelease = false 
     ...Object.fromEntries(Object.keys(automatedChecks).map(key => [key, ci ? 'passed' : 'not-run'])),
   };
   if (text !== canonical({ schema: 1, ...projection, ocr, checks, nativeAcceptance })) throw new Error('invalid public evidence fields');
-  if (requireRelease && (!ci || !ocr || artifacts.length !== 2)) {
-    throw new Error('release requires complete CI checks and both companion archives');
+  const requiredArtifacts = [packageName + '.zip', packageName + '-offline.zip'];
+  if (hasSplitDesignAssets(manifest.tag) || artifacts.some(artifact => artifact.name.endsWith('-design-assets.zip'))) requiredArtifacts.push(packageName + '-design-assets.zip');
+  if (requireRelease && (!ci || !ocr || requiredArtifacts.length !== artifacts.length || requiredArtifacts.some(name => !artifacts.some(artifact => artifact.name === name)))) {
+    throw new Error('release requires complete CI checks and all companion archives');
   }
   const result = verifyDelivery(manifest, directory);
   if (ocr) {

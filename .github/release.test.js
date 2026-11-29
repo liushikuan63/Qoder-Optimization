@@ -409,6 +409,43 @@ test('offline components are optional archives without omission or overlap', () 
   assert.equal(result.verified, true);
 }));
 
+test('design assets split without weakening core-only metadata or the archive union', () => withFixture(f => {
+  f.put('skills/design-taste-frontend/SKILL.md', '---\nname: design-taste-frontend\ndescription: Frontend design guidance\n---\n# Design\n');
+  f.put('skills/design-taste-frontend/scripts/check.cjs', 'console.log("design rules");\n');
+  f.put('skills/design-taste-frontend/assets/photos/sample.webp', 'fixture photo');
+  f.put('skills/design-taste-frontend/assets/system.css', 'body { color: black; }\n');
+  f.refresh();
+  const before = metadataFor(f.root);
+  assert.ok(!before.files['README.md'].includes('/v0.0.2/Qoder-Optimization-0.0.2-design-assets.zip'));
+  const next = metadataFor(f.root, { version: '0.2.9', date: '2026-11-29' });
+  assert.ok(next.files['README.md'].includes('/v0.2.9/Qoder-Optimization-0.2.9-design-assets.zip'));
+  assert.deepEqual(before.manifest.skills.find(skill => skill.name === 'design-taste-frontend'), {
+    name: 'design-taste-frontend', tier: 'library', files: 2, optionalAssets: 'design-assets',
+  });
+  commitFixture(f);
+  const dest = path.join(f.base, 'split-design');
+  const evidence = buildRelease({ root: f.root, tag: 'v0.0.2', ref: 'HEAD', dest });
+  assert.deepEqual(evidence.artifacts.map(artifact => artifact.name), [evidence.package + '.zip', evidence.package + '-design-assets.zip']);
+  assert.ok(evidence.artifacts[0].files.includes('skills/design-taste-frontend/SKILL.md'));
+  assert.ok(evidence.artifacts[0].files.includes('skills/design-taste-frontend/scripts/check.cjs'));
+  assert.ok(evidence.artifacts[0].files.every(file => !file.startsWith('skills/design-taste-frontend/assets/')));
+  assert.deepEqual(evidence.artifacts[1].files, ['skills/design-taste-frontend/assets/photos/sample.webp', 'skills/design-taste-frontend/assets/system.css']);
+  assert.equal(require('./verify-delivery.js').verifyDelivery(evidence, dest).verified, true);
+  const core = path.join(f.base, 'core-only');
+  assert.equal(f.exec('unzip', ['-q', path.join(dest, evidence.package + '.zip'), '-d', core]).status, 0);
+  const coreRoot = path.join(core, evidence.package);
+  assert.equal(fs.existsSync(path.join(coreRoot, 'skills/design-taste-frontend/assets')), false);
+  assert.deepEqual(checkRelease(coreRoot, 'v0.0.2').problems, []);
+  assert.equal(f.exec('unzip', ['-q', path.join(dest, evidence.package + '-design-assets.zip'), '-d', core]).status, 0);
+  assert.deepEqual(metadataFor(coreRoot).manifest, before.manifest);
+  assert.deepEqual(checkRelease(coreRoot, 'v0.0.2').problems, []);
+  const collision = path.join(f.base, 'collision');
+  fs.mkdirSync(collision);
+  fs.writeFileSync(path.join(collision, evidence.package + '-design-assets.zip'), 'do not overwrite');
+  assert.throws(() => buildRelease({ root: f.root, tag: 'v0.0.2', ref: 'HEAD', dest: collision }), /already exists/);
+  assert.equal(fs.readFileSync(path.join(collision, evidence.package + '-design-assets.zip'), 'utf8'), 'do not overwrite');
+}));
+
 test('a tracked private file blocks the build rather than being silently exported', () => withFixture(f => {
   f.put('scripts/credentials.json', '{"fixture":true}\n');
   commitFixture(f);
@@ -541,21 +578,23 @@ test('new releases stay draft until both uploaded assets pass download verificat
   assert.equal(p.calls.some(args => args.includes('--clobber')), false);
 }));
 
-test('split releases verify all four assets before leaving draft', () => withFixture(f => {
+test('split releases verify all six build assets before leaving draft', () => withFixture(f => {
   const p = publicationFixture(f, { existing: false });
   const manifestFile = path.join(p.dest, 'build.json');
   const manifest = JSON.parse(fs.readFileSync(manifestFile));
-  const name = manifest.package + '-offline.zip';
-  fs.writeFileSync(path.join(p.dest, name), 'offline fixture');
-  const digest = sha256(path.join(p.dest, name));
-  fs.writeFileSync(path.join(p.dest, name + '.sha256'), digest + '  ' + name + '\n');
-  manifest.artifacts.push({ name, sha256: digest });
+  for (const suffix of ['-offline', '-design-assets']) {
+    const name = manifest.package + suffix + '.zip';
+    fs.writeFileSync(path.join(p.dest, name), suffix + ' fixture');
+    const digest = sha256(path.join(p.dest, name));
+    fs.writeFileSync(path.join(p.dest, name + '.sha256'), digest + '  ' + name + '\n');
+    manifest.artifacts.push({ name, sha256: digest });
+  }
   fs.writeFileSync(manifestFile, JSON.stringify(manifest));
   const result = publishRelease({ repo: 'example/project', tag: 'v0.0.2', ...p });
-  assert.equal(result.assets.length, 4);
-  assert.equal(p.calls.filter(args => args[1] === 'download').length, 4);
+  assert.equal(result.assets.length, 6);
+  assert.equal(p.calls.filter(args => args[1] === 'download').length, 6);
   const publishedAt = p.calls.findIndex(a => a.includes('PATCH'));
-  assert.equal(p.calls.slice(0, publishedAt).filter(args => args[1] === 'download').length, 4);
+  assert.equal(p.calls.slice(0, publishedAt).filter(args => args[1] === 'download').length, 6);
 }));
 
 test('release notes come from the CHANGELOG section when present', () => withFixture(f => {

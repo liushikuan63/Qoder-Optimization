@@ -13,6 +13,14 @@ figma.com and x.ai are the bar (in words: `layout-v4.md` section 1).
 
 > Qoder 适配：上游的 Claude Code Stop hook 未接入本机；页面交付前手动运行 `node <skill>/scripts/gate.mjs`（并把项目目录作为工作目录）做收尾检查，checker 系列脚本同样手动跑。
 
+## 素材前置检查
+
+发布核心包保留本技能的规则、参考和脚本；拆包版本的完整 `assets/`（含照片、图标、模板、`system.css`、`system.js` 与布局检查器）由同版本 `Qoder-Optimization-<version>-design-assets.zip` 提供。源码仓库及 v0.2.8 以前（含该版）的已发布包仍内置素材。
+
+- **仅规则模式**：没有完整 `assets/` 时，只阅读规则、参考和评审已有页面；不要执行下文的建站流程、复制模板或运行 `start.mjs`、`effects.mjs`、`photos.mjs`、`gate.mjs` 等依赖素材的命令。缺失依赖不代表检查通过，也不要自行造占位文件。
+- **完整素材工作流**：先校验同版本素材附件的 `.sha256`，与核心 ZIP 解压到同一父目录，合并成一个包目录，再从该目录安装本技能。已安装用户须在新包目录合并，保留旧包作为更新基线，按 `README-安装说明.md` 的“前端设计素材”步骤预演补装，保持原有常驻/按需层级；不要覆盖旧基线或盲目强制安装。
+- **升级保留**：从未合并素材的核心包更新并替换整个技能目录时，会移除原有素材；需要完整工作流时，每次升级都先合并同版本素材附件，再预演更新。本机自改文件须先审阅。
+
 ## House rules
 
 These nine win over everything else in this skill.
