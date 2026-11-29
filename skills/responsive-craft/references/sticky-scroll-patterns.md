@@ -97,9 +97,14 @@ Use a tiered scale — don't escalate arbitrarily:
 
 `position: sticky` fails silently. When it doesn't work, check this list in order:
 
-1. **overflow on any ancestor** — Any parent with `overflow: hidden`, `overflow: scroll`, or `overflow: auto` intercepts sticky. Use `overflow: clip` instead if you need visual clipping without creating a scroll container.
+1. **Unexpected scroll ancestor** — Sticky is relative to its nearest ancestor with a scrolling
+   mechanism (`hidden`, `scroll`, `auto`), which may differ from the region the user actually scrolls.
+   Preserve intended table/panel scrolling; fix an accidental ancestor. Use `overflow: clip` only
+   for visual clipping, not as a replacement for a working scroll region.
 
-2. **No defined height on scroll container** — The parent must have height so there's room for the element to stick within.
+2. **No scroll/travel range** — Check the actual scrollport, element and containing-block sizes.
+   A deliberately independent scroll region needs bounded available space and overflow; document
+   scrolling does not require adding a fixed height to every sticky ancestor.
 
 3. **No inset property** — `top`, `bottom`, `left`, or `right` must be set to a non-`auto` value.
 
@@ -433,14 +438,15 @@ For full responsive data table patterns (card layout, column hiding), see `refer
 dialog {
   border: none;
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  inset: auto 0 0; /* Reset the UA top inset so the sheet anchors to the bottom. */
+  box-sizing: border-box;
   margin: 0;
   width: 100%;
+  max-width: none;
   border-radius: 20px 20px 0 0;
   padding: 1.5rem;
   padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
+  max-height: 85vh;
   max-height: 85dvh;
   overflow-y: auto;
 }
@@ -448,23 +454,24 @@ dialog {
 /* Desktop: centered modal */
 @media (min-width: 641px) {
   dialog {
-    position: relative;
-    bottom: auto;
-    left: auto;
-    right: auto;
+    inset: 0;
     margin: auto;
     max-width: 480px;
     width: 90%;
     border-radius: 12px;
     padding: 2rem;
     padding-bottom: 2rem;
-    max-height: none;
-    overflow-y: visible;
+    max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
   }
 }
 ```
 
-Use `showModal()` — provides built-in focus trap, Esc to close, `aria-modal="true"`.
+Open with `showModal()` for native modal behavior and background inertness. Give the dialog an
+accessible name, an appropriate initial focus target and a visible close/cancel control; verify
+Tab containment, Escape and focus return after closing. Check the sheet on short viewports and
+with large text; do not treat a successful `showModal()` call as complete accessibility acceptance.
 
 ### Drawer Navigation
 

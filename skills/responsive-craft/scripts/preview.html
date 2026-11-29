@@ -20,6 +20,7 @@
     .toolbar {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 12px;
       padding: 10px 16px;
       background: #141414;
@@ -37,7 +38,8 @@
     }
 
     .toolbar-url {
-      flex: 1;
+      flex: 1 1 140px;
+      min-width: 0;
       font-size: 13px;
       color: #aaa;
       background: #1a1a1a;
@@ -73,8 +75,13 @@
       gap: 16px;
       padding: 16px;
       overflow-x: auto;
-      overflow-y: hidden;
+      overflow-y: auto;
       align-items: stretch;
+    }
+
+    .viewport-slot {
+      flex: none;
+      overflow: hidden;
     }
 
     .viewport-frame {
@@ -109,6 +116,7 @@
 
     .viewport-frame iframe {
       flex: 1;
+      min-height: 0;
       border: none;
       background: white;
     }
@@ -150,13 +158,15 @@
     <span class="toolbar-url" id="url-display">—</span>
     <div class="toolbar-actions">
       <button class="btn" onclick="refreshAll()" title="Reload all viewports">Refresh All</button>
-      <button class="btn" onclick="toggleScale()" id="scale-btn" title="Toggle between actual size and scaled-to-fit">Scale: Off</button>
+      <button class="btn" onclick="toggleScale()" id="scale-btn" aria-pressed="false" title="Toggle between actual size and scaled-to-fit">Scale: Off</button>
     </div>
   </div>
 
   <div class="viewport-container" id="viewports"></div>
 
   <script>
+    // Same-origin preview children share this shell's live-reload connection.
+    window.__responsivePreviewOwner = true;
     const DEFAULT_BREAKPOINTS = [
       { width: 375, name: 'Mobile' },
       { width: 768, name: 'Tablet' },
@@ -187,35 +197,38 @@
       const bpParam = params.get('breakpoints');
       const sizesParam = params.get('sizes');
 
-      let breakpoints;
-      if (sizesParam) {
-        // Height-aware mode: explicit WxH per frame (short-screen testing)
-        breakpoints = sizesParam.split(',').map(s => {
-          const m = s.trim().match(/^(\d+)\s*[xX*]\s*(\d+)$/);
-          if (!m) return null;
-          const width = parseInt(m[1], 10);
-          const height = parseInt(m[2], 10);
-          return { width, height, name: `${width}×${height}` };
-        }).filter(Boolean);
-        if (!breakpoints.length) breakpoints = DEFAULT_BREAKPOINTS;
-      } else if (bpParam) {
-        breakpoints = bpParam.split(',').map(w => {
-          const width = parseInt(w.trim(), 10);
-          return { width, name: BREAKPOINT_NAMES[width] || `${width}px` };
-        }).filter(bp => !isNaN(bp.width));
-      } else {
-        breakpoints = DEFAULT_BREAKPOINTS;
-      }
-
-      return { url, breakpoints };
+      const entries = (sizesParam ?? bpParam)?.split(',');
+      if (!entries) return { url, breakpoints: DEFAULT_BREAKPOINTS };
+      const validDimension = n => Number.isInteger(n) && n >= 1 && n <= 8192;
+      const breakpoints = entries.map(value => {
+        const match = value.trim().match(sizesParam !== null ? /^(\d+)\s*[xX*]\s*(\d+)$/ : /^(\d+)$/);
+        if (!match) return null;
+        const width = Number(match[1]);
+        const height = match[2] ? Number(match[2]) : undefined;
+        if (!validDimension(width) || (height !== undefined && !validDimension(height))) return null;
+        return { width, height, name: height ? `${width}×${height}` : BREAKPOINT_NAMES[width] || `${width}px` };
+      });
+      const error = entries.length > 16 || breakpoints.some(bp => !bp)
+        ? 'Invalid viewport sizes. Use 1–16 frames with integer dimensions from 1 to 8192 pixels.'
+        : null;
+      return { url, breakpoints: error ? [] : breakpoints, error };
     }
 
-    function renderViewports(url, breakpoints) {
+    function renderViewports(url, breakpoints, error) {
       const container = document.getElementById('viewports');
       const urlDisplay = document.getElementById('url-display');
+      if (error) {
+        const message = document.createElement('p');
+        message.className = 'no-url';
+        message.setAttribute('role', 'alert');
+        message.textContent = error;
+        container.replaceChildren(message);
+        return;
+      }
 
-      // Validate URL scheme — only allow http/https to prevent XSS via javascript: or data: URLs
-      if (url && !/^https?:\/\//i.test(url)) {
+      let validUrl = false;
+      try { validUrl = ['http:', 'https:'].includes(new URL(url).protocol); } catch {}
+      if (url && !validUrl) {
         container.innerHTML = `
           <div class="no-url">
             <div>
@@ -248,10 +261,13 @@
       container.style.alignItems = breakpoints.some(bp => bp.height) ? 'flex-start' : 'stretch';
 
       breakpoints.forEach(bp => {
+        const slot = document.createElement('div');
+        slot.className = 'viewport-slot';
         const frame = document.createElement('div');
         frame.className = 'viewport-frame';
+        frame.dataset.fixedHeight = String(Boolean(bp.height));
         frame.style.width = `${bp.width + 2}px`; // +2 for borders
-        if (bp.height) frame.style.height = `${bp.height + 33}px`; // + label row
+        if (bp.height) frame.style.alignSelf = 'flex-start';
 
         const label = document.createElement('div');
         label.className = 'viewport-label';
@@ -262,13 +278,19 @@
         const iframe = document.createElement('iframe');
         iframe.src = url;
         iframe.style.width = `${bp.width}px`;
-        if (bp.height) iframe.style.height = `${bp.height}px`;
+        iframe.title = `${bp.name} viewport (${bp.width}${bp.height ? `×${bp.height}` : 'px'})`;
+        if (bp.height) {
+          iframe.style.height = `${bp.height}px`;
+          iframe.style.flex = 'none';
+        }
         iframe.setAttribute('loading', 'lazy');
 
         frame.appendChild(label);
         frame.appendChild(iframe);
-        container.appendChild(frame);
+        slot.appendChild(frame);
+        container.appendChild(slot);
       });
+      applyScale();
     }
 
     function refreshAll() {
@@ -278,35 +300,39 @@
       });
     }
 
+    function applyScale() {
+      const container = document.getElementById('viewports');
+      const frames = [...document.querySelectorAll('.viewport-frame')];
+      const availableHeight = Math.max(1, container.clientHeight - 32);
+      frames.forEach(frame => {
+        if (frame.dataset.fixedHeight !== 'true') frame.style.height = `${availableHeight}px`;
+      });
+      const totalWidth = frames.reduce((sum, frame) => sum + frame.offsetWidth, 0);
+      const tallest = Math.max(1, ...frames.map(frame => frame.offsetHeight));
+      const availableWidth = Math.max(1, container.clientWidth - 32 - Math.max(0, frames.length - 1) * 16);
+      const factor = scaled && totalWidth ? Math.min(1, availableWidth / totalWidth, availableHeight / tallest) : 1;
+      frames.forEach(frame => {
+        const slot = frame.parentElement;
+        slot.style.width = `${frame.offsetWidth * factor}px`;
+        slot.style.height = `${frame.offsetHeight * factor}px`;
+        frame.style.transform = factor === 1 ? '' : `scale(${factor})`;
+        frame.style.transformOrigin = 'top left';
+      });
+    }
+
     function toggleScale() {
       scaled = !scaled;
       const btn = document.getElementById('scale-btn');
-      const frames = document.querySelectorAll('.viewport-frame');
-      const container = document.getElementById('viewports');
-
-      if (scaled) {
-        btn.textContent = 'Scale: On';
-        const containerHeight = container.clientHeight - 32;
-        const containerWidth = container.clientWidth;
-        const { breakpoints } = getParams();
-        const totalNaturalWidth = breakpoints.reduce((sum, bp) => sum + bp.width + 18, 0); // +18 for gap+borders
-        const scaleFactor = Math.min(1, containerWidth / totalNaturalWidth);
-
-        frames.forEach(frame => {
-          frame.style.transform = `scale(${scaleFactor})`;
-          frame.style.transformOrigin = 'top left';
-        });
-      } else {
-        btn.textContent = 'Scale: Off';
-        frames.forEach(frame => {
-          frame.style.transform = '';
-        });
-      }
+      btn.setAttribute('aria-pressed', String(scaled));
+      btn.textContent = scaled ? 'Scale: On' : 'Scale: Off';
+      applyScale();
     }
 
+    window.addEventListener('resize', applyScale);
+
     // Initialize
-    const { url, breakpoints } = getParams();
-    renderViewports(url, breakpoints);
+    const { url, breakpoints, error } = getParams();
+    renderViewports(url, breakpoints, error);
   </script>
 </body>
 </html>

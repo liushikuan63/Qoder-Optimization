@@ -6,7 +6,6 @@ const fs = require('fs');
 const os = require('os');
 
 const SCRIPTS_DIR = __dirname;
-const PREVIEW_HTML = path.join(SCRIPTS_DIR, 'preview.html');
 const SERVE_SCRIPT = path.join(SCRIPTS_DIR, 'serve-static.js');
 
 function parseArgs(args) {
@@ -15,13 +14,25 @@ function parseArgs(args) {
   let sizes = null;
 
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--breakpoints' && args[i + 1]) {
-      breakpoints = args[i + 1];
-      i++;
-    } else if (args[i] === '--sizes' && args[i + 1]) {
-      sizes = args[i + 1];
-      i++;
-    } else if (!target) {
+    if (args[i] === '--breakpoints' || args[i] === '--sizes') {
+      const option = args[i];
+      const value = args[++i];
+      const values = value?.split(',');
+      const validDimension = dimension => Number.isInteger(dimension) && dimension >= 1 && dimension <= 8192;
+      const valid = values && values.length <= 16 && values.every(item => {
+        const match = item.trim().match(option === '--sizes' ? /^(\d+)\s*[xX*]\s*(\d+)$/ : /^(\d+)$/);
+        return match && match.slice(1).every(dimension => validDimension(Number(dimension)));
+      });
+      if (!valid) {
+        console.error(`Error: Invalid ${option}; provide 1–16 viewports with dimensions from 1 to 8192.`);
+        process.exit(1);
+      }
+      if (option === '--breakpoints') breakpoints = value;
+      else sizes = value;
+    } else if (args[i].startsWith('--') || target) {
+      console.error(`Error: Unexpected argument: ${args[i]}`);
+      process.exit(1);
+    } else {
       target = args[i];
     }
   }
@@ -39,7 +50,7 @@ function openInBrowser(url) {
     return;
   }
   const [cmd, args] = process.platform === 'darwin' ? ['open', [url]]
-    : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
+    : process.platform === 'win32' ? ['rundll32.exe', ['url.dll,FileProtocolHandler', url]]
     : ['xdg-open', [url]];
   execFile(cmd, args, (err) => {
     if (err) console.error(`Could not open browser: ${err.message}`);
@@ -51,16 +62,12 @@ function buildPreviewUrl(port, targetUrl, breakpoints, sizes) {
   params.set('url', targetUrl);
   if (breakpoints) params.set('breakpoints', breakpoints);
   if (sizes) params.set('sizes', sizes);
-  return `http://localhost:${port}/_responsive-preview.html?${params.toString()}`;
+  return `http://127.0.0.1:${port}/__responsive_preview__?${params.toString()}`;
 }
 
 function startServer(serveDir, onReady) {
-  // Copy preview.html into the serve directory so it's served over HTTP
-  const previewDest = path.join(serveDir, '_responsive-preview.html');
-  fs.copyFileSync(PREVIEW_HTML, previewDest);
-
-  const portArg = process.env.RESPONSIVE_PREVIEW_PORT;
-  const server = spawn('node', [SERVE_SCRIPT, serveDir, ...(portArg ? [portArg] : [])], {
+  const portArg = process.env.RESPONSIVE_PREVIEW_PORT || '8787';
+  const server = spawn(process.execPath, [SERVE_SCRIPT, serveDir, portArg, '--preview'], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
@@ -71,7 +78,6 @@ function startServer(serveDir, onReady) {
     if (!ready) {
       console.error('Server failed to start within 10 seconds.');
       server.kill();
-      try { fs.unlinkSync(previewDest); } catch {}
       process.exit(1);
     }
   }, 10000);
@@ -95,17 +101,21 @@ function startServer(serveDir, onReady) {
     process.stderr.write(data);
   });
 
+  server.on('error', (err) => {
+    clearTimeout(startupTimeout);
+    console.error(`Could not start preview server: ${err.message}`);
+    process.exitCode = 1;
+  });
   server.on('close', (code) => {
     clearTimeout(startupTimeout);
-    try { fs.unlinkSync(previewDest); } catch {}
-    if (code !== 0 && !ready) {
+    if (code !== 0) {
       console.error(`Server exited with code ${code}`);
+      process.exitCode = 1;
     }
   });
 
   function cleanup() {
     server.kill();
-    try { fs.unlinkSync(previewDest); } catch {}
     process.exit(0);
   }
 
@@ -143,7 +153,6 @@ if (isUrl(target)) {
   console.log(`Launching responsive preview for ${target}...\n`);
 
   // Clean up temp dir on exit
-  const origCleanup = process.listeners('SIGINT');
   process.on('exit', () => {
     try { fs.rmSync(tmpDir, { recursive: true }); } catch {}
   });
@@ -169,7 +178,7 @@ if (isUrl(target)) {
   console.log(`Launching responsive preview for ${resolvedPath}...\n`);
 
   startServer(serveDir, (port) => {
-    const targetUrl = `http://localhost:${port}/${fileName}`;
+    const targetUrl = `http://127.0.0.1:${port}/${encodeURIComponent(fileName)}`;
     const previewUrl = buildPreviewUrl(port, targetUrl, breakpoints, sizes);
     console.log(`\nPreview: ${previewUrl}\n`);
     openInBrowser(previewUrl);

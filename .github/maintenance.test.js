@@ -7,10 +7,13 @@ const path = require('path');
 const zlib = require('zlib');
 const { spawnSync } = require('child_process');
 const { encodeTar, archiveEntries } = require('../scripts/archive-entries.cjs');
+const { createNonSystemTemp } = require('./helpers/non-system-temp.cjs');
 const source = path.resolve(__dirname, '..');
 
-function fixture(body) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'maintenance-test-'));
+function fixture(body, { t, nonSystem = false } = {}) {
+  const selected = nonSystem ? createNonSystemTemp({ source }) : null;
+  if (selected && !selected.base) { t.skip(selected.reason); return; }
+  const base = selected ? selected.base : fs.mkdtempSync(path.join(os.tmpdir(), 'maintenance-test-'));
   const home = path.join(base, 'home'), client = path.join(home, '.qoder');
   fs.mkdirSync(home);
   const env = { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client, TEMP: base, TMP: base, TMPDIR: base, APPDATA: path.join(home, 'AppData'), LOCALAPPDATA: path.join(home, 'Local') };
@@ -198,7 +201,7 @@ for (const options of [
   ['--cua', 'offline', '--dbhub', 'skip', '--dry-run'],
   ['--cua', 'skip', '--dbhub', 'online', '--dry-run'],
 ]) {
-  test('MCP skipped or previewed components never execute: ' + options.join(' '), () => fixture(f => {
+  test('MCP skipped or previewed components never execute: ' + options.join(' '), t => fixture(f => {
     fs.mkdirSync(f.client, { recursive: true });
     const settings = path.join(f.client, 'settings.json');
     const before = '{"preserved":true}';
@@ -214,7 +217,7 @@ for (const options of [
       assert.equal(fs.readFileSync(settings, 'utf8'), before);
       assert.equal(fs.existsSync(path.join(f.client, '.backups')), false);
     } else assert.equal(JSON.parse(fs.readFileSync(settings, 'utf8')).preserved, true);
-  }));
+  }, { t, nonSystem: options.includes('offline') }));
 }
 
 for (const options of [['--cua', 'unknown'], ['--dbhub', 'unknown'], ['--config-dir'], ['--not-a-real-option']]) {
@@ -588,7 +591,7 @@ test('mixed result rows and authentication errors do not clear failures', () => 
 }));
 
 for (const scenario of ['missing-archive', 'corrupt-archive', 'register-missing', 'failed-version', 'unknown-version', 'mismatched-version', 'missing-entry', 'nonempty-destination', 'missing-directory', 'system-directory-preview', 'unsupported-platform', 'online-failure', 'valid']) {
-  test('Cua installation preserves boundaries: ' + scenario, () => fixture(f => {
+  test('Cua installation preserves boundaries: ' + scenario, t => fixture(f => {
     const kit = path.join(f.base, "cua kit & 'quote'");
     const offline = path.join(kit, 'offline');
     fs.mkdirSync(offline, { recursive: true });
@@ -628,9 +631,10 @@ for (const scenario of ['missing-archive', 'corrupt-archive', 'register-missing'
     ].join('\n'));
     const mode = ['register-missing', 'failed-version', 'unknown-version'].includes(scenario) ? 'register' : scenario === 'online-failure' ? 'online' : 'offline';
     const options = ['--yes', '--config-dir', f.client, '--skip-dbhub', '--cua', mode];
-    if (scenario !== 'missing-directory') options.push('--install-dir', scenario === 'system-directory-preview' ? 'C:/Qoder-Forbidden-' + path.basename(f.base) : install);
+    const systemDrive = String(f.env.SystemDrive || path.win32.parse(f.env.SystemRoot || 'C:/Windows').root).replace(/[\\/]+$/, '');
+    if (scenario !== 'missing-directory') options.push('--install-dir', scenario === 'system-directory-preview' ? systemDrive + '/Qoder-Forbidden-' + path.basename(f.base) : install);
     if (scenario === 'system-directory-preview') options.push('--dry-run');
-    const r = spawnSync(process.execPath, ['--require', stub, path.join(kit, 'install-mcp.cjs'), ...options], { env: { ...f.env, SystemDrive: 'C:', AUDIT_CUA_SCENARIO: scenario, AUDIT_CUA_CALLS: calls }, encoding: 'utf8', timeout: 15000 });
+    const r = spawnSync(process.execPath, ['--require', stub, path.join(kit, 'install-mcp.cjs'), ...options], { env: { ...f.env, AUDIT_CUA_SCENARIO: scenario, AUDIT_CUA_CALLS: calls }, encoding: 'utf8', timeout: 15000 });
     const recorded = fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
     if (scenario === 'valid') {
       assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -641,16 +645,34 @@ for (const scenario of ['missing-archive', 'corrupt-archive', 'register-missing'
       assert.equal(fs.readdirSync(f.base, { withFileTypes: true }).some(item => item.isDirectory() && /^\.?cua-/.test(item.name)), false);
     } else {
       assert.equal(r.status, 1, r.stdout + r.stderr);
+      const expectedError = {
+        'missing-archive': /包内没有离线 cua-driver/,
+        'corrupt-archive': /包内 zip 校验失败/,
+        'register-missing': /未找到已安装的 cua-driver\.exe，无法注册/,
+        'failed-version': /无法确认已安装 cua-driver 的版本，未注册/,
+        'unknown-version': /无法确认已安装 cua-driver 的版本，未注册/,
+        'mismatched-version': /版本不一致/,
+        'missing-entry': /归档中没有 cua-driver\.exe/,
+        'nonempty-destination': /不覆盖已有安装或非空目录/,
+        'missing-directory': /需要 --install-dir 指定非系统盘目录/,
+        'system-directory-preview': /安装目录必须在非系统盘本地路径/,
+        'unsupported-platform': /仅支持 Windows x64/,
+        'online-failure': /Fixture network failure/,
+      };
+      assert.match(r.stderr, expectedError[scenario], r.stdout + r.stderr);
+      if (scenario === 'online-failure') assert.equal(recorded.filter(call => call.kind === 'network').length, 1);
+      if (['missing-entry', 'mismatched-version'].includes(scenario)) assert.ok(recorded.some(call => call.file === 'tar'), 'The archive extraction branch must run');
+      if (scenario === 'mismatched-version') assert.ok(recorded.some(call => call.file && path.basename(call.file) === 'cua-driver.exe'), 'The extracted version must be probed');
       assert.equal(fs.readFileSync(settings, 'utf8'), before);
       assert.equal(fs.existsSync(path.join(f.client, '.backups')), false);
       if (['unsupported-platform', 'system-directory-preview', 'missing-directory'].includes(scenario)) assert.equal(recorded.length, 0);
       if (scenario === 'nonempty-destination') assert.deepEqual(fs.readdirSync(install), ['keep.txt']);
       if (['missing-entry', 'mismatched-version'].includes(scenario)) assert.equal(fs.existsSync(install), false);
     }
-  }));
+  }, { t, nonSystem: ['valid', 'mismatched-version', 'missing-entry', 'nonempty-destination', 'online-failure'].includes(scenario) }));
 }
 
-test('Cua preview reports platform limits without installing on unsupported hosts', () => fixture(f => {
+test('Cua preview reports platform limits without installing on unsupported hosts', t => fixture(f => {
   fs.mkdirSync(f.client, { recursive: true });
   const settings = path.join(f.client, 'settings.json');
   const before = '{"preserved":true}';
@@ -665,7 +687,35 @@ test('Cua preview reports platform limits without installing on unsupported host
   assert.match(r.stdout, /不是 Windows x64/);
   assert.equal(fs.readFileSync(settings, 'utf8'), before);
   assert.equal(fs.existsSync(path.join(f.client, '.backups')), false);
-}));
+}, { t, nonSystem: true }));
+
+test('Cua preview rejects a real non-system junction that points at the system drive', t => {
+  if (process.platform !== 'win32') { t.skip('Requires a Windows junction and the actual system volume'); return; }
+  fixture(f => {
+    fs.mkdirSync(f.client, { recursive: true });
+    const settings = path.join(f.client, 'settings.json'), before = '{"preserved":true}';
+    fs.writeFileSync(settings, before);
+    const systemDrive = String(f.env.SystemDrive || path.win32.parse(f.env.SystemRoot || 'C:/Windows').root).replace(/[\\/]+$/, '');
+    const junction = path.join(f.base, 'system-junction');
+    try { fs.symlinkSync(systemDrive + '/', junction, 'junction'); }
+    catch (error) {
+      if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) { t.skip('Windows junction creation is unavailable: ' + error.code); return; }
+      throw error;
+    }
+    try {
+      const install = path.join(junction, 'Qoder-Forbidden-' + path.basename(f.base));
+      assert.equal(fs.existsSync(install), false);
+      const stub = path.join(f.base, 'no-junction-effects.cjs');
+      fs.writeFileSync(stub, "require('child_process').spawnSync=()=>{throw new Error('Unexpected subprocess');};require('https').get=()=>{throw new Error('Network forbidden');};");
+      const r = spawnSync(process.execPath, ['--require', stub, path.join(source, 'mcp/install-mcp.cjs'), '--yes', '--config-dir', f.client, '--skip-dbhub', '--cua', 'offline', '--install-dir', install, '--dry-run'], { env: f.env, encoding: 'utf8', timeout: 20000 });
+      assert.equal(r.status, 1, r.stdout + r.stderr);
+      assert.match(r.stderr, /安装目录实际指向系统盘/);
+      assert.equal(fs.readFileSync(settings, 'utf8'), before);
+      assert.equal(fs.existsSync(path.join(f.client, '.backups')), false);
+      assert.equal(fs.existsSync(install), false);
+    } finally { fs.unlinkSync(junction); }
+  }, { t, nonSystem: true });
+});
 
 test('Cua installation still refuses unsupported hosts before effects', () => fixture(f => {
   fs.mkdirSync(f.client, { recursive: true });

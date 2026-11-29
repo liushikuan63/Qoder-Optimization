@@ -45,6 +45,28 @@ test('transitive markdown reference is checked', () => fixture(root => {
   assert.strictEqual(result.missing[0].ref, 'references/detail.md');
 }));
 
+test('cross-skill traversal resolves nested paths and examples in the owning skill', () => fixture(root => {
+  write(root, 'skills/alpha/SKILL.md', '[Beta](../beta/SKILL.md)');
+  write(root, 'skills/beta/SKILL.md', 'Read `references/index.md`.');
+  write(root, 'skills/beta/references/index.md', 'Read `references/detail.md` and example `scripts/example.js`.');
+  write(root, 'skills/beta/references/detail.md', '# present');
+  write(root, 'scripts/skill-reference-allowlist.json', JSON.stringify({ schema: 1, entries: [
+    { skill: 'beta', ref: 'scripts/example.js', reason: 'Illustrative target-project script, not shipped' },
+  ] }));
+  assert.deepStrictEqual(scan(root).missing, []);
+}));
+
+test('cross-skill traversal cannot borrow a same-named file or exemption from the caller', () => fixture(root => {
+  write(root, 'skills/alpha/SKILL.md', '[Beta](../beta/SKILL.md)');
+  write(root, 'skills/alpha/references/detail.md', '# belongs only to alpha');
+  write(root, 'skills/beta/SKILL.md', 'Read `references/index.md`.');
+  write(root, 'skills/beta/references/index.md', 'Read `references/detail.md`.');
+  write(root, 'scripts/skill-reference-allowlist.json', JSON.stringify({ schema: 1, entries: [
+    { skill: 'alpha', ref: 'references/detail.md', reason: 'Must not exempt beta' },
+  ] }));
+  assert.deepStrictEqual(scan(root).missing, [{ skill: 'beta', ref: 'references/detail.md', from: 'skills/beta/references/index.md' }]);
+}));
+
 test('allowlist suppresses a documented example', () => fixture(root => {
   write(root, 'skills/delta/SKILL.md', 'Example: `scripts/old.cjs` and `scripts/new.cjs`.');
   write(root, 'scripts/skill-reference-allowlist.json', JSON.stringify({

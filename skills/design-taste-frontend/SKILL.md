@@ -12,6 +12,7 @@ figma.com and x.ai are the bar (in words: `layout-v4.md` section 1).
 `<skill>` is this folder. It needs Node 22+ and Chrome, Edge or Chromium (ffmpeg optional).
 
 > Qoder 适配：上游的 Claude Code Stop hook 未接入本机；页面交付前手动运行 `node <skill>/scripts/gate.mjs`（并把项目目录作为工作目录）做收尾检查，checker 系列脚本同样手动跑。
+> 本地适配以当前任务、既有产品约束与真实验收为准。上游来源、许可和本地差异见 [provenance](references/provenance.md) 与 [LICENSE](LICENSE.txt)。
 
 ## 素材前置检查
 
@@ -23,31 +24,33 @@ figma.com and x.ai are the bar (in words: `layout-v4.md` section 1).
 
 ## House rules
 
-These nine win over everything else in this skill.
+These are style defaults for a new marketing page. The user's requirements, approved brand,
+existing stack, accurate content, licence obligations and accessibility take precedence. Record
+applicable exceptions; do not force an existing product to satisfy an aesthetic quota.
 
-1. **No caption or description under any image, render or visual.** Licence credits go in one
-   footer line.
+1. **Avoid redundant decorative captions.** Keep captions, labels, disclosures and credits when
+   they explain the content or its licence requires them. Provide meaningful alt text for informative
+   images and empty alt text for purely decorative ones; a caption does not replace alt text.
 2. **Every visual renders, never an empty ground,** at 1440, 1024, 768 and 390.
-3. **One section per screen:** the hero alone on the first screen, every section exactly one or
-   two screens tall at 1440x900, no second section heading peeking in. The one exception is a
-   live `photo-chapters` section, three or four screens, set by the moment.
+3. **Compose a clear first screen and deliberate section rhythm.** Screen-sized sections are an
+   option at 1440x900, not a fixed-height requirement. Content must expand at short heights, with
+   long translations and 200% text zoom; never hide or clip useful content to match a screenshot.
 4. **Equal left and right content edges.**
 5. **Hover micro-animations:** a linked card lifts 2px, a photo zooms 1.02-1.03 inside its frame,
    buttons step on hover and press on click, underlines draw, card loops cycle in 2.5-4 s, repeat
-   and restart on hover. The motion layer does it; never strip or override it. No tilt, carousels
-   or timed tabs. Every hero enters once on load (`data-enter`), and every page carries one dealt
-   moment, two on a long page (the gate holds both).
+   and restart on hover when appropriate. Provide equivalent keyboard/touch states, respond to
+   reduced motion (including preference changes), and allow pausing automatic movement lasting
+   over five seconds. Motion is optional; keep essential content visible when animation is disabled.
 6. **More and better real photographs where they fit;** nicer backgrounds; better heroes, layouts
    and fonts.
 7. **Real full-colour icons** (a known product's real icon, never a drawn one); small diagram
    visuals in cards (a hub with branches; one input, a main processor, three parallel lanes;
    pulses running along the lines).
-8. **The big award-site scenes and creative moments are part of the skill:** every page deals its
-   moments (photo- and type-led off tech), but shader effects and scenes only where the trade has a
-   technical subject (tech, AI, developer tools, gaming, fintech, hardware), never on a local cafe,
-   bakery, guesthouse or shop: those get photographs.
-9. **Addresses:** street and district only (no street given: the district), no house number, postcode or coordinates; no register
-   or VAT numbers; no phone in a real format; contacts on `.example`.
+8. **Creative moments should support the subject and performance budget.** Choose them only when
+   they help this page; test a useful static fallback and do not add shaders to satisfy a quota.
+9. **Contacts and business facts:** use clearly fictional `.example` details in demos. Preserve
+   verified, authorized production contacts, addresses and required legal identifiers in real work;
+   never invent them or silently replace them with placeholders. Mark missing content as unresolved.
 
 ## 1. The kind of business decides everything
 
@@ -154,8 +157,11 @@ Read `copy.md`, `copy-voice.md`, `system.md`, `layout-v4.md` and `sections.md` i
 0. **The stack.** An empty folder builds a static page: copy `<skill>/assets` into `assets` and
    start from `assets/starter.html`. An existing project builds in its own stack, its components
    taking the starter's markup and classes, with the kit copied into its public folder
-   (`public/assets`) and loaded from there as plain files. A brief that asks for Next.js builds a
-   static export (`output: 'export'`), checked on its built page (`--root out`).
+   (`public/assets`) and loaded from there as plain files only where compatible with its architecture.
+   Inspect existing files before copying; preserve approved components and avoid overwriting local
+   assets. Keep the project's rendering/deployment mode. Use Next.js static export only when the
+   requirements and locked version support it; SSR, authentication and server features must remain
+   functional. Check the actual running page or its appropriate build output.
 
 1. **Read the brief.** Write down the kind (section 1), what is sold, who buys it, the one main
    action (the transaction: Book a room, Order a cake, Start a free trial; a place with neither:
@@ -241,14 +247,20 @@ Read `copy.md`, `copy-voice.md`, `system.md`, `layout-v4.md` and `sections.md` i
    Forms). Credits: the one footer line from `photos.mjs credits`, once the markup uses the
    photographs (it reads the page). Copy the hero's tile from `shoot.mjs` beside the page as `share.jpg`.
 
-6. **Check and look.** Only the skill's scripts, each running one headless Chrome with WebGL on the
-   CPU, closed by its own PID, one at a time in the foreground with a 10-minute timeout; never in
-   the background, a windowed browser or a browser tool.
+6. **Check and look.** Use the skill's scripts and the host's available browser inspection tools
+   to gather actual evidence. Prefer an isolated headless browser without taking the user's focus;
+   use foreground control only when required by the task and the host's rules. The capture scripts
+   use their own Chrome process, render WebGL on the CPU by default, and close only that process.
+   Bound each run, retain errors, and avoid competing heavyweight captures on the same machine.
    Each serves the page file itself over http on 127.0.0.1 (never `file://`), so no server is needed;
    for a built page whose links start at the site root (`/_astro/page.css`), pass `--root` with the build folder (`dist`).
-   `--profile <dir>` is the Chrome profile: a folder of its own in the OS temp folder or in the
-   project's `.taste-skill` folder (`.taste-skill/chrome-check`), never outside the project (no
-   `../`); a relative one that leads out of it is replaced by `.taste-skill/chrome-<script>`. Then:
+   For `scripts/consistency.mjs`, `shoot.mjs`, `perf.mjs`, `effects.mjs`, `moments.mjs`, and
+   `icons.mjs`, `--profile <dir>` selects a **parent directory**: each run creates a fresh
+   `capture-*` child and removes only its own child. Existing files, other runs, and real browser
+   profiles are preserved. Use an OS temporary folder or the project's `.taste-skill` folder;
+   a relative path that escapes the project is replaced by `.taste-skill/chrome-<script>`.
+   Local servers bind to `127.0.0.1`, reject malformed URLs, and keep symlinks and directory
+   junctions inside the selected physical root. Then:
 
    ```bash
    node <skill>/scripts/copy-lint.mjs index.html --kind <kind>
@@ -269,18 +281,24 @@ Read `copy.md`, `copy-voice.md`, `system.md`, `layout-v4.md` and `sections.md` i
    node <skill>/scripts/gate.mjs index.html
    ```
 
-   Fix what it lists and run it again until its last line is `GATE: PASS` or `GATE: OPEN`, three
-   rounds at most (in Claude Code it also runs when you finish; a stop before your first gate run is
-   no round, and to ask the user something after a block, just stop again). When the user tells you
+   Fix the reported defects and run the applicable checks against the updated page. `GATE: PASS`
+   means the configured checks passed; `GATE: OPEN` means failures remain after the default three
+   rounds and returns exit code 1. It is not a quality pass. Stop unchanged automatic retries, retain
+   evidence, and continue the authorized engineering work or report the concrete blocker. When the user tells you
    to stop, or to ship the page as it is, run `gate.mjs --done "<what they said>"` (`GATE: DONE`)
    and report the open FAILs.
    `GATE: SETUP` (no page yet, a framework's source shell, a page that is not local): arm what a
    browser can open (step 1) and run it again. `GATE: ERROR` (the checks could not run) or
-   `GATE: OFF`: put the line in the report and finish; do not rerun. Never edit
-   the kit's files or hide anything from the checker. A FAIL you judge false is waived in
+   `GATE: OFF`: report that validation did not run, resolve the specific setup/tool failure before
+   retrying, and never call the page verified. `DONE` records an explicit user stop/ship decision;
+   `QUICK` is partial evidence only. Never weaken checks or hide anything from the checker. A
+   justified false positive or approved design exception is recorded in
    `.taste-skill/waivers.json` with its reason, never fixed by gaming the check (`references/gate.md`);
    a word from the client's own copy that copy-lint FAILs is waived hit by hit, the brief as the reason
    (a word inside the client's name, as the logo or the title writes it, is not counted: one WARN).
+   Do not waive functional, accessibility or content defects merely to obtain PASS. Verify the
+   primary action, a failure/recovery path, keyboard/focus, 320 CSS px reflow, 200% text zoom and
+   reduced motion in the available real browser; record unsupported devices/engines as untested.
 
 7. **Report:** the `GATE:` line first, then every waiver with its reason and every open FAIL; the
    kind, the deal (palette and why it fits, pairing, hero, grounds, effect, moments, scene); the
@@ -292,13 +310,20 @@ Read `copy.md`, `copy-voice.md`, `system.md`, `layout-v4.md` and `sections.md` i
 ## 5. Checklist
 
 Each line names its checks: `consistency.mjs` ids in brackets, `check.mjs` findings in braces,
-`perf.mjs` rows. The last line is for your eyes.
+`perf.mjs` rows. These are upstream marketing-page heuristics, not a universal product contract
+or proof of WCAG conformance. Apply style-dependent checks only when the brief chooses that style.
+For an established brand, content-driven layout or approved motion-free design, record the relevant
+finding and its specific design exception through [the gate's waiver procedure](references/gate.md);
+do not add motion or fixed heights merely to satisfy a heuristic. Real broken interactions,
+inaccessible content and lost user data remain defects. The last line is for your eyes.
 
-- **First screen:** says what is sold, for whom or where, with one hard fact [copy-headline,
-  copy-fact]; the hero fills it alone at every width, its main button inside it [hero-screen,
-  hero-fill, fold-action, fold-cut] {hero-fold}.
-- **One section per screen:** every section 1 or 2 screens, its h2 first and top-aligned, no
-  neighbour's heading or picture in its tile, nothing sparse, no section half empty [section-height, one-section,
+- **First screen:** makes the page's purpose and next action clear [copy-headline,
+  copy-fact]. When a full-screen marketing hero is part of the brief, check its composition and
+  primary action at the actual viewport sizes [hero-screen, hero-fill, fold-action, fold-cut] {hero-fold};
+  let content grow at short heights and under zoom.
+- **Section rhythm:** use 1- or 2-screen compositions only where the chosen design benefits;
+  otherwise size sections to their content. Keep headings associated with their sections and avoid
+  accidental gaps or clipping [section-height, one-section,
   one-heading, section-air, one-screen, section-gaps, empty-area] {screen-short, screen-height, sparse,
   neighbour, neighbour-ground}.
 - **Equal edges:** every block on the `.wrap` lines or the grid's columns, nothing out to one side,
@@ -307,9 +332,9 @@ Each line names its checks: `consistency.mjs` ids in brackets, `check.mjs` findi
   one-sided, lines}.
 - **Every visual draws** at 1440, 1024, 768 and 390; a refused effect shows its still fallback
   [visual-empty, empty-visual, gl-fallback, shader-lint, no-visual, photo-weight].
-- **No caption** explains, apologises for or labels a picture; credits in one footer line
-  [visual-caption, caption, credit-wall, photo-credit]; no placeholder, sample note or printed
-  `.example` address [placeholder, sample-label].
+- **No redundant caption** explains or apologises for a picture; retain useful labels and required credits
+  [visual-caption, caption, credit-wall, photo-credit]. Production content must not retain unintended
+  placeholders [placeholder, sample-label]; demos keep clearly fictional details as rule 9 requires.
 - **The right things for the kind:** outside tech no effect ground, print or scene, only the
   dealt photo- or type-led moments (WebGL only for a product render the brief asked for)
   [effect-kind, effects-fit, photo-print]; the subject itself
@@ -319,9 +344,11 @@ Each line names its checks: `consistency.mjs` ids in brackets, `check.mjs` findi
   real photographs where they fit, none twice [photo-set, photo-repeat, photo-upscale]; real icons in their own
   colours; flat grounds on other [grounds]; a place deals two different compositions and one type
   moment.
-- **Motion:** every button, link, linked card and linked photograph visibly answers the pointer,
-  nothing tilts [motion-layer, hover, hover-move, tilt]; the hero enters once on load
-  [hero-enter]; one or two dealt moments [moment-none]; card loops cycle in 2.5-4 s [loop-cycle]; nothing moves because the page scrolled
+- **Motion:** every interactive element has clear pointer, keyboard and touch feedback;
+  movement is optional [motion-layer, hover, hover-move, tilt]. Use a hero entrance [hero-enter],
+  moments [moment-none] or a 2.5-4 s card cycle [loop-cycle] only when selected for the brief;
+  record corresponding legacy checker findings as design exceptions for motion-free pages.
+  Nothing moves because the page scrolled
   except a dealt moment inside its own section (every kind) or the big scene (tech)
   [scroll-linked, scroll-reveal, pinned: expected only there]; anything
   moving past 5 s has a pause button [loop-pause]; under reduced motion everything rests and nothing
@@ -346,13 +373,14 @@ Each line names its checks: `consistency.mjs` ids in brackets, `check.mjs` findi
   tic, a voice of its own (copy-lint's ids: copy-residue, copy-slop-word, copy-stock-phrase,
   copy-two-fragment, copy-virtue, ...; `copy-voice.md`).
 - **Fast:** no FAIL row in `perf.mjs` (image weight, contexts, layout shift).
-- **820, 768, 390 and 320:** sections on their screens [section-height]; on a phone a section is at
-  least its screens and grows with what it holds, so nothing lies on anything else or under a fixed
-  bar [collide]; every link and control outside running text 44px tall [tap-size] (a FAIL when
-  another target is under 8px away); nothing past the screen at 320 [off-viewport], and nothing
+- **820, 768, 390 and 320:** validate content and interactions at relevant widths and short heights;
+  let sections grow with their content [section-height], so nothing lies on anything else or under a fixed
+  bar [collide]. The kit prefers 44px touch targets [tap-size] and flags close spacing; this is a
+  house heuristic. WCAG 2.2 AA target size is 24 by 24 CSS px or an applicable documented exception,
+  and zoom/reflow need their own checks. Nothing accidentally extends past the screen at 320 [off-viewport], and nothing
   lies on anything else there either [collide]; the first screen ending whole or on a clear bleed [fold-card]
-  (`layout-v4.md`); splits stack text first, no row half empty; one column at 390, buttons full
-  width, a full-screen menu; the place action bar.
+  (`layout-v4.md`); choose stacking order, button width and menu pattern for the actual content
+  and navigation, with visible focus and usable touch targets.
 - **Your eyes:** beside the figma.com and x.ai frames it reads as a professional company site;
   nothing tilted, staggered, cut or overlapping; the hero is the work, not a mood.
 
@@ -364,8 +392,8 @@ Each line names its checks: `consistency.mjs` ids in brackets, `check.mjs` findi
   the report as one, never shown with another maker's name or logo); a product page that never
   shows the product.
 - A drawn look-alike of a real logo; invented reviews, quotes, customers or figures.
-- Violet or lavender in the page's own design: accent, ground, gradient, effect colour or tint (a
-  real third-party logo keeps its own colours, `icons.md`).
+- A default violet/lavender palette chosen without a reason. An approved brand or an explicit
+  brief can use it; real third-party logos keep their own colours (`icons.md`).
 - Copying a reference site's code, copy, pictures or signature effect.
 - Deleting or editing the kit's own files (`assets/`, `scripts/`) to clear a check: a check that
   flags a kit file is reported, and the page is checked again after any change.

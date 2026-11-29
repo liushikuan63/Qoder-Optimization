@@ -26,20 +26,43 @@ const MIME_TYPES = {
 const LIVE_RELOAD_SCRIPT = `
 <script>
 (function() {
-  var source = new EventSource('/__reload');
-  source.onmessage = function() { location.reload(); };
-  source.onerror = function() { source.close(); };
+  // One connection per preview shell: HTTP/1.1 browsers otherwise exhaust their
+  // same-origin connection pool before later iframe documents can load.
+  try { if (window.top !== window && window.top.__responsivePreviewOwner) return; } catch (_) {}
+  var source = null;
+  function connect() {
+    if (source) return;
+    source = new EventSource('/__reload');
+    source.onmessage = function(event) { if (event.data === 'reload') location.reload(); };
+  }
+  window.addEventListener('pagehide', function() {
+    if (source) source.close();
+    source = null;
+  });
+  window.addEventListener('pageshow', connect);
+  connect();
 })();
 </script>
 `;
 
-const rootDir = path.resolve(process.argv[2] || '.');
-let startPort = parseInt(process.argv[3], 10) || 8787;
+const requestedRoot = path.resolve(process.argv[2] || '.');
+const startPort = Number(process.argv[3] ?? 8787);
+const previewEnabled = process.argv[4] === '--preview';
+const previewFile = path.join(__dirname, 'preview.html');
 
-if (!fs.existsSync(rootDir)) {
-  console.error(`Error: Directory does not exist: ${rootDir}`);
+if (!fs.existsSync(requestedRoot) || !fs.statSync(requestedRoot).isDirectory()) {
+  console.error(`Error: Not a directory: ${requestedRoot}`);
   process.exit(1);
 }
+if (!Number.isInteger(startPort) || startPort < 0 || startPort > 65535) {
+  console.error('Error: Port must be an integer from 0 to 65535.');
+  process.exit(1);
+}
+const rootDir = fs.realpathSync(requestedRoot);
+const isWithinRoot = file => {
+  const relative = path.relative(rootDir, file);
+  return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+};
 
 // Track SSE clients for live reload
 const reloadClients = [];
@@ -61,15 +84,30 @@ fs.watch(rootDir, { recursive: true }, () => {
 
 function serve(port) {
   const server = http.createServer((req, res) => {
+    if (!/^(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(req.headers.host || '')) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden');
+      return;
+    }
+
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Method Not Allowed');
+      return;
+    }
+
     // SSE endpoint for live reload
     if (req.url === '/__reload') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
         'Connection': 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
       });
-      res.write('data: connected\n\n');
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.write(': connected\n\n');
       reloadClients.push(res);
       req.on('close', () => {
         const idx = reloadClients.indexOf(res);
@@ -78,19 +116,34 @@ function serve(port) {
       return;
     }
 
-    let filePath = path.resolve(rootDir, decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, ''));
-
-    // Default to index.html for directory requests
-    if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
-      filePath = path.join(filePath, 'index.html');
+    let pathname;
+    try {
+      pathname = decodeURIComponent((req.url || '/').split('?')[0]);
+      if (pathname.includes('\0')) throw new URIError('NUL in path');
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Bad Request');
+      return;
     }
 
-    // Prevent path traversal — canonicalize both paths before comparing
-    const canonicalRoot = path.resolve(rootDir) + path.sep;
-    const canonicalFile = path.resolve(filePath);
-    if (!canonicalFile.startsWith(canonicalRoot) && canonicalFile !== path.resolve(rootDir)) {
+    const isPreview = previewEnabled && pathname === '/__responsive_preview__';
+    let filePath = isPreview ? previewFile : path.resolve(rootDir, pathname.replace(/^\/+/, ''));
+    if (!isPreview && !isWithinRoot(filePath)) {
       res.writeHead(403);
       res.end('Forbidden');
+      return;
+    }
+    try {
+      if (fs.statSync(filePath).isDirectory()) filePath = path.join(filePath, 'index.html');
+      filePath = fs.realpathSync(filePath);
+      if (!isPreview && !isWithinRoot(filePath)) {
+        res.writeHead(403);
+        res.end('Forbidden');
+        return;
+      }
+    } catch {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('404 Not Found');
       return;
     }
 
@@ -106,23 +159,18 @@ function serve(port) {
 
       // Inject live reload script into HTML files
       if (ext === '.html') {
-        let html = data.toString();
-        if (html.includes('</body>')) {
-          html = html.replace('</body>', `${LIVE_RELOAD_SCRIPT}</body>`);
-        } else {
-          html += LIVE_RELOAD_SCRIPT;
-        }
-        res.writeHead(200, { 'Content-Type': contentType, 'Access-Control-Allow-Origin': '*' });
-        res.end(html);
+        const html = data.toString() + LIVE_RELOAD_SCRIPT;
+        res.writeHead(200, { 'Content-Type': contentType });
+        res.end(req.method === 'HEAD' ? undefined : html);
       } else {
-        res.writeHead(200, { 'Content-Type': contentType, 'Access-Control-Allow-Origin': '*' });
-        res.end(data);
+        res.writeHead(200, { 'Content-Type': contentType });
+        res.end(req.method === 'HEAD' ? undefined : data);
       }
     });
   });
 
   server.on('error', (err) => {
-    if (err.code === 'EADDRINUSE') {
+    if (err.code === 'EADDRINUSE' && port < 65535) {
       serve(port + 1);
     } else {
       console.error(`Server error: ${err.message}`);
@@ -130,10 +178,10 @@ function serve(port) {
     }
   });
 
-  server.listen(port, () => {
-    // Output the port on its own line so the launcher can parse it
-    console.log(`SERVING_PORT:${port}`);
-    console.log(`Serving ${rootDir} at http://localhost:${port}`);
+  server.listen(port, '127.0.0.1', () => {
+    const actualPort = server.address().port;
+    console.log(`SERVING_PORT:${actualPort}`);
+    console.log(`Serving ${rootDir} at http://127.0.0.1:${actualPort}`);
     console.log('Live reload enabled — file changes trigger browser refresh');
   });
 }

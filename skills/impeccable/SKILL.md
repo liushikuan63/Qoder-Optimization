@@ -10,6 +10,10 @@ allowed-tools:
   - Bash(.qoder/skills/impeccable/scripts/impeccable *)
 ---
 
+Qoder distribution note: this skill retains its upstream [LICENSE](LICENSE), third-party
+[NOTICE](NOTICE.md) and [source/adaptation record](SOURCE.md). The skill version and CLI version
+are distinct; see that record before updating bundled material or downloading a runtime.
+
 This skill gives you the tools and permission to make design that earns the name out-of-distribution craft. Work as an award-winning design director would: production-grade code, a clear POV, a deep grasp of what the client and its users need, and exceptional craft.
 
 Core principles:

@@ -6,7 +6,9 @@ description: "Patterns for creating design systems with personality and distinct
 
 # Distinctive Design Systems
 
-Create design systems with personality that users remember. Move beyond generic templates to build cohesive, emotionally resonant visual languages.
+Create a cohesive visual language that fits the product. Read its current framework, locked versions,
+component library, brand and token source first; preserve them unless redesign was authorized.
+The aesthetics below are examples, not a requirement to replace a working identity or add Tailwind/React.
 
 ---
 
@@ -70,7 +72,11 @@ Document the vibe before writing CSS:
 
 ## Pattern 2: Color Token Architecture
 
-### The Three-Layer System
+### Example token mapping
+
+Keep the project's existing source of truth. This example uses CSS variables, a Tailwind **3.1+**
+JavaScript configuration and optional TypeScript exports. Tailwind 4 uses its existing CSS theme
+setup; consult that project's versioned configuration rather than copying v3 setup or upgrading it.
 
 ```
 CSS Variables (source of truth)
@@ -84,19 +90,27 @@ TypeScript Tokens (runtime access)
 
 ```css
 :root {
-  /* Base tones (use in rgba()) */
-  --tone-void: 2, 7, 18;
-  --tone-midnight: 6, 12, 32;
-  --tone-cyan: 76, 204, 255;
+  /* Space-separated RGB channels; alpha is supplied at the use site. */
+  --tone-void: 2 7 18;
+  --tone-midnight: 6 12 32;
+  --tone-cyan: 76 204 255;
+  --tone-cadet: 38 53 72;
+  --tone-jordy: 159 194 255;
   
   /* Semantic colors (HSL) */
+  --background: 220 80% 4%;
+  --foreground: 210 30% 96%;
   --primary: 216 90% 68%;
+  --primary-foreground: 220 80% 4%;
   --success: 154 80% 60%;
   --destructive: 346 80% 62%;
   
   /* Effect variables */
   --glow-primary: 216 90% 68%;
-  --glass-bg: 33 18% 71% / 0.8;
+  --glass-bg: 33 18% 71%;
+  --glass-foreground: 220 80% 4%;
+  --glass-border: 33 18% 82%;
+  --glass-shadow: 220 40% 4%;
 }
 ```
 
@@ -108,16 +122,19 @@ export default {
   theme: {
     extend: {
       colors: {
-        background: 'hsl(var(--background))',
-        foreground: 'hsl(var(--foreground))',
+        background: 'hsl(var(--background) / <alpha-value>)',
+        foreground: 'hsl(var(--foreground) / <alpha-value>)',
         primary: {
-          DEFAULT: 'hsl(var(--primary))',
-          foreground: 'hsl(var(--primary-foreground))',
+          DEFAULT: 'hsl(var(--primary) / <alpha-value>)',
+          foreground: 'hsl(var(--primary-foreground) / <alpha-value>)',
         },
-        // Tone palette for rgba usage
+        // Channel-only variables allow opacity modifiers such as bg-tone-cyan/20.
         tone: {
-          void: 'rgb(var(--tone-void))',
-          cyan: 'rgb(var(--tone-cyan))',
+          void: 'rgb(var(--tone-void) / <alpha-value>)',
+          midnight: 'rgb(var(--tone-midnight) / <alpha-value>)',
+          cyan: 'rgb(var(--tone-cyan) / <alpha-value>)',
+          cadet: 'rgb(var(--tone-cadet) / <alpha-value>)',
+          jordy: 'rgb(var(--tone-jordy) / <alpha-value>)',
         },
       },
     },
@@ -132,12 +149,19 @@ export default {
 export const colors = {
   primary: 'hsl(var(--primary))',
   success: 'hsl(var(--success))',
-  // For rgba usage
+  // Runtime value; alpha helper below accepts a tone name, not a color expression.
   toneCyan: 'rgb(var(--tone-cyan))',
 };
 
-export const withOpacity = (token: string, opacity: number) =>
-  token.replace('rgb(', 'rgba(').replace(')', `, ${opacity})`);
+export function withOpacity(tone: 'void' | 'midnight' | 'cyan', opacity: number): string {
+  if (!Number.isFinite(opacity) || opacity < 0 || opacity > 1) {
+    throw new RangeError('opacity must be a finite number between 0 and 1');
+  }
+  return `rgb(var(--tone-${tone}) / ${opacity})`;
+}
+
+const translucentCyan = withOpacity('cyan', 0.5);
+const transparentCyan = withOpacity('cyan', 0); // Zero is valid, not a missing default.
 ```
 
 ---
@@ -164,7 +188,7 @@ fonts: {
   --typo-section-title: calc(1rem * var(--typo-scale));
   --typo-metric-lg: calc(1.75rem * var(--typo-scale));
   --typo-metric-md: calc(0.96rem * var(--typo-scale));
-  --typo-body: calc(0.9rem * var(--typo-scale));
+  --typo-body: 1rem;  /* Keep reading text independent of the compact display scale. */
 }
 
 @media (min-width: 640px) {
@@ -218,10 +242,7 @@ interface SurfaceProps {
 
 export function Surface({ layer = 'tile', children }: SurfaceProps) {
   return (
-    <div className={cn(
-      'rounded-lg backdrop-blur-sm',
-      layerStyles[layer]
-    )}>
+    <div className={`rounded-lg backdrop-blur-sm ${layerStyles[layer]}`}>
       {children}
     </div>
   );
@@ -283,22 +304,31 @@ animation: {
 
 ---
 
+Apply these animations only when they communicate useful state. For decorative effects, use
+`motion-safe:animate-shimmer` (or the equivalent CSS media query); with reduced motion, retain
+a static loading/status indicator. Do not depend on animation completion to reveal content.
+
 ## Pattern 6: Glass & Glow Effects
 
 ### Glass Panel
 
 ```css
 .glass-panel {
-  background: linear-gradient(180deg, 
-    hsl(var(--glass-bg) / 0.95) 0%, 
-    hsl(var(--glass-bg) / 0.85) 100%
-  );
-  backdrop-filter: blur(16px);
+  color: hsl(var(--glass-foreground));
+  background: hsl(var(--glass-bg)); /* Opaque fallback without blur. */
   border: 1px solid hsl(var(--glass-border));
   box-shadow: 
-    0 4px 16px hsl(var(--glass-shadow)),
+    0 4px 16px hsl(var(--glass-shadow) / 0.3),
     0 0 0 1px hsl(var(--glass-border) / 0.6) inset,
     0 0 20px hsl(var(--glow-primary) / 0.1);
+}
+
+@supports (backdrop-filter: blur(16px)) {
+  .glass-panel {
+    background: linear-gradient(180deg,
+      hsl(var(--glass-bg) / 0.95), hsl(var(--glass-bg) / 0.85));
+    backdrop-filter: blur(16px);
+  }
 }
 ```
 
@@ -306,7 +336,7 @@ animation: {
 
 ```css
 .neon-border {
-  border: 1px solid hsl(var(--brand-600) / 0.4);
+  border: 1px solid hsl(var(--primary) / 0.4);
   box-shadow: 
     0 0 10px hsl(var(--glow-primary) / 0.3),
     0 0 20px hsl(var(--glow-primary) / 0.2),
@@ -328,23 +358,22 @@ animation: {
 
 ## Related Skills
 
-- **Meta-skill:** [ai/skills/meta/design-system-creation/](../../meta/design-system-creation/) — Complete design system workflow
-- [design-system-components](../design-system-components/) — CVA component patterns and Surface primitives
-- [loading-state-patterns](../loading-state-patterns/) — Skeleton loaders matching your aesthetic
+- [frontend-design-ui-ux](../frontend-design-ui-ux/SKILL.md) — Design and interaction handoff
+- [Component specification](../frontend-design-ui-ux/references/component-spec-template.md) — States, loading/recovery and accessibility
+- [responsive-craft](../responsive-craft/SKILL.md) — Responsive implementation and browser verification
 
 ---
 
-## NEVER Do
+## Adaptation and verification
 
-- **Use pure black (#000) as base** — Always use tinted blacks
-- **Use pure white (#fff) for text** — Use tinted whites
-- **Use Inter/Roboto for headings** — Display fonts create distinctiveness
-- **Use default Tailwind colors** — Define your own palette
-- **Skip backdrop-filter blur** — Glass panels need blur
-- **Apply decorative patterns to readable content** — Background only
-- **Use high-saturation colors without opacity** — Modulate with rgba()
-- **Hardcode font sizes** — Use tokens with scale multiplier
-- **Skip the aesthetic documentation** — Vibes before code
+- Preserve existing brand colors and fonts; tinted neutrals, display fonts, glass and glow are optional.
+- Keep decorative patterns away from readable content. Verify actual composited contrast in supported
+  themes, including translucent surfaces; a token palette alone does not prove readable text.
+- Blur is an enhancement. Provide a readable opaque surface when unsupported, inappropriate or too costly.
+- Use the current token system for type and spacing. Verify 200% resizing and narrow/short viewports;
+  a scale multiplier is not an accessibility check.
+- Exercise loading/empty/error/permission/retry states, keyboard focus and reduced motion in the
+  rendered component. Record executed checks and leave unavailable browser/device checks explicit.
 
 ---
 
@@ -368,18 +397,22 @@ tailwind.config.ts       # Token integration
 ## Quick Reference
 
 ```css
-/* 1. Define CSS variables */
-:root {
-  --tone-primary: 76, 204, 255;
-  --primary: 200 90% 65%;
-}
-
-/* 2. Configure Tailwind */
-colors: {
-  primary: 'hsl(var(--primary))',
-  tone: { primary: 'rgb(var(--tone-primary))' },
-}
-
-/* 3. Use in components */
-<div className="bg-primary text-tone-primary/80">
+/* Space-separated channels; keep alpha at the use site. */
+:root { --tone-primary: 76 204 255; }
+.example { color: rgb(var(--tone-primary) / 0.8); }
 ```
+
+```typescript
+// Tailwind 3.1+ example: merge into the project's existing theme.extend.colors.
+const colors = {
+  tone: { primary: 'rgb(var(--tone-primary) / <alpha-value>)' },
+};
+```
+
+```html
+<div class="text-tone-primary/80">Example content</div>
+```
+
+See [Tailwind v3.1 color variables](https://tailwindcss.com/blog/tailwindcss-v3-1#easier-css-variable-color-configuration)
+and [MDN HSL syntax](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value/hsl)
+for the channel/alpha contract. These examples do not require changing the project's dependencies.

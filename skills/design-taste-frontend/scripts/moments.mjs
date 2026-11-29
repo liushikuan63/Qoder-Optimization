@@ -50,12 +50,14 @@
   state so load and enter moments are caught fresh. Files: <out>/<id>-<w>-<state>.png and a contact
   sheet <out>/index.html. Chrome is closed by its own PID.
 */
+import { createProfile, removeProfile, spawnChrome } from './chrome-profile.mjs';
+import { createStaticHandler } from './local-static.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -284,14 +286,7 @@ function cmdPick(a) {
 /* ------------------------------------------------------------------ serve */
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ico': 'image/x-icon', '.txt': 'text/plain' };
 function server(port, root = ROOT) {
-  const srv = http.createServer((req, res) => {
-    let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    if (p.endsWith('/')) p += 'index.html';
-    const file = path.join(root, p);
-    if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store' });
-    fs.createReadStream(file).pipe(res);
-  });
+  const srv = http.createServer(createStaticHandler(root, { mime: MIME }));
   return new Promise((resolve, reject) => { srv.on('error', reject); srv.listen(port, '127.0.0.1', () => resolve(srv)); });
 }
 async function cmdServe(a) {
@@ -334,7 +329,7 @@ async function cmdShoot(a) {
   const out = a.out && a.out !== true ? path.resolve(a.out) : die('shoot: pass --out <dir>');
   // default Chrome profile folder: --profile, else $TASTE_SKILL_TMP/chrome/<tool>-<pid>, else a fresh folder under the system temp dir
   const defaultProfile = () => process.env.TASTE_SKILL_TMP ? path.join(process.env.TASTE_SKILL_TMP, 'chrome', 'moments-' + process.pid) : path.join(os.tmpdir(), 'taste-skill-moments-' + process.pid);
-  const profile = a.profile && a.profile !== true ? inProject(a.profile, 'moments') : defaultProfile();
+  const profileBase = a.profile && a.profile !== true ? inProject(a.profile, 'moments') : defaultProfile();
   const port = +(a.port || 5720);
   const widths = (list(a.widths) || ['1440', '390']).map(Number);
   const states = list(a.states) || ['start', 'middle', 'end'];
@@ -344,12 +339,12 @@ async function cmdShoot(a) {
   if (a.url && a.url !== true) { const rel = String(a.url).replace(/^\/+/, ''); moments = [{ id: path.basename(rel, '.html'), demo: rel, states: { start: { see: true, wait: 400 }, middle: { see: true, wait: 400 }, end: { see: true, wait: 900 } } }]; }
   if (!moments.length) die('shoot: no moment matches --only');
   fs.mkdirSync(out, { recursive: true });
-  fs.mkdirSync(profile, { recursive: true });
   const srv = await server(port);
+  const profile = createProfile(profileBase);
   const portFile = path.join(profile, 'DevToolsActivePort');
   try { fs.rmSync(portFile); } catch { /* none */ }
   const W0 = widths[0], H0 = W0 < 600 ? 844 : 900;
-  const child = spawn(findChrome(), ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
+  const child = await spawnChrome(profile, findChrome, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
     `--window-size=${W0},${H0}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
   const kill = () => { if (child.exitCode != null) return; try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { try { child.kill(); } catch { /* gone */ } } };
@@ -444,6 +439,7 @@ async function cmdShoot(a) {
     clearTimeout(guard);
     await sleep(300);
     kill();
+    try { removeProfile(profile); } catch (error) { console.warn('moments: profile cleanup: ' + error.message); }
     srv.close();
   }
   // contact sheet

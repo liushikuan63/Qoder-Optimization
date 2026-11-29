@@ -1,7 +1,9 @@
 # Design Language Lock (`DESIGN.md`)
 
-The consistency engine. At Step 3, **write this artifact once per project** to
-`.ulpi/design/DESIGN.md`. Every later screen, component, and session BINDS to it. This is what makes
+At Step 3, use the `identity_doc` resolved in Step 0. Reuse the existing design documentation and token
+source; if no equivalent identity document exists, create `.ulpi/design/DESIGN.md` once per project and
+record that path as `identity_doc`. Record authoritative token paths rather than duplicating values already
+owned by code. Every later screen, component, and session binds to that source. This is what makes
 repeated outputs look like one product instead of a fresh guess each time.
 
 ## Lock rules (non-negotiable)
@@ -9,8 +11,10 @@ repeated outputs look like one product instead of a fresh guess each time.
 - Tokens are **normative**; prose is context. Never split or duplicate the source of truth.
 - **Variation within identity, never between.** Screens may differ in composition — never in palette,
   type, radius, or voice.
-- **One per project:** one accent, one radius scale, one icon family, one type pairing, one copy register.
-- **Re-read `DESIGN.md` before** specifying any new screen or feature. Any value outside it is a defect.
+- **One coherent system:** preserve established theme, brand and platform variants; record the shared
+  scales, icon family, type roles and copy register rather than replacing legitimate variants.
+- **Re-read the identity record and linked tokens before** specifying a feature. Reconcile missing
+  values with the existing implementation; introduce changes deliberately and within authorized scope.
 - Write this identity-lock sentence verbatim into every spec: *"Every screen must read as the same
   product if placed side by side."*
 
@@ -60,10 +64,11 @@ Spend boldness in ONE place — the Signature — and keep everything around it 
 |------|-------|-----|-----|
 | background / surface / elevated | | | |
 | text / muted / subtle | | | |
-| accent (exactly one) | | | |
+| accent roles (preserve established variants) | | | |
 | success / warning / danger / info | | | |
 
-- Neutrals are **tinted** toward the brand hue (+0.005–0.015 chroma). Distribute 60-30-10 by visual weight.
+- For a new palette, tinted neutrals and a 60-30-10 balance are optional starting points. Preserve
+  established brand values and verify actual contrast, including translucent surfaces.
 - Every text/UI pair passes WCAG AA — record the ratio.
 
 **## Type (locked)** — roles, families, usage:
@@ -84,5 +89,5 @@ through a flow ("Publish" → "Published").
 
 ## Cross-session consistency
 
-On any later feature: Read `.ulpi/design/DESIGN.md` FIRST, design strictly within it, and flag (don't
+On any later feature: Read the resolved `identity_doc` FIRST, design strictly within it, and flag (don't
 silently introduce) anything the brief forces outside it — then update it deliberately, never drift.

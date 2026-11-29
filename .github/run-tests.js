@@ -9,7 +9,9 @@ const homeParent = process.env.RELEASE_TEST_HOME_PARENT || os.homedir();
 const home = fs.mkdtempSync(path.join(homeParent, '.qo-release-home-'));
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-release-tests-'));
 const env = {};
-for (const key of ['PATH', 'Path', 'SYSTEMROOT', 'SystemRoot', 'WINDIR', 'COMSPEC', 'ComSpec', 'PATHEXT', 'LANG', 'LC_ALL']) {
+// These explicit test settings select browser/evidence and writable fixture paths;
+// client configuration and credentials still stay outside the child environment.
+for (const key of ['PATH', 'Path', 'SYSTEMROOT', 'SystemRoot', 'WINDIR', 'COMSPEC', 'ComSpec', 'PATHEXT', 'LANG', 'LC_ALL', 'DESIGN_ASSETS_BROWSER', 'DESIGN_ASSETS_EVIDENCE', 'QODER_MAINTENANCE_TEST_TEMP']) {
   if (process.env[key]) env[key] = process.env[key];
 }
 Object.assign(env, {

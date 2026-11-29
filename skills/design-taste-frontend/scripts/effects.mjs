@@ -32,11 +32,13 @@
   or other product page gets an empty deal (exit 0), so the caller places no effect (house rule: effects fit the trade). --quiet leaves out the focal grounds (meta "focal": true: a sphere,
   a beam, peaks), for slots that carry a big UI window, a screenshot or text.
 */
+import { createProfile, removeProfile, spawnChrome } from './chrome-profile.mjs';
+import { createStaticHandler } from './local-static.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pick as dealEffects, filterEffects, SLOTS, KINDS } from '../assets/effects/pick.js';
 import { pageKind } from './moments.mjs';
@@ -368,16 +370,7 @@ function serve(a) {
   const port = parseInt(a.port ?? 5230, 10);
   if (port === 3000) die('serve: port 3000 is reserved; use 5200-5299');
   const root = path.resolve(a.root || ROOT);
-  const server = http.createServer((req, res) => {
-    let rel;
-    try { rel = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch (_) { res.writeHead(400).end(); return; }
-    let file = path.resolve(root, '.' + rel);
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
-    if (!fs.existsSync(file)) { res.writeHead(404, { 'content-type': 'text/plain' }).end('not found'); return; }
-    res.writeHead(200, { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store' });
-    fs.createReadStream(file).pipe(res);
-  });
+  const server = http.createServer(createStaticHandler(root, { mime: MIME }));
   server.listen(port, '127.0.0.1', () => console.log(`serving ${root} at http://localhost:${port}/  (gallery: /assets/effects/gallery.html)`));
 }
 
@@ -387,7 +380,7 @@ function findChrome() {
   const c = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean);
   const f = c.find(p => fs.existsSync(p));
-  if (!f) die('no Chrome found (set CHROME=path)');
+  if (!f) throw new Error('no Chrome found (set CHROME=path)');
   return f;
 }
 
@@ -424,8 +417,7 @@ const inProject = (p, name) => {
 async function launch(a) {
   // default Chrome profile folder: --profile, else $TASTE_SKILL_TMP/chrome/<tool>-<pid>, else a fresh folder under the system temp dir
   const defaultProfile = () => process.env.TASTE_SKILL_TMP ? path.join(process.env.TASTE_SKILL_TMP, 'chrome', 'fx-' + process.pid) : path.join(os.tmpdir(), 'taste-skill-fx-' + process.pid);
-  const profile = a.profile && a.profile !== true ? inProject(a.profile, 'fx') : path.resolve(defaultProfile());
-  fs.mkdirSync(profile, { recursive: true });
+  const profile = createProfile(a.profile && a.profile !== true ? inProject(a.profile, 'fx') : path.resolve(defaultProfile()));
   const portFile = path.join(profile, 'DevToolsActivePort');
   try { fs.rmSync(portFile); } catch (_) { /* none */ }
   const w = +(a.w || 1440), h = +(a.h || 900);
@@ -437,46 +429,54 @@ async function launch(a) {
   if (a.gpu) args.push('--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11', '--enable-unsafe-webgpu');
   else args.push('--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'); // WebGL on the CPU: several GPU Chromes at once crashed an integrated GPU
   args.push('about:blank');
-  const child = spawn(findChrome(), args, { stdio: 'ignore', windowsHide: true });
-  let port = null;
-  for (let i = 0; i < 150 && !port; i++) {
-    await sleep(100);
-    try { if (fs.existsSync(portFile)) port = parseInt(fs.readFileSync(portFile, 'utf8').split('\n')[0], 10) || null; } catch (_) { /* still being written */ }
-  }
+  const child = await spawnChrome(profile, findChrome, args, { stdio: 'ignore', windowsHide: true });
   const close = async (cdp) => {
     try { if (cdp) await Promise.race([cdp.send('Browser.close'), sleep(3000)]); } catch (_) { /* closing */ }
     for (let i = 0; i < 40 && child.exitCode == null; i++) await sleep(100);
     if (child.exitCode == null) {
       try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (_) { try { child.kill(); } catch (_) { /* gone */ } }
     }
+    try { removeProfile(profile); } catch (error) { console.warn('effects: profile cleanup: ' + error.message); }
   };
-  if (!port) { await close(null); die('Chrome did not start (no DevToolsActivePort)'); }
-  const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
-  const ws = new WebSocket(ver.webSocketDebuggerUrl);
-  await new Promise((res, rej) => { ws.addEventListener('open', res, { once: true }); ws.addEventListener('error', rej, { once: true }); });
-  const cdp = new CDP(ws);
-  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
-  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-  const S = (m, p) => cdp.send(m, p, sessionId);
-  const logs = [];
-  cdp.on(m => {
-    if (m.sessionId !== sessionId) return;
-    if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) logs.push(`${m.params.type}: ${m.params.args.map(x => x.value ?? x.description ?? '').join(' ')}`);
-    if (m.method === 'Runtime.exceptionThrown') logs.push(`exception: ${m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text}`);
-    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') logs.push(`log: ${m.params.entry.text}`);
-  });
-  await S('Page.enable');
-  await S('Runtime.enable');
-  await S('Log.enable');
-  await S('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: +(a.dpr || 1), mobile: false });
-  if (a.reduced) await S('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-  const evalJS = async (expr) => (await S('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result.value;
-  const goto = async (url) => {
-    const loaded = new Promise(res => cdp.on(m => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired') res(); }));
-    await S('Page.navigate', { url });
-    await Promise.race([loaded, sleep(15000)]);
-  };
-  return { cdp, S, evalJS, goto, logs, close: () => close(cdp), w, h, pid: child.pid };
+  let cdp;
+  try {
+    let port = null;
+    for (let i = 0; i < 150 && !port; i++) {
+      if (child.exitCode != null) throw new Error('Chrome exited before DevTools became available');
+      await sleep(100);
+      try { if (fs.existsSync(portFile)) port = parseInt(fs.readFileSync(portFile, 'utf8').split('\n')[0], 10) || null; } catch (_) { /* still being written */ }
+    }
+    if (!port) throw new Error('Chrome did not start (no DevToolsActivePort)');
+    const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+    const ws = new WebSocket(ver.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ws.addEventListener('open', res, { once: true }); ws.addEventListener('error', rej, { once: true }); });
+    cdp = new CDP(ws);
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    const S = (m, p) => cdp.send(m, p, sessionId);
+    const logs = [];
+    cdp.on(m => {
+      if (m.sessionId !== sessionId) return;
+      if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) logs.push(`${m.params.type}: ${m.params.args.map(x => x.value ?? x.description ?? '').join(' ')}`);
+      if (m.method === 'Runtime.exceptionThrown') logs.push(`exception: ${m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text}`);
+      if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') logs.push(`log: ${m.params.entry.text}`);
+    });
+    await S('Page.enable');
+    await S('Runtime.enable');
+    await S('Log.enable');
+    await S('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: +(a.dpr || 1), mobile: false });
+    if (a.reduced) await S('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    const evalJS = async (expr) => (await S('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result.value;
+    const goto = async (url) => {
+      const loaded = new Promise(res => cdp.on(m => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired') res(); }));
+      await S('Page.navigate', { url });
+      await Promise.race([loaded, sleep(15000)]);
+    };
+    return { cdp, S, evalJS, goto, logs, close: () => close(cdp), w, h, pid: child.pid };
+  } catch (error) {
+    await close(cdp);
+    throw error;
+  }
 }
 
 const FX_REPORT = `(() => {

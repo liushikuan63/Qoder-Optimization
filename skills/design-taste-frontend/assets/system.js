@@ -75,10 +75,35 @@ function nav() {
   const toggle = nav.querySelector('.nav__toggle');
   const bars = '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
   const cross = '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4L4 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
-  const setOpen = open => {
+  const desktop = window.matchMedia('(min-width: 1024px)');
+  const background = new Map();
+  let lockedBefore = false;
+  const focusable = () => [...nav.querySelectorAll('a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]')]
+    .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+  const setOpen = (open, returnFocus = true) => {
+    open = open && !desktop.matches;
+    const wasOpen = nav.classList.contains('is-open');
+    if (open === wasOpen) return;
+    if (open) {
+      lockedBefore = document.body.classList.contains('nav-locked');
+      // Isolate siblings at every level: the nav can be inside a page wrapper. Remember existing
+      // inert state so closing this sheet never unlocks content owned by another component.
+      for (let branch = nav; branch.parentElement; branch = branch.parentElement) {
+        for (const sibling of branch.parentElement.children) {
+          if (sibling !== branch) { background.set(sibling, sibling.inert); sibling.inert = true; }
+        }
+        if (branch.parentElement === document.body) break;
+      }
+    } else {
+      for (const [el, wasInert] of background) el.inert = wasInert;
+      background.clear();
+    }
     nav.classList.toggle('is-open', open);
-    document.body.classList.toggle('nav-locked', open);
+    document.body.classList.toggle('nav-locked', open || lockedBefore);
     if (toggle) { toggle.setAttribute('aria-expanded', String(open)); toggle.innerHTML = open ? cross : bars; }
+    if (!open && returnFocus) toggle?.focus();
+    // A desktop breakpoint hides the toggle; do not leave keyboard focus on a hidden control.
+    if (!open && !returnFocus && document.activeElement === toggle) focusable()[0]?.focus();
   };
   toggle?.addEventListener('click', () => setOpen(!nav.classList.contains('is-open')));
   nav.querySelectorAll('.nav__item').forEach(item => {
@@ -101,16 +126,27 @@ function nav() {
     });
   });
   document.addEventListener('keydown', e => {
+    if (e.key === 'Tab' && nav.classList.contains('is-open')) {
+      const controls = focusable(), first = controls[0], last = controls[controls.length - 1];
+      if (!controls.length) { e.preventDefault(); toggle?.focus(); return; }
+      if (!nav.contains(document.activeElement) || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        e.preventDefault(); (e.shiftKey ? last : first).focus();
+      }
+      return;
+    }
     if (e.key !== 'Escape') return;
-    if (nav.classList.contains('is-open')) { setOpen(false); toggle?.focus(); return; }
+    if (nav.classList.contains('is-open')) { setOpen(false); return; }
     if (nav.contains(document.activeElement)) document.activeElement.blur();
+  });
+  document.addEventListener('focusin', e => {
+    if (nav.classList.contains('is-open') && !nav.contains(e.target)) (toggle || focusable()[0])?.focus();
   });
   // a tap on any link in the open sheet closes it (a top-level word, a menu link, an action, an
   // in-page #anchor alike), so the page it leads to is never left under the sheet
   nav.addEventListener('click', e => {
     if (nav.classList.contains('is-open') && e.target.closest?.('a[href]')) setOpen(false);
   });
-  window.matchMedia('(min-width: 1024px)').addEventListener('change', e => { if (e.matches) setOpen(false); });
+  desktop.addEventListener('change', e => { if (e.matches) setOpen(false, false); });
 }
 
 function tabs() {
@@ -253,6 +289,16 @@ function forms() {
     if (status && !status.hasAttribute('role') && !status.hasAttribute('aria-live')) status.setAttribute('role', 'status');
     const say = text => { if (status) status.textContent = text || ''; };
     const fields = [...form.elements].filter(el => el.matches('input, select, textarea') && !/^(hidden|submit|button|reset|image)$/.test(el.type));
+    let inFlight = false, edited = false;
+    const markEdited = () => { if (inFlight) edited = true; };
+    form.addEventListener('input', markEdited);
+    form.addEventListener('change', markEdited);
+    // Compare current control state too, so programmatic edits (which emit no input event) survive.
+    const values = () => JSON.stringify([...form.elements]
+      .filter(el => el.matches('input, select, textarea') && !/^(submit|button|reset|image)$/.test(el.type))
+      .map(el => [el.name, el.type, el.value, el.checked, el.disabled,
+        el.options && [...el.options].map(option => option.selected),
+        el.files && [...el.files].map(file => [file.name, file.size, file.type, file.lastModified])]));
     const errOf = el => {
       const ids = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
       let err = ids.map(id => document.getElementById(id)).find(e => e && e.classList.contains('field__error'));
@@ -279,6 +325,7 @@ function forms() {
     };
     fields.forEach(el => el.addEventListener(el.matches('select') ? 'change' : 'input', () => { if (el.getAttribute('aria-invalid') === 'true') check(el); }));
     form.addEventListener('submit', async e => {
+      if (inFlight) { e.preventDefault(); return; }
       const bad = fields.filter(el => !check(el));
       if (bad.length) {
         e.preventDefault();
@@ -290,17 +337,30 @@ function forms() {
       const endpoint = (form.dataset.endpoint || '').trim();
       if (!/^https?:\/\//.test(endpoint) && !endpoint.startsWith('/')) return;
       e.preventDefault();
-      const button = form.querySelector('[type="submit"]');
+      inFlight = true; edited = false;
+      const sentValues = values();
+      // form.elements includes external/default submit buttons, but excludes image inputs.
+      const buttons = [...new Set([...form.elements, ...document.querySelectorAll('input[type="image"]')])]
+        .filter(el => el.form === form && el.matches('button, input') && /^(submit|image)$/.test(el.type))
+        .map(el => ({ el, disabled: el.disabled, busy: el.getAttribute('aria-busy') }));
       const wait = setTimeout(() => say(form.dataset.sending || 'Sending'), 300);
-      if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
       try {
-        const res = await fetch(endpoint, { method: 'POST', body: new FormData(form), headers: { Accept: 'application/json' } });
+        // Capture the activated submitter before disabling controls, preserving its name/value.
+        const body = new FormData(form, e.submitter);
+        buttons.forEach(({ el }) => { el.disabled = true; el.setAttribute('aria-busy', 'true'); });
+        const res = await fetch(endpoint, { method: 'POST', body, headers: { Accept: 'application/json' } });
         if (!res.ok) throw new Error(String(res.status));
-        clearTimeout(wait); form.reset(); say(form.dataset.sent || 'Sent.');
+        clearTimeout(wait);
+        if (!edited && values() === sentValues) { form.reset(); say(form.dataset.sent || 'Sent.'); }
+        else say(form.dataset.sentEdited || 'Sent. Your newer edits are still here and have not been sent.');
       } catch {
         clearTimeout(wait); say(form.dataset.failed || 'Not sent: the connection failed. Your words are still here; try again.');
       } finally {
-        if (button) { button.disabled = false; button.removeAttribute('aria-busy'); }
+        inFlight = false;
+        buttons.forEach(({ el, disabled, busy }) => {
+          el.disabled = disabled;
+          if (busy == null) el.removeAttribute('aria-busy'); else el.setAttribute('aria-busy', busy);
+        });
       }
     });
   });

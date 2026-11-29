@@ -7,9 +7,10 @@ argument-hint: "[audit|build|preview]"
 # Responsive Craft
 
 > Qoder 适配：上游 commit `4863701`（MIT，https://github.com/kylezantos/responsive-craft）。
-> Windows 下 `scripts/preview.js` 已改为 `cmd /c start` 打开浏览器，四个断点可交互；自动化取证时设 `RESPONSIVE_PREVIEW_NO_OPEN=1` 只打印 URL、`RESPONSIVE_PREVIEW_PORT=<port>` 避开已占用端口。
-> `scripts/serve-static.js` 已修复「query string 被当成文件名」导致预览页 `?url=` 404 的上游缺陷。
-> `scripts/snapshot.js` 依赖作者的 `dev-browser` CLI，本机未安装；截图验收改用 browser-use / `verify-ui-in-browser`，preview 仍可正常起服务。
+> Windows 通过 `rundll32.exe` 传参打开浏览器，不经命令解释器。自动化取证时设 `RESPONSIVE_PREVIEW_NO_OPEN=1`，用宿主已有浏览器打开打印的 URL，避免抢占前台；`RESPONSIVE_PREVIEW_PORT=<port>` 可指定起始端口。
+> 预览仅监听 `127.0.0.1`；专用路由 `/__responsive_preview__` 提供预览壳，不在目标目录复制、覆盖或删除 HTML。畸形编码和根目录外路径/符号链接会被拒绝；仅用于本地预览。
+> 预览壳独占 SSE 连接，iframe 不重复连接；握手不刷新页面，离页关闭、返回重连，文件变更才触发刷新。
+> `scripts/snapshot.js` 依赖 `dev-browser` CLI，先检查当前环境是否可用。缺失时使用已有浏览器截图能力并记录未执行范围；不自动安装依赖。
 > 需要用户拍板的分叉沿用 AskUserQuestion，未安装时用文本给出 2–3 个备选。
 
 Implement responsive design that works across all viewports — compensating for the lack of a visual canvas by making deliberate decisions upfront.
@@ -23,6 +24,9 @@ Implement responsive design that works across all viewports — compensating for
 ---
 
 ## Core Principles
+
+Read the current framework, component library, package lock, tokens and browser support first.
+Preserve the existing stack and working responsive rules; these patterns are options, not a migration.
 
 1. **Escalation model** — Intrinsic CSS first (`auto-fit`, `flex-wrap`, `clamp()`) → container queries next (component-level) → media queries last (page-level only). If a simpler layer solves it, stop there.
 
@@ -124,11 +128,11 @@ These are the most common mistakes. Check every responsive output against this l
 
 1. **`100vh` on mobile** — Use `svh`/`dvh` with `vh` fallback. `100vh` overflows behind mobile browser chrome.
 
-2. **Desktop-first media queries** — Always use `min-width` (mobile-first), not `max-width`. Mobile loads fewer overrides.
+2. **Unnecessary breakpoint rewrites** — Prefer a mobile-first base for new layouts, but preserve working `max-width` and range queries in existing code. Use width, height and input/media features according to the actual failure; mobile-first does not itself reduce downloaded CSS.
 
-3. **Missing `min-width: 0` on flex children** — Default flex `min-width` is `auto` (content size). Long text/images overflow. Add `min-width: 0` when content is dynamic.
+3. **Content minimums causing overflow** — A flex/grid item may retain its min-content width. Use `min-inline-size: 0` on the item that must shrink, with wrapping/media constraints; use `minmax(0, 1fr)` where a grid track needs it. Preserve intentional minimums and do not apply a universal reset.
 
-4. **`overflow: hidden` kills sticky** — Any ancestor with `overflow: hidden/scroll/auto` breaks `position: sticky`. Use `overflow: clip` for visual clipping.
+4. **Unexpected sticky scroll owner** — Sticky uses its nearest ancestor with a scrolling mechanism (`hidden/scroll/auto`). Preserve intentional scroll regions such as tables; remove accidental scroll ancestors or use `overflow: clip` only when visual clipping is intended.
 
 5. **`transform` breaks `position: fixed`** — Any transform on an ancestor makes fixed children position relative to that ancestor, not viewport.
 
@@ -142,7 +146,7 @@ These are the most common mistakes. Check every responsive output against this l
 
 10. **Optimizing for one viewport** — Code that looks perfect at 1440px breaks at 320px, 768px portrait, and ultrawide. Always test the full range.
 
-11. **Short-screen (low viewport height) blindness** — Width-only testing misses the whole laptop-768px family: (a) fixed-`max-height` table/panel PLUS page-level overflow = double nested scrollbars; constrain the scroll region (`max-height: calc(100dvh - <chrome>)`) so only one axis scrolls; (b) vertical-stacked search/filter forms push the primary CTA below a 768px fold — switch orientation by height media query (`@media (max-height: 800px)`) or compact spacing, not by width alone; (c) `100vh` chrome/hero blocks eat the fold on 720px-tall screens — use `dvh`/`svh` and clamp hero height. Test 1366×768 and 1280×720 explicitly (`preview.js --sizes`), and declare any legitimate vertical overflow with a reason instead of leaving it silent.
+11. **Short-screen blindness** — Test 1366×768 and 1280×720 explicitly (`preview.js --sizes`). Check reachable actions, visible focus, overlays and intended scroll owners. App-shell panels may need a height bounded by available space; ordinary long pages may scroll. Diagnose accidental nested scrolling before changing overflow or adding height queries; do not hide content to satisfy an arbitrary fold or overflow threshold.
 
 For the complete list with code examples, see `references/ai-failure-patterns.md`.
 
@@ -154,34 +158,75 @@ This skill includes two CLI tools in `scripts/` for visual responsive verificati
 
 ### Live Multi-Viewport Preview
 
-See all breakpoints simultaneously in the browser, with hot reload:
+See all breakpoints simultaneously in the browser, with hot reload. Run the examples from the
+repository root; for an installed skill, substitute its actual script path and quote paths with spaces.
+Do not assume a host-specific `CLAUDE_SKILL_DIR` variable exists:
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/scripts/preview.js http://localhost:3000
-node ${CLAUDE_SKILL_DIR}/scripts/preview.js ./index.html
-node ${CLAUDE_SKILL_DIR}/scripts/preview.js http://localhost:3000 --breakpoints 375,768,1024,1440,1920
+node "skills/responsive-craft/scripts/preview.js" http://localhost:3000
+node "skills/responsive-craft/scripts/preview.js" ./index.html
+node "skills/responsive-craft/scripts/preview.js" http://localhost:3000 --breakpoints 375,768,1024,1440,1920
 # Short-screen (height-aware) viewports: explicit WxH per frame
-node ${CLAUDE_SKILL_DIR}/scripts/preview.js http://localhost:3000 --sizes 1366x768,1280x720,1920x1080
+node "skills/responsive-craft/scripts/preview.js" http://localhost:3000 --sizes 1366x768,1280x720,1920x1080
 ```
 
-`--breakpoints` renders width-only frames (unchanged behavior); `--sizes` renders each frame at the exact width AND height so low-viewport-height defects (double scrollbars, CTA below the fold) are visible. Without `--sizes` the preview behaves exactly as before.
+`--breakpoints` renders width-only frames; `--sizes` takes precedence and renders exact width AND
+height. Use 1–16 frames with integer dimensions from 1 to 8192 CSS pixels; invalid entries produce
+an error. Scale mode is an overview only: turn it off for size/overflow inspection; CSS scaling
+is not browser zoom or text resizing.
+
+**Verification boundary:** if CSP / `X-Frame-Options` blocks embedding, inspect the authorized target
+directly in the host browser instead of removing security headers or accepting a blank frame.
+An iframe is not a physical device or a different browser engine. Check 320 CSS px reflow, 200%
+resizing, keyboard/focus, reduced motion, long localized content and actual supported devices
+separately. Exercise the primary journey and a failure/recovery path, and record unavailable
+device or assistive-technology checks as not tested.
 
 ### Responsive Snapshots
 
-Capture screenshots at every breakpoint. Supports before/after comparison:
+Capture full-page screenshots at every breakpoint. The default remains a compatible `dev-browser`
+CLI. With an installed Chrome/Edge executable, `--browser` uses Node.js built-ins and native CDP
+instead (Node.js 22.2+; this repository tests Node.js 24). No package installation is needed:
 
 ```bash
-# Capture current state
-node ${CLAUDE_SKILL_DIR}/scripts/snapshot.js http://localhost:3000
+# Native Windows example (use the executable actually installed on this machine)
+node "skills/responsive-craft/scripts/snapshot.js" http://localhost:3000 --browser "C:/Program Files/Google/Chrome/Application/chrome.exe" --height 900 --wait-for "[data-ready='true']"
 
-# Capture baseline, make changes, then capture again for comparison
-node ${CLAUDE_SKILL_DIR}/scripts/snapshot.js http://localhost:3000 --before
+# Default provider: capture baseline, make changes, then capture again
+node "skills/responsive-craft/scripts/snapshot.js" http://localhost:3000 --before
 # ... make responsive changes ...
-node ${CLAUDE_SKILL_DIR}/scripts/snapshot.js http://localhost:3000
-# → generates comparison.html with before/after at each breakpoint
+node "skills/responsive-craft/scripts/snapshot.js" http://localhost:3000
 ```
 
-Both tools require no dependencies — just Node.js. Snapshots require `dev-browser` for headless screenshots.
+`RESPONSIVE_BROWSER` is an optional executable-path alternative to `--browser`; no session is
+attached automatically. Each native capture uses a fresh profile, a random loopback debugging
+port and a headless process that it closes on success or failure. It does not inherit a user's
+login. Use authorized, reproducible page state. `--wait-for` must name a visible readiness selector
+that actually exists; omit it for a page without one. Navigation waits for DOMContentLoaded,
+not network idle, so an SSE connection does not block capture. Native capture also waits for
+fonts and non-lazy images, without forcing lazy content or altering sticky/fixed elements.
+
+Use `--breakpoints` for 1–16 widths of 1–8192 CSS px, `--height` for a viewport height of 1–8192
+(default 900), and `--timeout` for 100–120000 ms per capture (default 30000, plus bounded cleanup).
+PNG output is at device scale 1; native output uses the requested viewport width and full document
+height. Horizontal overflow remains visible through `contentWidth` in the manifest rather than
+widening the screenshot. Output is bounded to 32000 px height / 64 megapixels / 128 MiB per PNG.
+
+Every run stores immutable images and reports under `--output` (default `snapshots`)
+`runs/<run-id>/`; the top-level `manifest.json`, `composite.html` and `comparison.html` describe
+the latest run, including total failure. Previous reports are archived in `history/`; previous
+images remain available. Read the manifest for current paths and recorded PNG dimensions/SHA256.
+Each PNG must pass chunk CRC, compressed-data, scanline and requested-dimension checks. Any
+requested capture failure returns nonzero; HTTP errors, navigation/selector timeouts and cleanup
+failure also fail. Final document HTTP status is checked after readiness; a new document during
+capture is rejected. A partial report shows only this run's successful captures.
+
+`--before` writes a baseline under `before/`. Capture before and after with the same URL, widths,
+height, selector, timeout and provider/browser settings. A comparison requires a completed matching
+manifest and unchanged baseline PNGs; a mismatched, damaged or legacy baseline is reported and
+returns nonzero. Keep unrelated targets in different output directories. Screenshot checks do not
+prove layout or interaction quality: inspect the actual images, primary flows and failure recovery;
+record device, engine, login-state and assistive-technology checks that remain untested.
 
 ---
 

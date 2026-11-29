@@ -42,6 +42,46 @@ function checkOffline(root, files) {
   return problems;
 }
 
+// Notices travel with each independently distributed frontend skill/material set.
+// Scope this to selected package members so unrelated minimal fixtures stay valid.
+function checkFrontendNotices(root, files) {
+  const problems = [];
+  const requireText = (file, markers, expectedHash) => {
+    if (!files.includes(file)) { problems.push('missing frontend notice: ' + file); return; }
+    try {
+      const text = fs.readFileSync(path.join(root, file), 'utf8')
+        .replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim() + '\n';
+      if (markers.some(marker => !text.includes(marker)) ||
+          (expectedHash && crypto.createHash('sha256').update(text).digest('hex') !== expectedHash)) {
+        problems.push('incomplete frontend notice: ' + file);
+      }
+    } catch { problems.push('unreadable frontend notice: ' + file); }
+  };
+  const taste = 'skills/design-taste-frontend/';
+  const mit = ['Copyright (c) 2026 Leonxlnx', 'Permission is hereby granted',
+    'The above copyright notice', 'THE SOFTWARE IS PROVIDED "AS IS"'];
+  // Verified upstream v2.5.1 license; normalize only BOM, line endings and outer whitespace.
+  // Pin the entire text so retaining headings cannot conceal a missing grant/disclaimer.
+  const tasteLicense = '4575a543ab88dad12ccea7d97e563d0bce5b448b06072e65d3264497dad326df';
+  if (files.some(file => file.startsWith(taste) && !file.startsWith(taste + 'assets/'))) {
+    requireText(taste + 'LICENSE.txt', mit, tasteLicense);
+    requireText(taste + 'references/provenance.md', ['Leonxlnx/taste-skill', '2.5.1']);
+  }
+  if (files.some(file => file.startsWith(taste + 'assets/'))) requireText(taste + 'assets/LICENSE.txt', mit, tasteLicense);
+  const impeccable = 'skills/impeccable/';
+  if (files.some(file => file.startsWith(impeccable))) {
+    // pbakaus/impeccable commit 8dac6ae7e020c43ab10ce9b41939f6fd42627b96.
+    requireText(impeccable + 'LICENSE', ['Apache License', 'Version 2.0, January 2004',
+      'END OF TERMS AND CONDITIONS', 'Copyright 2025 Paul Bakaus'],
+    'b6efbc26fb91691a111f7ef2bf3128fe1bef5762b7e53a0edf65acd1d512832a');
+    requireText(impeccable + 'NOTICE.md', ['ehmo/platform-design-skills', 'MIT', 'ios.md', 'android.md'],
+      'c60a093c2845fd9fb82f9c6f742ece31f379f8190b535309d32d66c45ccffdcb');
+    requireText(impeccable + 'SOURCE.md', ['pbakaus/impeccable', '8dac6ae7e020c43ab10ce9b41939f6fd42627b96',
+      'NOTICE.md 适用于随包提供的 `reference/ios.md` 与 `reference/android.md`']);
+  }
+  return problems;
+}
+
 function checkRelease(root, tag, selectedFiles) {
   const problems = [];
   const fail = message => problems.push(message);
@@ -124,10 +164,11 @@ function checkRelease(root, tag, selectedFiles) {
   const offline = files.filter(file => file.startsWith('mcp/offline/'));
   if (offline.length && !files.includes('mcp/offline/LICENSE-cua-driver.txt')) fail('missing offline third-party license');
   for (const problem of checkOffline(root, files)) fail(problem);
+  for (const problem of checkFrontendNotices(root, files)) fail(problem);
   return { problems, files, version };
 }
 
-module.exports = { checkRelease, checkOffline, walk };
+module.exports = { checkRelease, checkOffline, checkFrontendNotices, walk };
 if (require.main === module) {
   const cwd = process.cwd();
   if (fs.existsSync(path.join(cwd, '.git')) && fs.existsSync(path.join(cwd, '.github'))) {

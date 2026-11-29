@@ -371,7 +371,7 @@
    "name": "frontend-design-ui-ux",
    "status": "shipped",
    "tier": "library",
-   "description": "Produce a distinctive LOCKED design language + implementation-ready UX/UI spec in `.ulpi/design/`：visual identity, design system, flows, component briefs, a11y. Bans AI-slop, locks identity across screens. Outputs spec, not UI code. Use for new features, redesigns, design-system work.",
+   "description": "Produce a distinctive design language and implementation-ready UX/UI spec in the project's established design-doc location (fallback `.ulpi/design/`). Cover identity, flows, components, accessibility, and handoff; review generic defaults. Outputs specs, not UI code.",
    "install": {
     "mode": "copy-skill",
     "tier": "library"

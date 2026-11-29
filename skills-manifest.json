@@ -76,7 +76,7 @@
   {
    "name": "design-taste-frontend",
    "tier": "library",
-   "files": 37,
+   "files": 44,
    "optionalAssets": "design-assets"
   },
   {
@@ -182,7 +182,7 @@
   {
    "name": "impeccable",
    "tier": "library",
-   "files": 63
+   "files": 66
   },
   {
    "name": "injected-context-slimming",
@@ -492,7 +492,7 @@
   {
    "name": "responsive-craft",
    "tier": "library",
-   "files": 14
+   "files": 18
   },
   {
    "name": "rules-conflict-audit",

@@ -10,6 +10,9 @@ identity is what produces generic, "AI slop" output.
 
 ---
 
+For an existing product, document and reuse the actual tokens first. The scales below are examples
+for missing or newly authorized design choices, not a migration target.
+
 ## Color — derive, never default
 
 1. **Seed from the subject** — the brand, product domain, mood words, and any inspiration DNA
@@ -23,11 +26,14 @@ identity is what produces generic, "AI slop" output.
 4. **Tint the neutrals** toward the brand hue (+0.005–0.015 chroma) — pure grays read as generic.
 5. **Distribute 60-30-10** by visual weight (dominant / secondary / accent).
 6. **Define semantic states** (success / warning / danger / info) within the same chroma language.
-7. **Verify WCAG AA** for every text/UI pairing (4.5:1 text, 3:1 large text + UI) and record the ratio.
+7. **Verify contrast** using actual composited colors: 4.5:1 normal text; 3:1 large text (at least
+   24 CSS px regular or about 18.67 CSS px bold); 3:1 required UI boundaries/state indicators against
+   adjacent colors. Record applicable exceptions and measured ratios; see `design-preflight.md`.
 
 Role set to fill (named, not numbered-only): `background` / `surface` / `elevated`, `text` / `muted` /
-`subtle`, `border`, exactly **one** `accent`, and the four semantic states. Dark mode: re-derive
-(don't just invert) — keep the tint and the contrast guarantees.
+`subtle`, `border`, `accent`, and the four semantic states. Start a new system with one accent;
+preserve established variants. For a new dark theme, derive and verify its pairings rather than
+simply inverting colors; retain supported existing themes.
 
 ## Type — derive, never default
 
@@ -69,7 +75,7 @@ narrower than the breakpoint for readability.
 ## Handoff notes (for engineering agents)
 
 - Use **semantic** token names in components (`bg-surface`, `text-muted`) — never raw values.
-- Map tokens to the project's system (Tailwind theme / CSS variables) — but `DESIGN.md` stays the
-  source of truth; the implementation derives from it, not the reverse.
-- Test every component in light and dark; verify contrast and focus states.
+- Map missing tokens to the project's current styling system and locked version. If code already owns
+  the tokens, link that source from `DESIGN.md`; do not establish a second authoritative copy.
+- Test every supported theme; verify contrast and focus states.
 - This skill produces the **token spec**, not the implementation — hand the locked values to the engineer.

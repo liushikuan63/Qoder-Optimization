@@ -230,13 +230,14 @@ Card loops are for tech pages; every number (cycle, restart, pause disc, life si
 every other fragment holds its finished picture.**
 
 - With system.js nothing else is needed: it marks every other fragment `data-ui-still` before it
-  loads, and on a phone (under 640px) every fragment but `voice`.
+  loads, and on a phone (under 640px) every fragment, including `voice`.
 - Without system.js (`cards.html`), `ui.loadAll` / `ui.startAll` do the same as soon as the page
   holds any `data-ui-loop`. A page with none (the kit's `index.html`) lets every fragment loop.
 - The group's loop is the one whose motion shows the point (the slider that drives the ground,
-  the chat answering). `voice` always runs (held, it loses its orb), so it is its group's loop.
+  the chat answering). `voice` follows the same rules; held, its orb keeps a still frame.
   `data-ui-still` holds a fragment by hand; `data-ui-cycles="2"` plays two cycles when first
-  seen, then rests on the finished picture, with no button.
+  seen, then rests on the finished picture. Finite runs also get a pause button while running:
+  two cycles can take more than five seconds. The button is removed when the run finishes.
 - Below the hero, two loops are never on one screen: a group next to a looping one holds still.
 - ui.js puts a pause button on every loop when it starts to move: a solid 32px disc in the page
   colours. In a `.card` it sits beside the card's title, at the right of the text column (the
@@ -254,7 +255,9 @@ every other fragment holds its finished picture.**
   status line shows only the page's words (`data-reading="Reading {n} of {total}"` on the root,
   in the page's language; without it only the line's number counts). A tile the panel cuts
   hides its name, never half a word. They stop off screen and hold still under
-  reduced motion (no buttons then). Nothing moves because the page scrolled.
+  reduced motion (no buttons then), including when the preference changes while the page is
+  open. Turning reduced motion off resumes eligible loops; a manually paused loop stays paused.
+  Nothing moves because the page scrolled.
 - **Cadence and hover** (house rule 5): one cycle of 2.5 to 4 s that repeats and restarts when the
   pointer or focus enters the card; every number is in `motion.md`, Loops inside a card's visual. A
   card whose fragments are all held plays its top fragment while the pointer stays. The card itself

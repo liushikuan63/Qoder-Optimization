@@ -24,26 +24,30 @@ Comprehensive guide for modern frontend development across React, Vue 3, Svelte 
 
 ---
 
+## Project contract before implementation
+
+- Read the target project's instructions, package manifest, lockfile, scripts, entry points and
+  supported browser/runtime matrix before choosing APIs. Preserve its framework, versions, component
+  library, tokens, routing, aliases and export conventions. A scoped UI change is not authorization
+  for dependency upgrades, framework migration or a new directory architecture.
+- React/MUI/TanStack examples below describe possible project conventions, not bundled dependencies
+  or guaranteed APIs. Verify every imported package, hook and component locally; use the existing
+  equivalent rather than inventing aliases or automatically installing an example's dependencies.
+- Include loading, empty, error, success and permission states where relevant; define cancellation,
+  retry and duplicate-submit behavior. Client-side validation is usability, not server authorization.
+- Follow semantic HTML, accessible names, keyboard/focus and reduced-motion requirements. Test the
+  actual interaction and a failure/recovery path at relevant widths/heights; distinguish lint/build,
+  unit tests and browser evidence. Missing tools or device coverage remain explicitly not tested.
+
 ## Framework Selection Guide
 
-Choose your framework based on project requirements:
+For an existing project, use its current framework. Discuss migration only when explicitly requested.
+For a new project, compare team experience, SSR/SSG needs, supported platforms, accessibility,
+maintenance, deployment constraints and a representative measured workload. Framework names alone
+are not a performance ranking, and compressed bundle sizes depend on versions, included modules,
+build configuration and measurement method; do not promise fixed sizes or a universal winner.
 
-| Framework | Best For | Learning Curve | Performance | Ecosystem |
-|-----------|----------|----------------|-------------|-----------|
-| **React** | Large apps, strong typing, enterprise | Medium | Good | Largest |
-| **Vue 3** | Progressive adoption, approachable | Low | Excellent | Growing |
-| **Svelte 5** | Small/medium apps, native feel | Low | Best | Smaller |
-| **Angular** | Enterprise, full-featured | Steep | Good | Complete |
-
-**Quick Decision:**
-- **Existing codebase?** Use what's there or plan migration
-- **Team experience?** Leverage existing knowledge
-- **Project size?** Large → React/Angular, Medium → Vue/React, Small → Svelte/Vue
-- **Performance critical?** Svelte > Vue > React ≈ Angular
-- **TypeScript required?** All support it well (Angular best integrated)
-- **Ecosystem needs?** React > Vue > Angular > Svelte
-
-See framework-specific sections below for detailed patterns.
+See framework-specific sections below for example patterns, subject to the actual project contract.
 
 ---
 
@@ -58,7 +62,7 @@ See framework-specific sections below for detailed patterns.
 | **Data Fetching** | TanStack Query | Composables/VueQuery | Load functions | HttpClient/RxJS |
 | **Styling** | CSS-in-JS/Modules | Scoped CSS | Scoped CSS | Component styles |
 | **Full-Stack** | Next.js | Nuxt | SvelteKit | Universal/SSR |
-| **Bundle Size** | ~40KB | ~32KB | ~3KB | ~60KB |
+| **Bundle Size** | Measure the actual build | Measure the actual build | Measure the actual build | Measure the actual build |
 | **Compiler** | Runtime | Runtime | Compile-time | AOT Compiler |
 
 **Jump to:**
@@ -76,20 +80,19 @@ See framework-specific sections below for detailed patterns.
 
 Creating a component? Follow this checklist:
 
-- [ ] Use `React.FC<Props>` pattern with TypeScript
-- [ ] Lazy load if heavy component: `React.lazy(() => import())`
-- [ ] Wrap in `<SuspenseLoader>` for loading states
-- [ ] Use `useSuspenseQuery` for data fetching
-- [ ] Import aliases: `@/`, `~types`, `~components`, `~features`
-- [ ] Styles: Inline if <100 lines, separate file if >100 lines
-- [ ] Use `useCallback` for event handlers passed to children
-- [ ] Default export at bottom
-- [ ] No early returns with loading spinners
-- [ ] Use `useMuiSnackbar` for user notifications
+- [ ] Use typed function components and the project's existing props/export conventions
+- [ ] Split heavy routes/components where useful; provide the corresponding loading and error UI
+- [ ] Use existing data-fetching APIs; choose Suspense only where that library/version supports it
+- [ ] Verify configured import aliases before using them
+- [ ] Reuse the project's styling, tokens and notification components
+- [ ] Keep Hook calls unconditional; render loading/empty/error states explicitly
+- [ ] Add memoization only for an identified need, not every callback by default
+- [ ] Verify semantic names, keyboard/focus behavior and failure/recovery paths
 
 ### New Feature Checklist
 
-Creating a feature? Set up this structure:
+The feature structure below is an example for projects already using this convention; extend the
+actual repository structure rather than creating every directory for a small change.
 
 - [ ] Create `features/{feature-name}/` directory
 - [ ] Create subdirectories: `api/`, `components/`, `hooks/`, `helpers/`, `types/`
@@ -111,7 +114,8 @@ Creating a feature? Set up this structure:
 | `~components` | `src/components` | `import { SuspenseLoader } from '~components/SuspenseLoader'` |
 | `~features` | `src/features` | `import { authApi } from '~features/auth'` |
 
-Defined in: [vite.config.ts](../../vite.config.ts) lines 180-185
+These aliases are illustrative. Read the target project's actual bundler and TypeScript
+configuration before using or changing them; their names and locations vary by project.
 
 ---
 

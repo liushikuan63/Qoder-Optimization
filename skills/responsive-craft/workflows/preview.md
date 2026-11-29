@@ -21,23 +21,38 @@ If you can't determine the URL, ask:
 **Run in the background** so you remain available for follow-up requests:
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/scripts/preview.js <url-or-path>
+node "<skill-directory>/scripts/preview.js" <url-or-path>
 ```
 
-Use `run_in_background: true` on the Bash call. The server stays alive until the user stops it or you kill the process.
+Resolve `<skill-directory>` to this installed skill's actual path (the variable `CLAUDE_SKILL_DIR`
+is specific to Claude Code and is not guaranteed in other hosts). Use the current host's supported preview/dev-server tool when available. Otherwise run the command
+in the background (`run_in_background: true` on a compatible Bash host) and keep its process ID for
+cleanup. For automation set `RESPONSIVE_PREVIEW_NO_OPEN=1` and open the printed loopback URL in the
+host browser instead of moving focus to the system browser. Use `RESPONSIVE_PREVIEW_PORT` if needed;
+preview HTML is served in memory and no project file is created or removed.
 
 Custom breakpoints:
 ```bash
-node ${CLAUDE_SKILL_DIR}/scripts/preview.js <url> --breakpoints 320,768,1024,1440,1920
+node "<skill-directory>/scripts/preview.js" <url> --breakpoints 320,768,1024,1440,1920
 ```
 
-This opens a browser window with 4 interactive iframes at 375px, 768px, 1024px, and 1440px. Each frame is independently scrollable and navigable.
+Without custom options the default is four interactive iframes at 375px, 768px, 1024px and 1440px.
+The command above creates five frames at its requested widths. Each frame is independently scrollable
+and navigable. For exact heights use `--sizes 390x844,390x500,1366x768`. Scale changes only their visual
+presentation; their inner viewport dimensions stay unchanged. The local preview shell owns one
+live-reload connection, closes it on navigation and reconnects on restoration; its same-origin frames
+share the shell refresh rather than exhausting the browser's HTTP connection pool.
 
 ### Troubleshooting
 
-- **Blank iframes:** The target site may set `X-Frame-Options: DENY` or `Content-Security-Policy: frame-ancestors 'self'`, which blocks iframe embedding. The user needs to disable those headers in their dev server config.
+- **Blank iframes:** Inspect console/network evidence for `X-Frame-Options` or CSP embedding restrictions.
+  Inspect the authorized target directly at each viewport in the host browser instead; do not remove
+  security headers or treat an unloaded frame as a successful check.
+- **Invalid dimensions:** Use 1–16 frames with integer dimensions from 1–8192 CSS px. `--sizes` accepts
+  explicit width×height pairs and takes precedence over `--breakpoints`; an invalid entry is an error.
 - **Target not loading:** Confirm the dev server is actually running and accessible at the URL before launching the preview.
-- **To stop the preview server:** Kill the background process or ask the user to press Ctrl+C in the terminal.
+- **To stop:** Stop only the preview process/server started for this task using the host's stop action;
+  do not kill unrelated processes on a chosen port. Record startup or cleanup failures.
 
 ## Step 3: Guide
 
@@ -49,3 +64,24 @@ After launching, tell the user:
 - Navigate to any route within the frames to check other pages
 
 If the user spots responsive issues, offer to fix them — transition into the transform-existing workflow.
+
+## Optional: Save Screenshot Evidence
+
+For repeatable captures, run the installed snapshot script with an explicit local Chromium executable:
+
+```powershell
+node "<skill-directory>/scripts/snapshot.js" <http(s)-url> --browser "<Chrome-or-Edge-executable>" --breakpoints 375,768,1024,1440 --height 900 --output "./snapshots"
+```
+
+This needs Node.js 22.2+ (repository runtime: 24) and the existing browser, with no extra packages.
+Without `--browser` (or `RESPONSIVE_BROWSER`) it keeps the `dev-browser` provider path. Native capture
+starts an isolated headless profile and closes it; it does not inherit the live preview's login or
+form state. Use `--wait-for` only for an actual visible application readiness selector, and
+`--timeout` to bound each capture. SSE traffic does not require a network-idle wait.
+
+Check the exit status and current `manifest.json`, then view the images. A PNG must be complete and
+have the requested width and at least the viewport height. Current reports include only this run's
+captures; failed reruns cannot reuse older success images. Prior evidence stays under `runs/` and
+`history/`. Before/after comparison requires `--before` from the same URL and capture settings with
+unchanged baseline files; a mismatch is an error. See the [snapshot contract](../SKILL.md#responsive-snapshots)
+for bounds, retained output paths and untested physical-device/interaction scope.

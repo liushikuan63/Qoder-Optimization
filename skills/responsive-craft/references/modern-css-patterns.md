@@ -6,12 +6,15 @@ The CSS responsive toolkit as of 2026. Organized by the three-layer model: fluid
 
 Before applying patterns, check what CSS approach the project uses:
 
-- **Tailwind CSS** — Use Tailwind's responsive modifiers, `@container` variants, and `@theme` tokens. See the Tailwind mapping notes throughout this file.
+- **Tailwind CSS** — Check the locked major version and current configuration. Tailwind 4 supports
+  `@theme` and container queries in core; Tailwind 3 uses its existing theme configuration and needs
+  the official container-query plugin for those utilities. Do not upgrade or add it merely to copy an example.
 - **CSS-in-JS** (styled-components, Emotion) — Same patterns, expressed through the library's API (template literals, responsive props).
 - **Component library** (MUI, Chakra, shadcn) — Use the library's responsive system (Chakra's responsive prop objects, MUI's `sx` breakpoint syntax). Don't fight it with raw media queries.
 - **Vanilla CSS / CSS Modules** — Apply patterns directly.
 
-**When the project uses Tailwind,** output Tailwind classes, not raw CSS. Each section below includes Tailwind equivalents where relevant.
+**When the project uses Tailwind,** follow its established utility/custom-CSS conventions and locked
+version. Keep existing breakpoints; the named widths below are examples rather than mandatory values.
 
 ---
 
@@ -66,7 +69,12 @@ font-size: clamp(1.5rem, 0.857rem + 2.857vw, 3rem);
 }
 ```
 
-**Accessibility rule:** Always combine `rem + vw` in the preferred value — never pure `vw`. The `rem` component respects browser zoom; pure `vw` doesn't scale when users zoom to 200%. If `max / min <= 2.5`, it passes WCAG SC 1.4.4.
+**Accessibility:** Avoid viewport-only text sizing; relative text units can help, but no `clamp()`
+formula or min/max ratio proves compliance. Test 200% resizing without loss of content/function
+([SC 1.4.4](https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html)) and separately test
+320 CSS px reflow with applicable two-dimensional exceptions
+([SC 1.4.10](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html)). Check actual computed
+text size and clipping at zoom; a viewport term or cap can still limit enlargement.
 
 **When NOT to use clamp():**
 - Button labels and UI chrome (should be consistent, not scaling)
@@ -178,7 +186,7 @@ Prefer `cqi`/`cqb` over `cqw`/`cqh` — they're writing-mode aware.
 | Device orientation, user preferences, print | Media query |
 | Reusable component in different contexts | Container query |
 
-**Tailwind container queries** (built-in, no plugin):
+**Tailwind container queries** (built into v4; v3 utilities require its official container-query plugin):
 
 ```html
 <div class="@container">
@@ -192,14 +200,15 @@ Tailwind's `@` breakpoints are smaller than viewport breakpoints (`@md` = 448px 
 
 **A container cannot query itself.** Only children respond to the container's size. You may need a wrapper element.
 
-**Container query units can't be used on the container element itself:**
+**Container units resolve against an eligible ancestor, not the element itself:**
 
 ```css
-/* INVALID */
+/* Valid: padding is based on an ancestor query container, not .card itself.
+   Without an eligible ancestor, cqi uses the small viewport inline size. */
 .card { container-type: inline-size; padding: 10cqi; }
 
-/* VALID — on children */
-.card > * { padding: 10cqi; }
+/* Here .card is the eligible ancestor for its child. */
+.card > .content { padding: 10cqi; }
 ```
 
 **Custom properties don't work in container query conditions:**
@@ -209,9 +218,17 @@ Tailwind's `@` breakpoints are smaller than viewport breakpoints (`@md` = 448px 
 @container (min-width: var(--breakpoint)) { }
 ```
 
-**Flex items that are also containers may collapse** without explicit sizing. Set `min-width: 0` or `flex: 1`.
+**Size containment needs a size source.** An inline-size container does not size itself from its
+contents. In flex layout, provide the intended growth/basis or explicit size; `min-inline-size: 0`
+only permits shrinking and does not prevent a zero-width item.
 
-**Grid items:** Don't make grid items containers directly — wrap them in a div.
+```css
+.card-wrapper { flex: 1 1 18rem; min-inline-size: 0; container-type: inline-size; }
+```
+
+Grid items can be containers when their tracks provide a size (for example `minmax(0, 1fr)`).
+Use a wrapper when the element being restyled needs a distinct query ancestor, not as a universal
+rule. See [MDN container-type](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/container-type).
 
 ### Browser Support
 
@@ -263,7 +280,8 @@ Landscape: the notch moves to the side — `safe-area-inset-left`/`right` become
 
 ### Responsive Images
 
-Don't make mobile load a 2400px desktop hero image. Use `srcset` for resolution switching and `<picture>` for art direction.
+Use `srcset` for resolution switching and `<picture>` for art direction. Keep a likely above-the-fold
+hero/LCP image eager; reserve lazy loading for offscreen images.
 
 **Resolution switching** (same image, different sizes):
 
@@ -275,7 +293,7 @@ Don't make mobile load a 2400px desktop hero image. Use `srcset` for resolution 
   alt="Hero image"
   width="2400"
   height="1200"
-  loading="lazy"
+  loading="eager"
 >
 ```
 

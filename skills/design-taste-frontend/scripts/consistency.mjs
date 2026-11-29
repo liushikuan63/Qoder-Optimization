@@ -277,8 +277,10 @@
 // the crops go to --out, else to .taste-skill/consistency beside the page file (.taste-skill/consistency-<name> for a page
 // not named index.html, so two pages in one folder keep their own), or to a temp folder for a URL: never into the current
 // directory.
+import { createProfile, removeProfile, spawnChrome } from './chrome-profile.mjs';
+import { createStaticHandler, resolveLocalFile } from './local-static.mjs';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync, statSync, createReadStream, readdirSync, unlinkSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync, statSync, readdirSync, unlinkSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename, extname, relative, sep, isAbsolute } from 'node:path';
@@ -4578,15 +4580,7 @@ else {
   let root = dirname(file); for (let i = 0; i < ups; i++) root = dirname(root);
   if (ROOT) { root = resolve(ROOT); const rel = relative(root, file); if (rel.split(sep)[0] === '..' || isAbsolute(rel)) { console.error(`The page is not inside --root ${root}: ${file}`); process.exit(2); } }
   serveRoot = root;
-  server = createServer((req, res) => {
-    try {
-      let f = resolve(join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
-      if (f !== root && !f.startsWith(root + sep)) { res.writeHead(403); return res.end(); }
-      if (statSync(f).isDirectory()) f = join(f, 'index.html');
-      res.writeHead(200, { 'content-type': MIME[extname(f).toLowerCase()] || 'application/octet-stream', 'content-length': statSync(f).size, 'cache-control': 'no-store' });
-      createReadStream(f).pipe(res);
-    } catch { res.writeHead(404); res.end('not found'); }
-  });
+  server = createServer(createStaticHandler(root, { mime: MIME }));
   // the default range is 5200-5299; a --port outside it gets that port and the next 9
   const port = await listenFree(server, PORT, PORT >= 5200 && PORT <= 5299 ? 5299 : PORT + 9);
   url = `http://127.0.0.1:${port}/${relative(root, file).split(sep).map(encodeURIComponent).join('/')}`;
@@ -4615,9 +4609,8 @@ async function launch() {
   if (typeof WebSocket === 'undefined') throw new Error('Node 22+ is required (no built-in WebSocket in ' + process.version + ')');
   const exe = findChrome();
   if (!exe) throw new Error('No Chrome, Edge or Chromium found; set CHROME_PATH.');
-  const dir = join(PROFILE, `run-${process.pid}-${Date.now().toString(36)}`);
-  mkdirSync(dir, { recursive: true });
-  const proc = spawn(exe, [
+  const dir = createProfile(PROFILE);
+  const proc = await spawnChrome(dir, exe, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check',
     '--mute-audio', '--hide-scrollbars', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows', '--disable-features=Translate,MediaRouter', '--force-color-profile=srgb',
@@ -4632,7 +4625,7 @@ async function launch() {
       if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
       else { try { process.kill(pid, 'SIGKILL'); } catch {} }
     }
-    try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {}
+    try { removeProfile(dir); } catch {}
   };
   // the normal end: let Chrome exit after Browser.close (killed by its PID if it does not), then remove its profile
   // folder, trying for up to 10s while its helper processes let go of their files
@@ -4644,7 +4637,7 @@ async function launch() {
       else { try { process.kill(pid, 'SIGKILL'); } catch {} }
     }
     stopped = true;
-    for (let i = 0; i < 40 && existsSync(dir); i++) { try { rmSync(dir, { recursive: true, force: true }); } catch {} if (existsSync(dir)) await sleep(250); }
+    for (let i = 0; i < 40 && existsSync(dir); i++) { try { removeProfile(dir); } catch {} if (existsSync(dir)) await sleep(250); }
   };
   process.once('exit', stop);
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, () => { stop(); process.exit(130); });
@@ -9201,9 +9194,11 @@ async function pageExists(u) {
   try {
     const p = new URL(u);
     if (server && serveRoot) {
-      let f = resolve(join(serveRoot, decodeURIComponent(p.pathname)));
-      if (existsSync(f) && statSync(f).isDirectory()) f = join(f, 'index.html');
-      return existsSync(f) || existsSync(f + '.html');
+      try { resolveLocalFile(serveRoot, p.pathname); return true; }
+      catch (error) {
+        if (!['ENOENT', 'ENOTDIR'].includes(error.code)) return false;
+        try { resolveLocalFile(serveRoot, p.pathname + '.html'); return true; } catch { return false; }
+      }
     }
     if (!isLocal()) return true;
     const r = await fetch(u, { method: 'GET', redirect: 'follow' });
@@ -9737,7 +9732,7 @@ async function shaderLint(GI, base) {
     try {
       const x = new URL(u); if (x.origin !== origin) continue; // a library from a CDN is its own maker's
       let text = null;
-      if (server && serveRoot) { const f = resolve(join(serveRoot, decodeURIComponent(x.pathname))); if (f.startsWith(serveRoot) && existsSync(f) && statSync(f).size < 3e6) text = readFileSync(f, 'utf8'); }
+      if (server && serveRoot) { const { file: f, stat } = resolveLocalFile(serveRoot, x.pathname); if (stat.size < 3e6) text = readFileSync(f, 'utf8'); }
       else { const r = await fetch(u); if (r.ok) text = (await r.text()).slice(0, 3e6); }
       if (!text) continue;
       const name = x.pathname.split('/').slice(-2).join('/');

@@ -1,6 +1,8 @@
 # User Flow Template
 
-Use this template when documenting user journeys and interaction flows.
+Use the applicable sections when documenting journeys and interactions. Preserve the project's actual
+stack and behavior; the type examples are notation, not a requirement to use TypeScript. Mark N/A
+with a reason, and keep expected behavior separate from verified runtime evidence.
 
 ---
 
@@ -92,10 +94,10 @@ Before starting this flow, user must:
 **Validation:**
 ```typescript
 // Validation rules for this step
-interface Step2Validation {
-  field1: { required: true, minLength: 3 };
-  field2: { required: false, pattern: /regex/ };
-}
+const step2Validation = {
+  field1: { required: true, minLength: 3 },
+  field2: { required: false, pattern: /regex/ }, // Replace with the domain rule.
+};
 ```
 
 **Transitions:**
@@ -143,11 +145,11 @@ interface Step2Validation {
 | Error Type | Trigger | User Message | Recovery Action |
 |------------|---------|--------------|-----------------|
 | Validation | Invalid input | Inline field error | Fix and retry |
-| Network | Request failed | Toast + retry button | Auto-retry or manual |
+| Network | Request failed | Persistent actionable feedback | Bounded retry; retain input |
 | Permission | 403 response | Access denied page | Request access link |
 | Not Found | 404 response | Not found page | Back to safe page |
 | Server | 500 response | Error page | Retry later |
-| Timeout | Request timeout | Timeout message | Retry button |
+| Timeout | Request timeout | Outcome unknown when applicable | Check operation status before resubmitting a mutation |
 
 ### Edge Cases
 
@@ -159,7 +161,12 @@ interface Step2Validation {
 | Back button pressed | [Previous step or confirmation] |
 | Browser closed | [Draft auto-saved or lost] |
 | Slow connection | [Show loading states, timeout gracefully] |
-| Offline | [Queue actions or show offline message] |
+| Offline | [Retain draft; queue only when the existing product supports safe replay] |
+| Empty or filtered-out results | [Distinguish first use from no match; create or clear filters] |
+| Partial / stale response | [Retain usable data; identify the unavailable portion and retry scope] |
+| Pending mutation / duplicate submit | [Busy feedback, repeat-activation guard and confirmation of success] |
+| Late response after navigation/input change | [Ignore obsolete result; retain correct current state] |
+| Optimistic update fails | [Rollback/reconcile and explain what was preserved] |
 
 ### State Requirements
 
@@ -193,7 +200,7 @@ interface PersistedState {
 }
 ```
 
-### Analytics Events
+### Analytics Events (only if already required)
 
 | Event | Trigger | Properties |
 |-------|---------|------------|
@@ -212,17 +219,22 @@ interface PersistedState {
 
 ### Implementation Target
 
-- **Agent:** `[nextjs-senior-engineer | react-vite-tailwind-engineer]`
+- **Owner:** [available engineer for the actual stack, or current implementer]
 - **Components needed:** [List of components this flow requires]
 - **API endpoints:** [Backend requirements]
 
 ### Acceptance Criteria
 
+For each applicable item record pass / fail / not tested / N/A (reason). Include the actual
+environment, viewport/zoom, scenario, expected result and test/log/screenshot evidence. Before the
+UI exists these are planned checks; a written flow does not establish runtime success.
+
 - [ ] All happy path steps work as documented
-- [ ] All error states display appropriate feedback
+- [ ] Applicable loading, empty, partial, offline, permission, error and retry states behave as specified
 - [ ] All edge cases handled gracefully
 - [ ] URL state enables deep linking and refresh
 - [ ] Back/forward navigation works correctly
-- [ ] Analytics events fire at correct points
-- [ ] Accessibility requirements met
-- [ ] Mobile flow works (if applicable)
+- [ ] Required analytics events fire at correct points (N/A if not part of the existing scope)
+- [ ] Keyboard path, visible focus, error/status announcements and applicable dialog/tab behavior verified
+- [ ] Supported narrow/short viewports, 200% resize, 320 CSS px reflow and reduced motion checked
+- [ ] Pending/duplicate/late-result cases and real data/action recovery verified; gaps remain explicit
