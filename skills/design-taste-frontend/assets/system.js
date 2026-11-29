@@ -152,9 +152,12 @@ function nav() {
 function tabs() {
   const parts = t => (t.getAttribute('aria-controls') || '').split(/\s+/).filter(Boolean).map(id => document.getElementById(id)).filter(Boolean);
   document.querySelectorAll('[role="tablist"]').forEach(list => {
-    const tabs = [...list.querySelectorAll('[role="tab"]')];
+    // A tablist may contain another tablist in its panel. Each handler owns only its nearest list.
+    const tabs = [...list.querySelectorAll('[role="tab"]')].filter(t => t.closest('[role="tablist"]') === list);
+    const available = tabs.filter(t => !t.matches(':disabled, [aria-disabled="true"]') && !t.closest('[inert]'));
     let first = true;
     const select = (tab, focus) => {
+      if (!tab || !available.includes(tab)) return;
       tabs.forEach(t => {
         const on = t === tab;
         t.setAttribute('aria-selected', String(on));
@@ -169,16 +172,29 @@ function tabs() {
       });
       if (focus) tab.focus();
     };
-    tabs.forEach((t, i) => {
-      t.addEventListener('click', () => select(t));
+    tabs.forEach(t => {
+      t.addEventListener('click', e => {
+        if (!available.includes(t)) { e.preventDefault(); return; }
+        select(t);
+      });
       t.addEventListener('keydown', e => {
-        const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-        if (!d) return;
+        const i = available.indexOf(t);
+        if (i < 0 || !available.length) return;
+        const orientation = list.getAttribute('aria-orientation') || 'horizontal';
+        const forward = orientation === 'vertical' ? 'ArrowDown' : 'ArrowRight';
+        const backward = orientation === 'vertical' ? 'ArrowUp' : 'ArrowLeft';
+        let next = -1;
+        if (e.key === forward) next = (i + 1) % available.length;
+        else if (e.key === backward) next = (i - 1 + available.length) % available.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = available.length - 1;
+        if (next < 0) return;
         e.preventDefault();
-        select(tabs[(i + d + tabs.length) % tabs.length], true);
+        select(available[next], true);
       });
     });
-    select(tabs.find(t => t.getAttribute('aria-selected') === 'true') || tabs[0]);
+    select(available.find(t => t.getAttribute('aria-selected') === 'true') || available[0]);
+    if (!available.length) tabs.forEach(t => { t.setAttribute('aria-selected', 'false'); t.tabIndex = -1; });
     first = false;
   });
 }

@@ -91,9 +91,36 @@ function script(name) {
   return mods.get(name);
 }
 
+// These fragments are visual examples, not working app controls. Keep their labels visible to
+// assistive technology, but make the mock controls unavailable and non-tabbable. Real pause
+// controls are added alongside a fragment and remain operable.
+const mockedControls = new WeakSet();
+const MOCK_CONTROL = 'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="switch"]';
+function mockControls(root) {
+  if (root.hasAttribute('data-ui-interactive')) return;
+  for (const control of root.querySelectorAll(MOCK_CONTROL)) {
+    if (control.closest('.loop-pause') || control.matches(':disabled,[inert],[aria-disabled="true"]')) continue;
+    control.setAttribute('aria-disabled', 'true');
+    control.tabIndex = -1;
+    mockedControls.add(control);
+  }
+  if (root.__uiMockBlock) return;
+  const block = event => {
+    const control = event.target.closest?.(MOCK_CONTROL);
+    if (!control || control.closest('.loop-pause') || !mockedControls.has(control)) return;
+    if (event.cancelable) event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  for (const type of ['click', 'pointerdown', 'keydown', 'beforeinput', 'input', 'change', 'submit']) {
+    root.addEventListener(type, block, true);
+  }
+  root.__uiMockBlock = block;
+}
+
 /** fill el with the fragment `name` and start it; returns its controller (or null) */
 export async function load(el, name, opts = {}) {
   if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`ui: bad fragment name "${name}"`);
+  const generation = startGeneration.get(el) || 0;
   const base = new URL(`${name}/`, BASE);
   const [meta, html] = await Promise.all([
     fetchText(new URL('meta.json', base).href).then(JSON.parse),
@@ -101,26 +128,41 @@ export async function load(el, name, opts = {}) {
     link(new URL('base.css', BASE).href),
     link(new URL('fragment.css', base).href),
   ]);
+  if ((startGeneration.get(el) || 0) !== generation) return null;
   // the kit's sample marks live in assets/ui/icons: a fragment pasted into the project's index.html asks for assets/ui/icons/ (from the project root),
   // and one loaded here is pointed at the kit's own folder, whatever page loads it
   el.innerHTML = html.replace(/src="(?:assets\/ui\/)?icons\//g, `src="${new URL('icons/', BASE).href}`);
   const root = el.querySelector('[data-ui]') || el.firstElementChild;
   uniqueIds(root);
-  return meta.js ? start(root, opts) : null;
+  if (!meta.js) return null;
+  const ctl = await start(root, opts);
+  return (startGeneration.get(el) || 0) === generation ? ctl : null;
 }
 
 /** start a fragment already in the page (its markup pasted from fragment.html and edited to the
     client's content); links its stylesheets, reads data-ui-opts='{...}' on the root for its options */
+const startGeneration = new WeakMap();
+const starting = new WeakMap();
 export async function start(root, opts) {
   if (root.__ui) return root.__ui;
+  if (starting.has(root)) return starting.get(root);
   const name = root.dataset.ui;
   if (!/^[a-z0-9-]+$/.test(name || '')) return null;
   if (!opts) { try { opts = root.dataset.uiOpts ? JSON.parse(root.dataset.uiOpts) : {}; } catch { opts = {}; } }
-  await Promise.all([link(new URL('base.css', BASE).href), link(new URL(`${name}/fragment.css`, BASE).href)]);
-  const init = await script(name).catch(() => null);
-  if (!init) return null;
-  root.__ui = init(root, opts) || { destroy() {} };
-  return root.__ui;
+  const generation = startGeneration.get(root) || 0;
+  const task = (async () => {
+    await Promise.all([link(new URL('base.css', BASE).href), link(new URL(`${name}/fragment.css`, BASE).href)]);
+    const init = await script(name).catch(() => null);
+    if (!init || (startGeneration.get(root) || 0) !== generation) return null;
+    const ctl = init(root, opts) || { destroy() {} };
+    if ((startGeneration.get(root) || 0) !== generation) { ctl.destroy?.(); return null; }
+    root.__ui = ctl;
+    mockControls(root);
+    return ctl;
+  })();
+  starting.set(root, task);
+  try { return await task; }
+  finally { if (starting.get(root) === task) starting.delete(root); }
 }
 
 /*
@@ -154,6 +196,26 @@ export function loadAll(root = document) {
 export function startAll(root = document) {
   plan(root);
   return Promise.all([...root.querySelectorAll('[data-ui]')].map(el => start(el)));
+}
+
+/** stop fragments and release ground observers below root. Call before removing a card or page section. */
+export function destroy(root = document) {
+  if (!root) return;
+  const contains = el => el === root || !!root.contains?.(el);
+  const nodes = [];
+  if (root.matches?.('[data-ui], [data-ui-load]')) nodes.push(root);
+  if (root.querySelectorAll) nodes.push(...root.querySelectorAll('[data-ui], [data-ui-load]'));
+  for (const el of nodes) startGeneration.set(el, (startGeneration.get(el) || 0) + 1);
+  for (const el of nodes) {
+    const ctl = el.__ui;
+    if (ctl) { try { ctl.destroy?.(); } catch (e) { console.warn('ui: destroy', e); } }
+    if (el.__ui === ctl) delete el.__ui;
+  }
+  for (const [el, st] of [...grounded]) if (contains(el)) releaseGround(el, st);
+  for (const waiter of [...groundWaiters]) if (contains(waiter.root)) {
+    clearTimeout(waiter.timer); groundWaiters.delete(waiter); waiter.resolve();
+  }
+  if (!grounded.size) reducedQuery?.removeEventListener('change', onGroundMotion);
 }
 
 /** hold a fragment (its placeholder or root) on its finished picture from now on; it still plays while
@@ -580,7 +642,7 @@ export function restart(el = document) {
   after a theme change: every ground is drawn again in the new colours. Resolves when the grounds near
   the screen are drawn.
 */
-const grounded = new WeakMap();
+const grounded = new Map();
 const bakeQueue = [];
 let bakeBusy = null;
 const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
@@ -590,11 +652,16 @@ const parseJSON = s => { try { return s ? JSON.parse(s) : null; } catch { return
 const isLive = el => !reduced() && (el.hasAttribute('data-fx-live') ||
   [...el.querySelectorAll('[data-ui-opts]')].some(f => /"drive"/.test(f.dataset.uiOpts || '') && !f.closest('[data-ui-still]')));
 // mount with a device-pixel cap of its own: fx.shader reads fx.config.maxDpr once, when it is made
-async function mountAt(fx, el, spec, dpr) {
+async function mountAt(fx, el, spec, dpr, valid = () => true) {
   await fx.load(el.dataset.fx);
+  if (!valid()) return null;
   const cfg = fx.config, keep = cfg ? cfg.maxDpr : null;
   if (cfg) cfg.maxDpr = dpr;
-  try { return await fx.mount(el, el.dataset.fx, spec); } finally { if (cfg) cfg.maxDpr = keep; }
+  try {
+    const api = await fx.mount(el, el.dataset.fx, spec);
+    if (!valid()) { api?.destroy?.(); return null; }
+    return api;
+  } finally { if (cfg) cfg.maxDpr = keep; }
 }
 const bakeDpr = () => Math.min(2, Math.max(1, (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1));
 
@@ -607,6 +674,21 @@ function groundSpec(el, fx, extra) {
   return { palette, params: { ...(parseJSON(el.dataset.fxParams) || {}), ...(extra || {}) }, seed: el.dataset.fxSeed };
 }
 function unground(el) { if (el.__fx) { try { el.__fx.destroy(); } catch { /* gone */ } } }
+function restoreStand(el, st) {
+  const saved = st.standIn;
+  if (!saved) return;
+  el.style.background = saved.background;
+  if (saved.hadMarker) el.dataset.uiStandIn = saved.marker;
+  else delete el.dataset.uiStandIn;
+  st.standIn = null;
+}
+function releaseGround(el, st) {
+  st.gen++; st.near = false; st.queued = false;
+  clearTimeout(st.rt);
+  for (let i = bakeQueue.length - 1; i >= 0; i--) if (bakeQueue[i][0] === el) bakeQueue.splice(i, 1);
+  groundIO?.unobserve(el); groundRO?.unobserve(el);
+  unground(el); restoreStand(el, st); grounded.delete(el);
+}
 
 async function bakeOne(el, fx, st) {
   st.queued = false;
@@ -621,14 +703,20 @@ async function bakeOne(el, fx, st) {
 }
 // a ground that could not be drawn (no WebGL, a shader error, too slow) still shows a picture: a still
 // field in its own colours (fx.fallbackCSS), never an empty panel; it is tried again when it comes back
-function stand(el, fx) {
+function stand(el, fx, st) {
   if (el.style.background || !fx.fallbackCSS) return;
-  try { el.style.background = fx.fallbackCSS(groundSpec(el, fx).palette); el.dataset.uiStandIn = ''; } catch { /* the panel's own fill stays */ }
+  try {
+    st.standIn = { background: el.style.background, hadMarker: el.hasAttribute('data-ui-stand-in'), marker: el.getAttribute('data-ui-stand-in') };
+    el.style.background = fx.fallbackCSS(groundSpec(el, fx).palette);
+    el.dataset.uiStandIn = '';
+  } catch { /* the panel's own fill stays */ }
 }
 async function bakeDraw(el, fx, st, gen) {
   let api;
   // a second try (after a frame that never came) draws at 1 device pixel: a slower machine still gets a picture
-  try { api = await mountAt(fx, el, groundSpec(el, fx), st.tries ? 1 : bakeDpr()); } catch (e) { console.warn('ui: ground', e); stand(el, fx); st.dirty = false; return; }
+  const valid = () => grounded.get(el) === st && st.gen === gen && st.near && !st.live;
+  try { api = await mountAt(fx, el, groundSpec(el, fx), st.tries ? 1 : bakeDpr(), valid); } catch (e) { console.warn('ui: ground', e); if (valid()) { stand(el, fx, st); st.dirty = false; } return; }
+  if (!api) return;
   // fx makes the context once it sees the element; wait for its first drawn frame (slow on a CPU renderer)
   let src = null;
   for (const t0 = performance.now(); performance.now() - t0 < 10000;) {
@@ -641,7 +729,7 @@ async function bakeDraw(el, fx, st, gen) {
   }
   if (!src) {
     // too slow: a still field in its colours for now, and one more try a moment later at 1 device pixel
-    api.destroy(); stand(el, fx);
+    api.destroy(); stand(el, fx, st);
     if (!st.tries) { st.tries = 1; setTimeout(() => { if (st.near && st.dirty) queueBake(el, fx, st); }, 1200); }
     return;
   }
@@ -654,7 +742,7 @@ async function bakeDraw(el, fx, st, gen) {
   Object.assign(out.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block', zIndex: '-1', pointerEvents: 'none', borderRadius: 'inherit' });
   api.destroy();                                                     // frees the WebGL context
   el.insertBefore(out, el.firstChild);
-  if (el.dataset.uiStandIn != null) { el.style.background = ''; delete el.dataset.uiStandIn; }   // the real picture replaces the stand-in
+  restoreStand(el, st);   // the real picture replaces the stand-in
   const id = el.dataset.fx;
   const stub = {
     id, el, baked: true, params: api.params, palette: api.palette, seed: api.seed,
@@ -692,6 +780,7 @@ function pump() {
   return bakeBusy;
 }
 function queueBake(el, fx, st) {
+  if (grounded.get(el) !== st) return;
   if (st.queued || !st.dirty) return;
   st.queued = true;
   bakeQueue.push([el, fx, st]);
@@ -701,15 +790,16 @@ async function liveOn(el, fx, st) {
   if (el.__fx && !el.__fx.baked) return;
   const gen = ++st.gen;
   unground(el);
-  const api = await mountAt(fx, el, groundSpec(el, fx, st.extra), 1).catch(e => { console.warn('ui: ground', e); return null; });
+  const valid = () => grounded.get(el) === st && st.gen === gen && st.near && st.live;
+  const api = await mountAt(fx, el, groundSpec(el, fx, st.extra), 1, valid).catch(e => { console.warn('ui: ground', e); return null; });
   if (!api) return;
-  if (gen !== st.gen || !st.near) { api.destroy(); return; }
+  if (!valid()) { api.destroy(); return; }
   api.pause();                    // no frame loop: it draws when shown, resized or set() by its fragment
   const set = api.set;
   api.set = next => { st.extra = { ...st.extra, ...next }; return set(next); };
 }
 
-const groundWaiters = [];
+const groundWaiters = new Set();
 const groundIO = typeof IntersectionObserver === 'function' ? new IntersectionObserver(es => {
   for (const e of es) {
     const st = grounded.get(e.target);
@@ -720,7 +810,9 @@ const groundIO = typeof IntersectionObserver === 'function' ? new IntersectionOb
       else { st.gen++; unground(e.target); }                      // its context is freed off screen
     } else if (st.near) queueBake(e.target, st.fx, st);
   }
-  for (const r of groundWaiters.splice(0)) r();
+  for (const waiter of [...groundWaiters]) {
+    clearTimeout(waiter.timer); groundWaiters.delete(waiter); waiter.resolve();
+  }
 }, { rootMargin: '12% 0px' }) : null;   // the same margin fx.js makes its contexts at
 const groundRO = typeof ResizeObserver === 'function' ? new ResizeObserver(es => {
   for (const e of es) {
@@ -729,28 +821,52 @@ const groundRO = typeof ResizeObserver === 'function' ? new ResizeObserver(es =>
     const w = e.target.clientWidth, h = e.target.clientHeight;
     if (Math.abs(w - st.size[0]) < 2 && Math.abs(h - st.size[1]) < 2) continue;
     clearTimeout(st.rt);
-    st.rt = setTimeout(() => { st.dirty = true; if (st.near) queueBake(e.target, st.fx, st); }, 250);
+    st.rt = setTimeout(() => {
+      st.rt = null;
+      if (grounded.get(e.target) !== st) return;
+      st.dirty = true; if (st.near) queueBake(e.target, st.fx, st);
+    }, 250);
   }
 }) : null;
+
+function onGroundMotion() {
+  for (const [el, st] of grounded) {
+    const live = isLive(el);
+    if (live === st.live) continue;
+    st.live = live; st.gen++; st.dirty = true; st.tries = 0;
+    clearTimeout(st.rt); st.rt = null;
+    for (let i = bakeQueue.length - 1; i >= 0; i--) if (bakeQueue[i][0] === el) bakeQueue.splice(i, 1);
+    st.queued = false;
+    unground(el); restoreStand(el, st);
+    if (st.near) { if (live) liveOn(el, st.fx, st); else queueBake(el, st.fx, st); }
+  }
+}
 
 export async function grounds(root, fx, { skip } = {}) {
   root = root || document;
   if (fx.config) fx.config.maxLive = Math.min(fx.config.maxLive || 3, 3);
   const els = [...root.querySelectorAll('[data-fx]')].filter(el => !(skip && skip(el)));
   if (root.matches && root.matches('[data-fx]') && !(skip && skip(root))) els.unshift(root);
+  if (!els.length) return;
   if (!groundIO) return fx.mountAll(root);
-  const seen = new Promise(r => groundWaiters.push(r));
+  let waiter;
+  const seen = new Promise(resolve => {
+    waiter = { root, resolve, timer: setTimeout(() => { groundWaiters.delete(waiter); resolve(); }, 300) };
+    groundWaiters.add(waiter);
+  });
   for (const el of els) {
     let st = grounded.get(el);
     if (st) {
       // again (a theme change): draw it once more in the new colours
-      st.dirty = true; st.gen++;
+      st.fx = fx; st.dirty = true; st.gen++;
+      clearTimeout(st.rt); st.rt = null;
       if (st.live) { unground(el); if (st.near) liveOn(el, fx, st); }
       else if (st.near) queueBake(el, fx, st);
       continue;
     }
     st = { fx, live: isLive(el), near: false, dirty: true, queued: false, gen: 0, size: null, extra: null, tries: 0 };
     grounded.set(el, st);
+    if (grounded.size === 1) reducedQuery?.addEventListener('change', onGroundMotion);
     groundIO.observe(el);
     if (groundRO) groundRO.observe(el);
   }
@@ -764,5 +880,5 @@ export const POINTER_SVG = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d=
 /** a controller that also restarts, pauses and holds: for a fragment that returns its own destroy() */
 export const withLoop = (ctl, destroy) => ({ pause: ctl.pause, resume: ctl.resume, restart: ctl.restart, hold: ctl.hold, destroy });
 
-const ui = { load, loadAll, start, startAll, plan, loop, restart, hold, pausable, grounds, isStill, reduced, POINTER_SVG };
+const ui = { load, loadAll, start, startAll, destroy, plan, loop, restart, hold, pausable, grounds, isStill, reduced, POINTER_SVG };
 export default ui;

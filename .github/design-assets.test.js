@@ -65,11 +65,43 @@ window.heldLoop=loop(held,async api=>{await api.wait(3000);});
 window.heldFx=inner.__fx=lifecycle(inner,{draw:t=>inner.style.transform='translateX('+(t*100)+'px)'});heldFx.pause();
 document.documentElement.dataset.ready='1';</script>`;
 
+const tabPage = `<!doctype html><meta charset="utf-8"><title>Local tabs regression</title>
+<div id="outer" role="tablist" aria-label="Outer"><button id="alpha" role="tab" aria-controls="panel-a">Alpha</button>
+<button id="beta" role="tab" aria-controls="panel-b" disabled>Unavailable</button>
+<button id="gamma" role="tab" aria-controls="panel-c" aria-disabled="true">Also unavailable</button>
+<button id="delta" role="tab" aria-controls="panel-d">Delta</button></div>
+<section id="panel-a" role="tabpanel"><div role="tablist" aria-label="Nested" aria-orientation="vertical">
+<button id="inner-a" role="tab" aria-controls="inner-panel-a">Inner A</button>
+<button id="inner-b" role="tab" aria-controls="inner-panel-b">Inner B</button></div>
+<div id="inner-panel-a" role="tabpanel">First nested panel</div><div id="inner-panel-b" role="tabpanel">Second nested panel</div></section>
+<section id="panel-b" role="tabpanel" hidden></section><section id="panel-c" role="tabpanel" hidden></section><section id="panel-d" role="tabpanel" hidden></section>
+<script type="module" src="/assets/system.js"></script>`;
+const galleryNames = JSON.parse(fs.readFileSync(path.join(assets, 'ui/index.json'), 'utf8')).fragments.map(item => item.name);
+const galleryPage = `<!doctype html><meta charset="utf-8"><title>Local UI gallery regression</title>
+<link rel="stylesheet" href="/assets/ui/base.css"><main>${galleryNames.map(name => `<article><h2>${name}</h2><div data-ui-load="${name}"></div></article>`).join('')}</main>
+<script type="module">import ui from '/assets/ui/ui.js';window.ui=ui;await ui.loadAll(document);document.documentElement.dataset.ready='1';</script>`;
+const restartPage = `<!doctype html><meta charset="utf-8"><title>Same-root restart regression</title>
+<link rel="stylesheet" href="/assets/ui/base.css"><div id="fragment" data-ui="slider"><div class="ui ui-panel ui-slider"><div data-slider-track style="--v:.5"><i></i></div><output data-slider-val>50%</output></div></div>
+<script type="module">import ui from '/assets/ui/ui.js';window.ui=ui;window.events=0;window.controllerSeq=0;window.controllerIds=new WeakMap();window.idFor=ctl=>{if(!controllerIds.has(ctl))controllerIds.set(ctl,++controllerSeq);return controllerIds.get(ctl)};document.querySelector('#fragment').addEventListener('ui-cycle',()=>events++);window.controller=await ui.start(document.querySelector('#fragment'));window.controllerId=idFor(controller);document.documentElement.dataset.ready='1';</script>`;
+const groundPage = `<!doctype html><meta charset="utf-8"><title>Local ground lifecycle regression</title><style>.ground{width:260px;height:120px;margin:20px}.ground>[data-fx]{display:block;width:100%;height:100%}</style>
+<script type="module">const NativeIO=IntersectionObserver,NativeRO=ResizeObserver;
+window.ioRecords=[];window.roRecords=[];window.lifecycleTrace=[];window.IntersectionObserver=class extends NativeIO{constructor(cb,o){super((entries,observer)=>{for(const entry of entries)lifecycleTrace.push('io-entry:'+entry.target.dataset.fx+':'+entry.isIntersecting);cb(entries,observer)},o);this.nodes=new Set();ioRecords.push(this)}observe(e){this.nodes.add(e);lifecycleTrace.push('io-observe:'+e.dataset.fx);return super.observe(e)}unobserve(e){this.nodes.delete(e);lifecycleTrace.push('io-unobserve:'+e.dataset.fx);return super.unobserve(e)}disconnect(){this.nodes.clear();return super.disconnect()}};
+window.ResizeObserver=class extends NativeRO{constructor(cb){super(cb);this.nodes=new Set();roRecords.push(this)}observe(e){this.nodes.add(e);lifecycleTrace.push('ro-observe');return super.observe(e)}unobserve(e){this.nodes.delete(e);lifecycleTrace.push('ro-unobserve');return super.unobserve(e)}disconnect(){this.nodes.clear();return super.disconnect()}};
+const {default:ui}=await import('/assets/ui/ui.js');window.ui=ui;window.mountCount=0;window.destroyCount=0;window.loadGate=null;
+const destroy=ui.destroy.bind(ui);ui.destroy=root=>{lifecycleTrace.push('destroy-start');const result=destroy(root);lifecycleTrace.push('destroy-end');return result};
+window.fx={config:{maxLive:3},async load(){loadStarted++;lifecycleTrace.push('fx-load');if(window.loadGate)await window.loadGate},readPalette(){return {bg:'#fff',surface:'#eee',ink:'#222',accent:'#06f'}},async mount(el){mountCount++;lifecycleTrace.push('fx-mount');const canvas=document.createElement('canvas');canvas.className='fx-canvas';canvas.width=8;canvas.height=8;canvas.style.opacity='1';el.append(canvas);
+const api={el,baked:false,params:{},palette:{},seed:1,pause(){},resume(){},set(){return api},setPalette(){return api},destroy(){lifecycleTrace.push('fx-destroy');canvas.remove();if(el.__fx===api)delete el.__fx;el.removeAttribute('data-fx-mounted');destroyCount++},get info(){return {webgl:1,baked:false,size:[el.clientWidth,el.clientHeight]}}};el.__fx=api;el.dataset.fxMounted='fake';return api;}};
+window.loadStarted=0;window.beginLoad=()=>{window.loadGate=new Promise(r=>window.releaseLoad=r)};window.finishLoad=()=>{window.releaseLoad?.();window.loadGate=null};document.documentElement.dataset.ready='1';</script>`;
+const realGroundPage = `<!doctype html><meta charset="utf-8"><title>Reduced ground regression</title><style>body{margin:0}.panel{position:relative;width:360px;height:220px;margin:24px;--fx-bg:#574937;--fx-surface:#655440;--fx-ink:#292118;--fx-muted:#514636;--fx-accent:#c49a6c}</style>
+<div id="ground" class="panel" data-fx="grain-gradient" data-fx-live data-fx-params='{"speed":0,"grainMotion":0,"calm":0.2,"calmX":0.5,"calmY":0.6,"tint":0.6,"contrast":0.6}'></div>
+<script type="module">import fx from '/assets/effects/fx.js';import ui from '/assets/ui/ui.js';window.fx=fx;window.ui=ui;window.mountInfos=[];const mount=fx.mount.bind(fx);fx.mount=async(...args)=>{const api=await mount(...args);const destroy=api.destroy.bind(api);api.destroy=()=>{mountInfos.push({api,info:{...api.info}});return destroy()};return api};await ui.grounds(document,fx);document.documentElement.dataset.ready='1';</script>`;
+
 async function browserSession() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qoder-design-assets-'));
   const evidence = process.env.DESIGN_ASSETS_EVIDENCE ? path.resolve(process.env.DESIGN_ASSETS_EVIDENCE) : dir;
   fs.mkdirSync(evidence, { recursive: true });
-  const pages = { '/form': formPage, '/nav': navPage, '/motion': motionPage, '/effects': effectsPage };
+  const pages = { '/form': formPage, '/nav': navPage, '/motion': motionPage, '/effects': effectsPage,
+    '/tabs': tabPage, '/gallery': galleryPage, '/restart': restartPage, '/grounds': groundPage, '/real-ground': realGroundPage };
   const server = http.createServer((req, res) => {
     const key = new URL(req.url, 'http://localhost').pathname;
     if (pages[key]) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(pages[key]); }
@@ -85,7 +117,7 @@ async function browserSession() {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = spawn(findBrowser(), ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+  const browser = spawn(findBrowser(), ['--headless=new', '--disable-gpu', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-component-update', '--disable-features=OptimizationHints,MediaRouter',
     '--remote-debugging-port=0', `--user-data-dir=${path.join(dir, 'profile')}`, 'about:blank'],
   { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -157,7 +189,8 @@ async function browserSession() {
       await until(route === '/motion' ? 'window.ready === true' : 'document.documentElement.dataset.ready === "1"');
     };
     const key = async (key, shift = false) => {
-      const windowsVirtualKeyCode = { Tab: 9, Escape: 27, Enter: 13 }[key];
+      const windowsVirtualKeyCode = { Tab: 9, Enter: 13, Escape: 27, End: 35, Home: 36,
+        ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }[key];
       for (const type of ['keyDown', 'keyUp']) await cmd('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode,
         modifiers: shift ? 8 : 0, ...(type === 'keyDown' && key === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}) });
     };
@@ -297,6 +330,86 @@ test('design assets preserve form, keyboard and motion state in Chromium', {
     b.observations.heldEffect = { first, second };
     assert.equal(first.held, true); assert.deepEqual(second, first);
     await b.value('removeGroundPause();groundFx.destroy();heldLoop.destroy();heldFx.destroy()');
+  });
+
+  await t.test('gallery examples are announced as disabled mock controls and never trap Tab', async () => {
+    await b.media(true); await b.open('/gallery'); await b.until(`document.querySelectorAll('[data-ui]').length === ${galleryNames.length}`);
+    const result = await b.value(`(()=>{const roots=[...document.querySelectorAll('[data-ui]')];const controls=roots.flatMap(r=>[...r.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea,[role=button],[role=switch]')].filter(e=>!e.closest('.loop-pause')));
+      let attempted=0;controls.forEach(e=>e.addEventListener('click',()=>attempted++));controls.forEach(e=>e.click());
+      return {roots:roots.length,controls:controls.length,unprotected:controls.filter(e=>e.getAttribute('aria-disabled')!=='true'||e.tabIndex!==-1).map(e=>({tag:e.tagName,role:e.getAttribute('role'),tabIndex:e.tabIndex,disabled:e.getAttribute('aria-disabled')})),attempted};})()`);
+    b.observations.galleryMocks = result;
+    assert.equal(result.roots, 19); assert.ok(result.controls > 0); assert.deepEqual(result.unprotected, []); assert.equal(result.attempted, 0);
+    await b.key('Tab');
+    assert.equal(await b.value(`!!document.activeElement.closest('[data-ui]')`), false);
+    await b.value('ui.destroy(document)');
+  });
+
+  await t.test('nested tabs skip disabled choices and support arrows, Home and End', async () => {
+    await b.open('/tabs');
+    assert.equal(await b.value(`document.querySelector('#alpha').getAttribute('aria-selected')`), 'true');
+    await b.value(`document.querySelector('#alpha').focus()`); await b.key('ArrowRight');
+    let state = await b.value(`({focus:document.activeElement.id,selected:[...document.querySelector('#outer').querySelectorAll(':scope > [role=tab]')].map(t=>t.getAttribute('aria-selected')),disabled:document.querySelector('#beta').getAttribute('aria-selected')})`);
+    b.observations.tabsAfterArrow = state;
+    assert.equal(state.focus, 'delta'); assert.equal(state.disabled, 'false');
+    await b.key('Home'); assert.equal(await b.value('document.activeElement.id'), 'alpha');
+    await b.key('End'); assert.equal(await b.value('document.activeElement.id'), 'delta');
+    await b.value(`document.querySelector('#gamma').click()`); assert.equal(await b.value(`document.querySelector('#delta').getAttribute('aria-selected')`), 'true');
+    await b.value(`document.querySelector('#alpha').click();document.querySelector('#inner-a').focus()`); await b.key('ArrowDown');
+    assert.deepEqual(await b.value(`({focus:document.activeElement.id,inner:document.querySelector('#inner-b').getAttribute('aria-selected'),outer:document.querySelector('#delta').getAttribute('aria-selected')})`),
+      { focus: 'inner-b', inner: 'true', outer: 'false' });
+  });
+
+  await t.test('destroy releases ground observers on three remounts and invalidates an in-flight load', async () => {
+    await b.open('/grounds');
+    for (let i = 0; i < 3; i++) {
+      const before = await b.value('mountCount');
+      await b.value(`(()=>{const host=document.createElement('section');host.className='ground';host.innerHTML='<div data-fx="test" data-fx-live></div>';document.body.append(host);window.host=host;window.groundPromise=ui.grounds(host,fx)})()`);
+      await b.until(`mountCount > ${before}`);
+      b.observations.groundRound = i + 1;
+      b.observations.groundBeforeDestroy = await b.value(`({trace:lifecycleTrace.slice(-6),io:ioRecords.reduce((n,o)=>n+o.nodes.size,0),ro:roRecords.reduce((n,o)=>n+o.nodes.size,0),mounted:document.querySelectorAll('[data-fx-mounted]').length})`);
+      await b.value('ui.destroy(host)');
+      b.observations.groundDestroyTrace = await b.value('lifecycleTrace.slice(-8)');
+      await b.value('host.remove()');
+      b.observations.groundAfterRemove = i + 1;
+      const active = await b.value(`({io:ioRecords.reduce((n,o)=>n+o.nodes.size,0),ro:roRecords.reduce((n,o)=>n+o.nodes.size,0),mounted:document.querySelectorAll('[data-fx-mounted]').length})`);
+      b.observations.groundRoundState = active;
+      assert.deepEqual(active, { io: 0, ro: 0, mounted: 0 });
+    }
+    const loadsBefore = await b.value('loadStarted');
+    await b.value(`beginLoad();const host=document.createElement('section');host.className='ground';host.innerHTML='<div data-fx="pending" data-fx-live></div>';document.body.append(host);window.pendingHost=host;void ui.grounds(host,fx)`);
+    await delay(200);
+    b.observations.pendingLoadStart = await b.value(`({loads:loadStarted,previous:${loadsBefore},rect:(()=>{const r=pendingHost.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}})(),viewport:{width:innerWidth,height:innerHeight},io:ioRecords.map(o=>({targets:[...o.nodes].map(e=>e.dataset.fx),trace:lifecycleTrace.filter(x=>x.startsWith('io-entry:'))})),ro:roRecords.reduce((n,o)=>n+o.nodes.size,0)})`);
+    await b.until(`loadStarted > ${loadsBefore}`); await b.value('ui.destroy(pendingHost);pendingHost.remove();finishLoad()'); await delay(80);
+    const pending = await b.value(`({mountCount,destroyCount,io:ioRecords.reduce((n,o)=>n+o.nodes.size,0),ro:roRecords.reduce((n,o)=>n+o.nodes.size,0),mounted:document.querySelectorAll('[data-fx-mounted]').length})`);
+    b.observations.groundCleanup = pending;
+    assert.deepEqual(pending, { mountCount: 3, destroyCount: 3, io: 0, ro: 0, mounted: 0 });
+  });
+
+  await t.test('destroying and restarting the same fragment root creates a fresh controller', async () => {
+    await b.media(false); await b.open('/restart'); await b.until('events > 0');
+    const before = await b.value('events'), oldController = await b.value('controllerId');
+    await b.value('ui.destroy(document.querySelector("#fragment"))');
+    await b.value('(async()=>{window.controller=await ui.start(document.querySelector("#fragment"));window.controllerId=idFor(controller)})()');
+    await b.until(`events > ${before}`);
+    const nextController = await b.value('controllerId');
+    b.observations.restart = { before, events: await b.value('events'), oldController, nextController };
+    assert.ok(oldController); assert.ok(nextController); assert.notEqual(nextController, oldController);
+  });
+
+  await t.test('a live WebGL ground switches baked/live/baked as reduced motion changes', async () => {
+    await b.media(true); await b.open('/real-ground');
+    b.observations.webglProbe = await b.value(`(()=>{const c=document.createElement('canvas');return {webgl2:!!c.getContext('webgl2'),mountInfos:mountInfos.map(x=>x.info),ground:document.querySelector('#ground').__fx?.info||null}})()`);
+    const mode = () => b.value(`(()=>{const el=document.querySelector('#ground');return {baked:el.__fx?.baked===true,webgl:el.__fx?.info?.webgl||0,renderWebgl:mountInfos.at(-1)?.info?.webgl||0,canvas:!!el.querySelector('canvas.fx-canvas'),stand:el.dataset.uiStandIn||null}})()`);
+    await b.until('mountInfos.length > 0 && mountInfos[0].info.webgl > 0 && document.querySelector("#ground").__fx?.baked');
+    const baked = await mode(); b.observations.groundReduced = [baked]; await b.shot('ground-reduced-baked');
+    assert.equal(baked.baked, true); assert.equal(baked.canvas, true); assert.equal(baked.stand, null); assert.ok(baked.renderWebgl > 0, 'the ground bake must use the actual WebGL renderer');
+    await b.media(false); await b.until(`document.querySelector('#ground').__fx && !document.querySelector('#ground').__fx.baked`);
+    const live = await mode(); b.observations.groundReduced.push(live); await b.shot('ground-motion-live');
+    assert.equal(live.baked, false); assert.ok(live.webgl > 0);
+    await b.media(true); await b.until(`document.querySelector('#ground').__fx && document.querySelector('#ground').__fx.baked`);
+    const reducedAgain = await mode(); b.observations.groundReduced.push(reducedAgain); await b.shot('ground-reduced-again');
+    assert.equal(reducedAgain.baked, true); assert.equal(reducedAgain.canvas, true); assert.equal(reducedAgain.stand, null); assert.ok(reducedAgain.renderWebgl > 0);
+    await b.value('ui.destroy(document)');
   });
   assert.deepEqual(b.errors, [], 'the real modules must not throw browser exceptions');
 });

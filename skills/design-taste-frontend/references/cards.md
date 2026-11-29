@@ -88,6 +88,9 @@ A card holds a picture, and the picture holds the product. That is all:
   numbers, times) and real app marks (`icons.md`). Each fragment keeps its minimum width (chat
   140, checklist 160, slider 215, toggles 230, search 240, terminal-run 280, calendar 280, stat 285,
   cursor 290, files 300, diff-review 280, pipeline-board 280, notify 340, code 365, doc 400, window 456).
+  Fragments in `assets/ui` are visual examples: their buttons, links and fields are announced as
+  disabled, removed from the Tab order and perform no page actions. Set `data-ui-interactive` on a
+  fragment root only when the page supplies real behavior. The loop pause control remains operable.
   A phone mock or UI card runs past its panel
   only where the panel clips it, never past `.wrap`.
 - Surface white on light, `#1c1d20` on dark (one step lighter than the `#151517` card; `--frag`
@@ -208,9 +211,11 @@ Every page must run on an integrated laptop GPU (2 GB shared), so:
   it itself, never `fx.mountAll`): each still ground is drawn once as it nears the screen, at up to
   2 device pixels (sharp on a 1.25-2x laptop), kept as a plain picture, and its WebGL context freed,
   one at a time, the panel on screen first (a scroll past a group never makes the one in view
-  wait). A ground a fragment drives (the slider) carries `data-fx-live`: it is live near the
-  screen only, at 1 device pixel, and draws only when it changes; under reduced motion it is baked
-  like the rest.
+  wait). Call `ui.destroy(section)` before removing a mounted section: it stops fragment controllers,
+  unobserves its grounds, clears pending resize work and invalidates an in-flight mount. The same
+  section can then be started again. A ground a fragment drives (the slider) carries `data-fx-live`:
+  it is live near the screen only, at 1 device pixel, and draws only when it changes; under reduced
+  motion it is baked like the rest and switches back when that preference clears.
 - Live contexts: the page's one effect is the moving hero ground (system.js keeps it live) or one
   of these: the driven ground, the voice orb (dark surfaces only; on light it is CSS), a hover
   light (the featured plan's lap), an object (`effects-usage.md`). Never two of them on a page.
@@ -265,6 +270,9 @@ every other fragment holds its finished picture.**
 - **From the page**: `ui.restart(el)` restarts every fragment in `el` (a tab or panel shown
   again); a held one plays once. Every fragment root fires a bubbling `ui-cycle` event as each
   cycle starts, for a page that keeps a second piece in step.
+- Before removing a page section with mounted fragments or grounds, call `ui.destroy(section)`.
+  It releases loop listeners and ground observers and prevents a pending start from attaching after
+  teardown; `ui.startAll(section)` / `ui.grounds(section, fx)` can mount that element again.
 - **The page's words, never the kit's**: a fragment's script shows only text from the markup. Its
   finished picture is the markup as written (the doc's note, the slider's value, the stat's number,
   the voice transcript and timer); its other states are written beside the text they change
