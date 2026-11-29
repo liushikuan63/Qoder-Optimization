@@ -6,6 +6,8 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
 ### 中文摘要
 - 补强前端设计扩展的技术栈适配、品牌与真实内容边界、组件状态、无障碍和浏览器验收要求，纠正颜色与响应式布局示例及门禁结果解释。
 - 修复响应式预览覆盖项目文件、重复刷新、错误 URL 崩溃和多 iframe 连接阻塞；加入精确宽高、缩放布局与 Windows 截图命令回归，部分截图失败返回失败状态。
@@ -711,7 +713,9 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.2.9...v0.3.0
+[0.2.9]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.9
 [0.2.7]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.7
 [0.2.6]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.6
 [0.2.4]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.4

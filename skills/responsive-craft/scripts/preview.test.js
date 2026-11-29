@@ -118,7 +118,7 @@ test('rejects non-loopback Host headers', async t => {
 test('binds only to the loopback interface', async t => {
   const { root } = fixture(t);
   const port = await server(t, root);
-  const address = Object.values(os.networkInterfaces()).flat().find(value => value && !value.internal && value.family === 'IPv4');
+  const address = Object.values(os.networkInterfaces()).flat().find(value => value && !value['internal'] && value.family === 'IPv4');
   if (!address) return t.skip('No non-loopback IPv4 interface is available');
   await assert.rejects(request(port, '/', { hostname: address.address }));
 });
