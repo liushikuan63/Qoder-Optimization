@@ -9,6 +9,10 @@ const crypto = require('crypto');
 
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), 'kickoff-test-'));
 process.env.KICKOFF_STATE_DIR = STATE;
+// 定点回归也不能继承宿主的真实客户端或偏好文件。
+process.env.HOME = process.env.USERPROFILE = path.join(STATE, 'home');
+process.env.QODER_HOME = path.join(STATE, 'home', '.qoder');
+process.env.KICKOFF_PREFERENCE_FILE = path.join(STATE, 'kickoff-preference.json');
 const core = require('./kickoff-core.cjs');
 
 let n = 0;
@@ -78,6 +82,9 @@ check('任务：新增需求仍是执行任务', () => assert.strictEqual(core.c
 check('用户显式跳过确认', () => assert.strictEqual(core.classifyKickoffTask('直接做，不用确认，改个文案').explicitSkip, true));
 check('继续指令识别', () => assert.strictEqual(core.isContinuation('继续'), true));
 check('带范围变化的继续不算', () => assert.strictEqual(core.isContinuation('继续，但把范围改成跨模块'), false));
+for (const prompt of ['继续 `src/other.ts`', '继续。修复另一个接口', '继续。\n> 改为发布']) {
+  check('续接不能删掉目标或忽略句号后的范围变化：' + prompt, () => assert.strictEqual(core.isContinuation(prompt), false));
+}
 
 console.log('# prepare');
 freshState();
@@ -353,8 +360,176 @@ check('中文只读正例仍绿（英文分支未污染中文口径）', () => {
   assert.strictEqual(core.isReadOnlyRequest('只读审阅，提出修改建议，不实施'), true);
   assert.strictEqual(core.isReadOnlyRequest('先只读检查，然后按计划执行修改'), false);
 });
+check('全局禁写优先于动作词，描述性只读接口仍按实施处理', () => {
+  for (const text of [
+    '全程只读，但请修复接口',
+    '不要写文件，修改配置',
+    '不得改动任何代码，新增接口',
+    'do not change any files, then fix the API',
+    "never write code; add tests",
+    '全程只读，示例“修改代码”',
+  ]) assert.strictEqual(core.isReadOnlyRequest(text), true, text);
+  for (const text of [
+    '实现只读接口',
+    '实现 read-only API，并补充回归测试',
+    'Implement the read-only endpoint',
+    '先只读检查，然后按计划执行修改',
+    '先解释一下这段代码，然后修复登录接口并补充测试',
+    '解释一下配置，再把超时改为30秒',
+    '文档中写着“不要修改文件”，请修复接口',
+    '请根据示例 `全程只读，不要修改文件` 修改代码',
+  ]) assert.strictEqual(core.isReadOnlyRequest(text), false, text);
+});
+for (const text of [
+  'Review only. Then implement the fix.',
+  'Keep this whole task read-only, then add the endpoint.',
+  'For the entire task, remain read-only. Please implement the API.',
+  '不用改，检查配置',
+  '只读审查，给出修复建议和实现方案',
+  '只读分析，然后解释如何修复接口',
+  'Read-only review; explain how to implement the endpoint.',
+  '只读审查，示例“然后修复接口”',
+  'read-only review; example: "please implement the endpoint"',
+  'read-only review; example: ```\nplease fix the API\n```',
+  'read-only review; example: ```\nplease fix the API',
+  '只读评审，实现方案是否合理？',
+  '只读审阅，修复建议是否可行？',
+  'Read-only review. Implement or refactor?',
+  '只读审查，示例：~~~text\nthen implement the API\n~~~',
+  '只读审查\n> then implement the API',
+]) check(`只读限制不被建议或示例提升 :: ${text}`, () => assert.strictEqual(core.isReadOnlyRequest(text), true, text));
+for (const [index, text] of [
+  '只读审查，生成报告',
+  '只读审查，创建审查报告',
+  '只读审查，生成结论',
+  '只读审查，生成磁盘占用报告',
+  'Read-only review, generate a disk usage report',
+  '只读审查，创建文件保存策略的评估报告',
+  '只读分析，然后创建实现方案',
+  '只读审查，请生成评估意见',
+  'read-only review, generate a report',
+  'Read-only review; please create an implementation plan',
+  'Read-only review, write a report',
+  '只读审查，请把审查报告生成出来',
+  '只读审查，生成 docs/source.md 的审查报告',
+  'Read-only review, generate a report about docs/source.md',
+  '只读审查，生成 `docs/source.md` 的审查报告',
+  '只读审查，生成总结和建议',
+].entries()) check(`普通回复产物不解除只读 :: ${text}`, () => {
+  const sessionId = 'sess-output-' + index;
+  assert.strictEqual(core.hasImplementationRequest(text), false, text);
+  assert.strictEqual(core.isReadOnlyRequest(text), true, text);
+  assert.strictEqual(core.prepareKickoff({ sessionId, prompt: text, cwd: process.cwd() }).reason, 'READ_ONLY');
+  assert.strictEqual(core.readPending(sessionId), null);
+});
+for (const text of [
+  '先只读审查，然后生成报告到 docs/review.md',
+  '先只读审查，然后创建审查报告文件',
+  '先只读审查，然后生成报告并保存到磁盘',
+  'Read-only review first, then generate a report in docs/review.md',
+  '先只读审查，然后生成报告到 `docs/review.md`',
+  '先只读审查，然后生成报告到 "D:/tmp/review result.md"',
+  '先只读审查，然后创建报告接口脚本 scripts/report.cjs',
+  'Read-only review first, then save the report to disk',
+  '先只读审查，然后修复接口并生成结论',
+]) check(`真实文件实施仍能结束局部只读阶段 :: ${text}`, () => {
+  assert.strictEqual(core.hasImplementationRequest(text), true, text);
+  assert.strictEqual(core.isReadOnlyRequest(text), false, text);
+});
+for (const text of [
+  '只读审查，然后测试这两个接口并说明原因',
+  '只读审查，然后验证接口并说明原因',
+  'read-only review, then test the API and explain the result',
+]) check(`可执行验证不解除只读 :: ${text}`, () => {
+  assert.strictEqual(core.hasImplementationRequest(text), false, text);
+  assert.strictEqual(core.hasExecutionRequest(text), true, text);
+  assert.strictEqual(core.isReadOnlyRequest(text), true, text);
+});
+for (const text of [
+  '请说明如何测试接口',
+  '解释“测试这两个接口，并说明原因”的意思',
+  '> Test the APIs and explain the result',
+  '```text\n测试这两个接口，并说明原因\n```',
+]) check(`纯咨询和引文不提供执行谓词 :: ${text}`, () => {
+  assert.strictEqual(core.hasExecutionRequest(text), false, text);
+});
+check('混合实施仍需当前请求的确认，不能借用只读或其他请求的绑定', () => {
+  const prompt = '实现 read-only API，并补充回归测试';
+  const result = core.prepareKickoff({ sessionId: 'sess-mixed-ro', prompt, cwd: process.cwd(), requestMessageId: 'mixed-current' });
+  assert.strictEqual(result.skip, false);
+  assert.strictEqual(core.readConfirmed('sess-mixed-ro'), null);
+  const earlier = core.createKickoffContext({ sessionId: 'sess-mixed-ro', prompt: '全程只读，核对接口', cwd: process.cwd(), requestMessageId: 'earlier-read-only' });
+  assert.notStrictEqual(result.context.binding, earlier.binding);
+  throwsCode(() => core.composeCard({ schema: 1, context: result.context, card: simpleCard(result.context) }, earlier.binding), 'KICKOFF_SCOPE_MISMATCH');
+});
 check('英文只读轮跳过开工卡（与中文同口径）', () => {
   assert.strictEqual(core.prepareKickoff({ sessionId: 'sess-ro-en', prompt: 'This round is read-only.', cwd: process.cwd() }).reason, 'READ_ONLY');
+});
+
+console.log('# conditional implementation after read-only review');
+const conditionalRequests = [
+  ['只读审查，之后视情况修复发现的问题', true],
+  ['只读审查，之后修复发现的问题', true],
+  ['只读审查，视情况修复发现的问题', true],
+  ['只读审查，之后请视情况修复发现的问题', true],
+  ['只读审查，之后视情况请修复发现的问题', true],
+  ['只读审查，然后视情况把接口修复', true],
+  ['只读审查，之后视情况生成报告到 D:/tmp/review.json', true],
+  ['只读审查，之后报告视情况修复发现的问题的可行性', false],
+  ['只读审查，之后给出视情况修复发现的问题的建议', false],
+  ['只读审查，之后建议视情况修复发现的问题', false],
+  ['只读审查，建议之后视情况修复发现的问题', false],
+  ['只读审查，报告中建议之后视情况修复发现的问题', false],
+  ['只读审查，之后解释如何视情况修复发现的问题', false],
+  ['只读审查，之后不要视情况修复发现的问题', false],
+  ['只读审查，之后不应视情况修复发现的问题', false],
+  ['只读审查，之后视情况不要修复发现的问题', false],
+  ['只读审查，之后不再视情况修复发现的问题', false],
+  ['只读审查，之后不能再视情况修复发现的问题', false],
+  ['只读审查，并非之后视情况修复发现的问题', false],
+  ['只读审查，不是之后视情况修复发现的问题', false],
+  ['只读审查，不要之后视情况修复发现的问题', false],
+  ['只读审查，之后视情况修复建议', false],
+  ['只读审查，之后请视情况修复方案', false],
+  ['只读审查，之后视情况生成报告', false],
+  ['只读审查，之后请视情况创建实现方案', false],
+  ['只读审查，之后“视情况修复发现的问题”', false],
+  ['只读审查，之后 "视情况修复发现的问题"', false],
+  ['只读审查，之后 `视情况修复发现的问题`', false],
+  ['只读审查\n> 之后视情况修复发现的问题', false],
+  ['只读审查，示例：```text\n之后视情况修复发现的问题\n```', false],
+];
+const { classifyVerificationTrigger } = require('./verification-trigger-core.js');
+for (const [index, [prompt, implementation]] of conditionalRequests.entries()) {
+  check(`条件式请求保持祈使与只读边界 :: ${prompt}`, () => {
+    const sessionId = 'sess-conditional-' + index;
+    assert.strictEqual(core.hasImplementationRequest(prompt), implementation, prompt);
+    assert.strictEqual(core.isReadOnlyRequest(prompt), !implementation, prompt);
+    const result = core.prepareKickoff({ sessionId, prompt, cwd: process.cwd(), requestMessageId: 'conditional-' + index });
+    assert.strictEqual(result.skip, !implementation, prompt);
+    if (implementation) {
+      assert.strictEqual(core.readPending(sessionId).context.binding, result.context.binding);
+      assert.strictEqual(core.readConfirmed(sessionId), null, 'classification is not confirmation');
+    } else {
+      assert.strictEqual(result.reason, 'READ_ONLY');
+      assert.strictEqual(core.readPending(sessionId), null);
+    }
+  });
+  check(`真实 verification 共享条件式请求判定 :: ${prompt}`, () => {
+    const result = classifyVerificationTrigger(prompt);
+    assert.strictEqual(result.trigger, implementation, prompt + ' → ' + result.reason);
+    assert.strictEqual(result.reason, implementation ? 'TRIGGER' : 'READ_ONLY');
+  });
+}
+for (const prompt of [
+  '全程只读，之后视情况修复发现的问题',
+  '只读审查，不要修改任何文件，之后视情况修复发现的问题',
+  '只读审查，之后视情况修复发现的问题，不要写入代码',
+]) check(`条件式实施不覆盖全局禁写 :: ${prompt}`, () => {
+  assert.strictEqual(core.hasImplementationRequest(prompt), true, prompt);
+  assert.strictEqual(core.isReadOnlyRequest(prompt), true, prompt);
+  assert.strictEqual(core.prepareKickoff({ sessionId: 'sess-conditional-hard', prompt, cwd: process.cwd() }).reason, 'READ_ONLY');
+  assert.strictEqual(classifyVerificationTrigger(prompt).reason, 'READ_ONLY');
 });
 
 console.log('# machine-readable selections');
@@ -390,6 +565,157 @@ console.log('# request binding');
 check('requestId 命中即可匹配', () => assert.strictEqual(core.matchesRequest(contextFor(undefined, 'sess-bind1'), { requestMessageId: 'msg-sess-bind1' }), true));
 check('空白差异时 promptKey 兜底匹配', () => assert.strictEqual(core.matchesRequest(contextFor('修复 登录按钮的文案', 'sess-bind2'), { text: '修复   登录按钮的文案' }), true));
 check('不同请求不匹配', () => assert.strictEqual(core.matchesRequest(contextFor(undefined, 'sess-bind3'), { text: '把 README 版本号改成 0.1.6' }), false));
+check('长请求等长不同后缀不共享请求锚点', () => {
+  const prefix = '修复接口。' + '上下文保持不变。'.repeat(30);
+  const first = prefix + '只改甲模块';
+  const second = prefix + '只改乙模块';
+  assert.strictEqual(first.length, second.length);
+  assert.notStrictEqual(core.requestKey(first), core.requestKey(second));
+  assert.strictEqual(core.matchesRequest(contextFor(first, 'sess-bind-long'), { text: second }), false);
+});
+for (const [label, first, second] of [
+  ['反引号路径', '修复 `src/a.ts` 的接口', '修复 `src/b.ts` 的接口'],
+  ['代码块目标', '按以下代码修复接口：\n```js\nwrite("a")\n```', '按以下代码修复接口：\n```js\nwrite("b")\n```'],
+  ['引用内目标', '修复“甲接口”的超时', '修复“乙接口”的超时'],
+  ['目标内有效空白', '修复 `src/a b.ts` 的接口', '修复 `src/a  b.ts` 的接口'],
+]) check(label + '变化不能复用确认', () => {
+  assert.notStrictEqual(core.requestKey(first), core.requestKey(second));
+  assert.strictEqual(core.matchesRequest(contextFor(first, 'sess-bind-target'), { text: second }), false);
+});
+check('普通 NFKC 与空白差异仍可保守匹配完整请求', () => {
+  const first = '修复 ＡＰＩ 的接口';
+  const second = '  修复   API\n的接口  ';
+  assert.strictEqual(core.requestKey(first), core.requestKey(second));
+  assert.strictEqual(core.matchesRequest(contextFor(first, 'sess-bind-normal'), { text: second }), true);
+});
+check('真实消息 ID 冲突拒绝相同文本与 digest 回退', () => {
+  const context = contextFor('修复登录按钮的文案', 'sess-bind-conflict');
+  assert.strictEqual(core.matchesRequest(context, { requestMessageId: 'another-message', text: '修复登录按钮的文案', digest: context.requestDigest }), false);
+  assert.strictEqual(core.matchesRequest(context, { requestMessageId: 'another-message', digest: context.requestDigest }), false);
+});
+check('真实消息 ID 相同仍不能覆盖明确变化的请求正文', () => {
+  const context = contextFor('修复 `src/a.ts` 的接口', 'sess-bind-same');
+  assert.strictEqual(core.matchesRequest(context, { requestMessageId: context.requestMessageId, text: '修复 `src/b.ts` 的接口', digest: context.requestDigest }), false);
+  assert.strictEqual(core.matchesRequest(context, { requestMessageId: context.requestMessageId, text: '修复 `src/a.ts` 的接口' }), true);
+});
+check('缺失 ID 的 decisionId 回退不冒充真实消息身份', () => {
+  const context = core.createKickoffContext({ sessionId: 'sess-bind-noid', prompt: '修复甲接口', cwd: process.cwd() });
+  assert.strictEqual(context.requestMessageIdSource, 'fallback');
+  assert.strictEqual(core.matchesRequest(context, { requestMessageId: context.requestMessageId }), false);
+  assert.strictEqual(core.matchesRequest(context, { requestMessageId: context.requestMessageId, text: '修复乙接口' }), false);
+  assert.strictEqual(core.matchesRequest(context, { text: '修复甲接口' }), true);
+  assert.strictEqual(core.matchesRequest(context, { digest: context.requestDigest }), true);
+});
+check('工作区或会话变化不能复用完整请求匹配', () => {
+  const context = contextFor('修复甲接口', 'sess-bind-location');
+  assert.strictEqual(core.matchesRequest(context, { text: '修复甲接口', cwd: path.join(STATE, 'other-workspace') }), false);
+  assert.strictEqual(core.matchesRequest(context, { requestMessageId: context.requestMessageId, text: '修复甲接口', sessionId: 'sess-another' }), false);
+  assert.strictEqual(core.matchesRequest(context, { text: '修复甲接口', cwd: process.cwd(), sessionId: context.sessionId }), true);
+});
+check('有真实 ID 但候选缺 ID 时只按完整文本或 digest 回退', () => {
+  const context = contextFor('修复甲接口', 'sess-bind-partial');
+  assert.strictEqual(core.matchesRequest(context, { text: '修复甲接口' }), true);
+  assert.strictEqual(core.matchesRequest(context, { digest: context.requestDigest }), true);
+  assert.strictEqual(core.matchesRequest(context, {}), false);
+});
+check('真实消息身份来源与完整请求锚点都受 binding 保护', () => {
+  const context = contextFor('修复甲接口', 'sess-bind-provenance');
+  assert.strictEqual(context.requestMessageIdSource, 'event');
+  for (const changed of [{ ...context, requestMessageIdSource: 'fallback' }, { ...context, promptKey: '0'.repeat(64) }]) {
+    assert.notStrictEqual(core.contextBinding(changed), context.binding);
+  }
+});
+
+console.log('# pending event replay');
+freshState();
+function preparedCard(sessionId, overrides = {}, complex = false) {
+  const event = { sessionId, prompt: '修复登录按钮的文案', cwd: process.cwd(), requestMessageId: 'event-' + sessionId, ...overrides };
+  const prepared = core.prepareKickoff(event);
+  const context = prepared.context;
+  const composed = core.composeCard({ schema: 1, context, card: complex ? complexCard(context) : simpleCard(context) }, context.binding);
+  return { event, context, composed, file: path.join(STATE, 'pending-' + sessionId + '.json') };
+}
+for (const [label, overrides, complex] of [
+  ['真实 ID 简单卡', {}, false],
+  ['真实 ID 复杂卡', {}, true],
+  ['缺 ID 的未确认卡', { requestMessageId: undefined }, false],
+]) check('同事件 compose → prepare → record 保留完整卡与原到期时间：' + label, () => {
+  const { event, context, composed, file } = preparedCard('sess-replay-' + (complex ? 'complex' : overrides.requestMessageId === undefined && Object.keys(overrides).length ? 'noid' : 'simple'), overrides, complex);
+  const pending = core.readPending(event.sessionId);
+  pending.at = new Date(Date.now() - 60000).toISOString();
+  pending.cardAt = pending.at;
+  fs.writeFileSync(file, JSON.stringify(pending) + '\n');
+  const before = fs.readFileSync(file, 'utf8');
+  const replay = core.prepareKickoff(event);
+  assert.strictEqual(replay.context.binding, context.binding);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'replay must not reset card fields or extend its lifetime');
+  core.recordConfirmation({ schema: 1, context, cardDigest: composed.cardDigest, choice: 'proceed', ...(complex ? { selections: { documentation: 'none', goal: 'none', parallel: 'serial', verification: 'standard' } } : {}) }, context.binding);
+  assert.strictEqual(core.readConfirmed(event.sessionId).choice, 'proceed');
+});
+for (const [index, [label, change]] of [
+  ['新消息 ID', { requestMessageId: 'new-real-message' }],
+  ['新增真实 ID', { requestMessageId: 'new-id-after-missing' }],
+  ['丢失真实 ID', { requestMessageId: undefined }],
+  ['工作区改变', { cwd: path.join(STATE, 'another-workspace') }],
+  ['正文改变', { prompt: '修复登录接口的超时' }],
+].entries()) check('pending 严格绑定变化必须重建：' + label, () => {
+  const original = label === '新增真实 ID' ? { requestMessageId: undefined } : {};
+  const { event, context, composed } = preparedCard('sess-rebuild-' + index, original);
+  const next = core.prepareKickoff({ ...event, ...change });
+  const pending = core.readPending(event.sessionId);
+  assert.notStrictEqual(next.context.binding, context.binding);
+  assert.strictEqual(pending.cardDigest, undefined);
+  assert.strictEqual(pending.modes, undefined);
+  throwsCode(() => core.recordConfirmation({ schema: 1, context, cardDigest: composed.cardDigest, choice: 'proceed' }, context.binding), 'KICKOFF_SCOPE_MISMATCH');
+});
+check('已过期 pending 重建且旧 compose 不能直接确认', () => {
+  const { event, context, composed, file } = preparedCard('sess-replay-expired');
+  const pending = core.readPending(event.sessionId);
+  pending.at = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+  fs.writeFileSync(file, JSON.stringify(pending));
+  assert.strictEqual(core.readPending(event.sessionId), null);
+  core.prepareKickoff(event);
+  const next = core.readPending(event.sessionId);
+  assert.ok(Date.parse(next.at) > Date.parse(pending.at));
+  assert.strictEqual(next.cardDigest, undefined);
+  throwsCode(() => core.recordConfirmation({ schema: 1, context, cardDigest: composed.cardDigest, choice: 'proceed' }, context.binding), 'CARD_NOT_COMPOSED');
+});
+for (const choice of ['cancel', 'adjust']) check(choice + ' 后事件重放与确认/卡片到期时间不变', () => {
+  const { event, context, composed, file } = preparedCard('sess-replay-' + choice);
+  core.recordConfirmation({ schema: 1, context, cardDigest: composed.cardDigest, choice }, context.binding);
+  const confirmedFile = path.join(STATE, 'confirmed-' + event.sessionId + '.json');
+  const confirmed = core.readConfirmed(event.sessionId);
+  confirmed.at = new Date(Date.now() - 60000).toISOString();
+  fs.writeFileSync(confirmedFile, JSON.stringify(confirmed) + '\n');
+  if (choice === 'adjust') {
+    const pending = core.readPending(event.sessionId);
+    pending.at = confirmed.at;
+    pending.cardAt = confirmed.at;
+    fs.writeFileSync(file, JSON.stringify(pending) + '\n');
+  }
+  const confirmedBefore = fs.readFileSync(confirmedFile, 'utf8');
+  const pendingBefore = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+  const replay = core.prepareKickoff(event);
+  assert.strictEqual(replay.reason, 'CONFIRMED_REPLAY');
+  assert.strictEqual(fs.readFileSync(confirmedFile, 'utf8'), confirmedBefore);
+  assert.strictEqual(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null, pendingBefore);
+  assert.strictEqual(core.readConfirmed(event.sessionId).choice, choice);
+  assert.notStrictEqual(core.prepareKickoff({ ...event, prompt: '继续', requestMessageId: 'continue-' + choice }).reason, 'CONTINUATION');
+  assert.strictEqual(fs.readFileSync(confirmedFile, 'utf8'), confirmedBefore);
+});
+check('已确认续接仅限原工作区与原范围', () => {
+  const { event, context, composed } = preparedCard('sess-continue-scope');
+  core.recordConfirmation({ schema: 1, context, cardDigest: composed.cardDigest, choice: 'proceed' }, context.binding);
+  assert.strictEqual(core.prepareKickoff({ ...event, prompt: '继续', requestMessageId: 'continue-same' }).reason, 'CONTINUATION');
+  assert.notStrictEqual(core.prepareKickoff({ ...event, prompt: '继续', cwd: path.join(STATE, 'new-cwd') }).reason, 'CONTINUATION');
+  assert.notStrictEqual(core.prepareKickoff({ ...event, prompt: '继续，但把范围改成跨模块' }).reason, 'CONTINUATION');
+});
+check('新任务的未确认 pending 不得借旧 proceed 续接', () => {
+  const { event, context, composed } = preparedCard('sess-continue-pending');
+  core.recordConfirmation({ schema: 1, context, cardDigest: composed.cardDigest, choice: 'proceed' }, context.binding);
+  core.prepareKickoff({ ...event, prompt: '修复另一个接口', requestMessageId: 'next-task' });
+  assert.notStrictEqual(core.prepareKickoff({ ...event, prompt: '继续' }).reason, 'CONTINUATION');
+});
 
 console.log('# preference split');
 freshState();

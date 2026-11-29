@@ -323,12 +323,19 @@ function capabilityEntry(item, catalogFile, installed) {
 }
 
 function capabilityClaim(item, promptDigest) {
-  let session;
-  try { session = JSON.parse(raw).session_id; } catch {}
-  // A missing/malformed identity must not become a shared permanent refusal.
-  if (typeof session !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(session)) return true;
+  let event;
+  try { event = JSON.parse(raw); } catch {}
+  const session = event?.session_id;
+  const requestMessageId = event?.request_message_id;
+  const cwd = event?.cwd ?? process.cwd();
+  // 无真实消息身份时宁可再次建议，也不把同文的新请求永久抑制；不伪造 ID。
+  if (typeof session !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(session)
+      || typeof requestMessageId !== 'string' || !requestMessageId.trim() || /[\x00-\x1f\x7f]/.test(requestMessageId)
+      || typeof cwd !== 'string' || !path.isAbsolute(cwd)) return true;
   try {
     const sessionHash = crypto.createHash('sha256').update(session).digest('hex');
+    const requestMessageIdHash = crypto.createHash('sha256').update(requestMessageId).digest('hex');
+    const workspaceHash = crypto.createHash('sha256').update(path.resolve(cwd)).digest('hex');
     let dir = fs.realpathSync(CLIENT_ROOT);
     for (const name of ['tmp', 'capability-advisor', 'sessions', sessionHash]) {
       dir = path.join(dir, name);
@@ -336,11 +343,10 @@ function capabilityClaim(item, promptDigest) {
       const stat = fs.lstatSync(dir);
       if (!stat.isDirectory() || stat.isSymbolicLink()) return true;
     }
-    // 去重粒度=同一请求（prompt 指纹），不是整个会话：同一能力在新请求里仍可再次推荐，
-    // 只有重试/重放同一请求才不重复打扰。只存指纹，不落请求原文。
-    const key = crypto.createHash('sha256').update(item.id + '\0' + item.action + '\0' + promptDigest).digest('hex');
+    // 同会话、真实消息、工作区与正文都一致才是重放；只持久化指纹。
+    const key = crypto.createHash('sha256').update([item.id, item.action, requestMessageIdHash, workspaceHash, promptDigest].join('\0')).digest('hex');
     const file = path.join(dir, key + '.json'), lock = path.join(dir, key + '.pending');
-    const identity = { schema: 1, sessionHash, capabilityId: item.id, action: item.action, promptDigest };
+    const identity = { schema: 1, sessionHash, requestMessageIdHash, workspaceHash, capabilityId: item.id, action: item.action, promptDigest };
     const matches = value => value && Object.keys(identity).every(key => value[key] === identity[key]);
     const ordinaryJson = target => {
       const stat = fs.lstatSync(target);

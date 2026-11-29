@@ -116,7 +116,7 @@ test('tool dispatchers', async (t) => {
     const start = source.indexOf('const GUARDS = [');
     const end = source.indexOf('\n];', start) + 3;
     assert.ok(start >= 0 && end > start, 'GUARDS 锚点必须存在');
-    source = source.slice(0, start) + "const GUARDS = [{ name: 'bare-guard', file: 'bare-guard.js', matcher: null }];" + source.slice(end);
+    source = source.slice(0, start) + "const GUARDS = [{ name: 'bare-guard', file: path.join(__dirname, 'bare-guard.js'), matcher: null }];" + source.slice(end);
     const mutant = path.join(mutantDir, 'pre-tool-dispatcher.js');
     const guard = path.join(mutantDir, 'bare-guard.js');
     fs.writeFileSync(mutant, source);
@@ -165,11 +165,11 @@ test('tool dispatchers', async (t) => {
       fs.copyFileSync(path.join(SCRIPTS, dep), path.join(mutantDir, dep));
     }
     let source = fs.readFileSync(PRE, 'utf8');
-    const branch = "  { name: 'huge-output-guard', file: 'huge-output-guard.js', matcher: null },\n";
+    const branch = "  { name: 'huge-output-guard', file: path.join(__dirname, 'huge-output-guard.js'), matcher: null },\n";
     assert.ok(source.includes(branch), '变异锚点必须存在于实现中');
     source = source.replace(branch, '');
     // 变异体仍在隔离目录，但分发到真实守卫（不 stub 守卫本身）。
-    source = source.replace('const file = path.join(__dirname, g.file);', 'const file = path.join(' + JSON.stringify(SCRIPTS) + ', g.file);');
+    source = source.replaceAll('file: path.join(__dirname, ', 'file: path.join(' + JSON.stringify(SCRIPTS) + ', ');
     const mutant = path.join(mutantDir, 'pre-tool-dispatcher.js');
     fs.writeFileSync(mutant, source);
     const result = run(mutant, UNBOUNDED, box);
@@ -204,6 +204,24 @@ test('tool dispatchers', async (t) => {
     assert.equal(write.status, 0);
     assert.equal(write.stdout.trim(), '', 'Write 不在该守卫 matcher 内，不得被调用');
     assert.ok(!/tool-payload-guard/.test(write.ledger), 'matcher 不命中时台账不得出现该守卫');
+  });
+
+  await t.test('PostToolUse forwards image-detail context only for Read image events', () => {
+    const payload = { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: path.join(ROOT, 'detail.png') }, tool_response: { ok: true } };
+    const image = run(POST, payload, sandbox('post-image'));
+    assert.equal(image.status, 0);
+    assert.match(only(image.stdout).hookSpecificOutput.additionalContext, /精确识图·主动触发/);
+    assert.match(image.ledger, /hit\|image-detail-trigger\|Read/);
+    for (const [name, event] of [
+      ['text', { ...payload, tool_input: { file_path: path.join(ROOT, 'detail.txt') } }],
+      ['write', { ...payload, tool_name: 'Write' }],
+      ['wrong-event', { ...payload, hook_event_name: 'PreToolUse' }],
+    ]) {
+      const result = run(POST, event, sandbox('post-image-' + name));
+      assert.equal(result.status, 0);
+      assert.equal(result.stdout.trim(), '', name + ' must not trigger image-detail context');
+      assert.doesNotMatch(result.ledger, /hit\|image-detail-trigger/);
+    }
   });
 
   await t.test('PostToolUse disabled switch and malformed input stay fail-open', () => {

@@ -11,10 +11,11 @@ const { BASE_IDS } = require(installer);
 const { dependenciesFor } = require('../scripts/package-dependencies.cjs');
 const { isPublicFile } = require('../scripts/pack-share-extras.cjs');
 
-function fixture(t) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-package-activation-'));
+function fixture(t, tempRoot = os.tmpdir()) {
+  const home = fs.mkdtempSync(path.join(tempRoot, 'qo-package-activation-'));
   const client = path.join(home, 'client'); fs.mkdirSync(client);
-  const env = { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client, CONTINUITY_STORE: path.join(home, 'store') };
+  const temp = path.join(home, 'temp'); fs.mkdirSync(temp);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client, TEMP: temp, TMP: temp, TMPDIR: temp, CONTINUITY_STORE: path.join(home, 'store') };
   const catalog = JSON.parse(fs.readFileSync(path.join(root, 'catalog.json'), 'utf8'));
   if (!catalog.entries.some(entry => entry.id === 'script:capability-advisor.cjs')) catalog.entries.push({ id: 'script:capability-advisor.cjs', name: 'capability-advisor.cjs', source: 'scripts/capability-advisor.cjs', category: 'script', status: 'shipped', install: { mode: 'copy-file' } });
   const entries = [], seen = new Set();
@@ -38,11 +39,148 @@ function fixture(t) {
     return { root: pkg, catalog: file };
   };
   const old = packageAt('old-package', 'old-fixture'), next = packageAt('next-package', 'new-fixture');
-  t.after(() => { assert.ok(path.resolve(home).startsWith(path.resolve(os.tmpdir()) + path.sep)); fs.rmSync(home, { recursive: true, force: true }); });
+  t.after(() => { assert.ok(path.resolve(home).startsWith(path.resolve(tempRoot) + path.sep)); fs.rmSync(home, { recursive: true, force: true }); });
   const run = (args = [], extra = {}) => spawnSync(process.execPath, [installer, '--profile', 'routing', '--client-root', client, '--catalog', next.catalog, ...args], { env, encoding: 'utf8', input: '', timeout: 120000, ...extra });
   const put = (rel, value) => { const file = path.join(client, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, value); return file; };
   return { home, client, env, old, next, run, put };
 }
+
+test('activation fixture follows the host temporary directory by default', t => {
+  const selected = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-host-temp-'));
+  t.after(() => fs.rmSync(selected, { recursive: true, force: true }));
+  const original = os.tmpdir;
+  try {
+    os.tmpdir = () => selected;
+    const f = fixture(t);
+    assert.equal(path.dirname(f.home), path.resolve(selected));
+  } finally { os.tmpdir = original; }
+});
+
+test('routing preview reports the actual complete-profile hook count', t => {
+  const f = fixture(t);
+  const result = f.run(['--dry-run']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { HOOKS, CORE_SKILLS } = require('../scripts/workflow-profile.cjs');
+  assert.ok(result.stdout.includes(CORE_SKILLS.length + '个核心技能与' + (HOOKS.length + 1) + '条hook'), result.stdout);
+});
+
+test('installer help reports the actual complete-profile hook count', t => {
+  const f = fixture(t);
+  const result = f.run(['--help']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { HOOKS, CORE_SKILLS } = require('../scripts/workflow-profile.cjs');
+  assert.ok(result.stdout.includes(CORE_SKILLS.length + '公开核心技能/规则/' + (HOOKS.length + 1) + '条exec hook'), result.stdout);
+  assert.deepEqual(fs.readdirSync(f.client), []);
+});
+
+function mcpToggleFixture(t) {
+  const sources = ['commands/mcp-toggle.md', ...['mcp-toggle.cjs', 'backup-file.js', 'client-root.js', 'capability-roots.cjs'].map(name => 'scripts/' + name)];
+  const frozen = new Map(sources.map(source => [source, fs.readFileSync(path.join(root, source))]));
+  const entries = JSON.parse(fs.readFileSync(path.join(root, 'catalog.json'), 'utf8')).entries.filter(entry => frozen.has(entry.source));
+  assert.equal(entries.length, sources.length);
+  const f = fixture(t);
+  for (const pkg of [f.old, f.next]) {
+    const catalog = JSON.parse(fs.readFileSync(pkg.catalog, 'utf8'));
+    for (const entry of entries) {
+      if (!catalog.entries.some(item => item.id === entry.id)) catalog.entries.push(entry);
+      const target = path.join(pkg.root, entry.source);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, frozen.get(entry.source));
+    }
+    // Exercise the live resolver, not dependencies from a regenerated catalog.
+    for (const entry of catalog.entries) delete entry.dependencies;
+    fs.writeFileSync(pkg.catalog, JSON.stringify(catalog));
+  }
+  return { ...f, frozen };
+}
+
+test('mcp-toggle command cold install includes its runtime and lists only the explicit CN client', t => {
+  const f = mcpToggleFixture(t), client = path.join(f.home, '.qoder-cn'), international = path.join(f.home, '.qoder');
+  fs.mkdirSync(client); fs.mkdirSync(international);
+  const env = { ...f.env, QODER_HOME: client };
+  assert.deepEqual(fs.readdirSync(client), []);
+  const installed = spawnSync(process.execPath, [path.join(f.next.root, 'scripts/pkg-catalog.cjs'), 'install', 'command:mcp-toggle', '--catalog', f.next.catalog, '--apply'], {
+    env, cwd: f.home, encoding: 'utf8', timeout: 60000, windowsHide: true,
+  });
+  assert.equal(installed.status, 0, installed.stdout + installed.stderr);
+  for (const [source, bytes] of f.frozen) {
+    const target = path.join(client, source);
+    assert.equal(fs.existsSync(target), true, 'cold command install missing runtime: ' + source);
+    assert.ok(fs.readFileSync(target).equals(bytes), source + ' must match the frozen package');
+  }
+  const settings = new Map([
+    [client, Buffer.from(JSON.stringify({ mcpServers: { 'fixture-cn-only': { command: 'fixture-cn', disabled: false } } }))],
+    [international, Buffer.from(JSON.stringify({ mcpServers: { 'fixture-international-only': { command: 'fixture-international', disabled: true } } }))],
+  ]);
+  for (const [dir, bytes] of settings) fs.writeFileSync(path.join(dir, 'settings.json'), bytes);
+  delete env.QODER_HOME;
+  const list = dir => spawnSync(process.execPath, [path.join(client, 'scripts/mcp-toggle.cjs'), '--list', '--config-dir', dir, '--json'], {
+    env, cwd: f.home, encoding: 'utf8', timeout: 30000, windowsHide: true,
+  });
+  const cn = list(client);
+  assert.equal(cn.status, 0, cn.stdout + cn.stderr);
+  const result = JSON.parse(cn.stdout);
+  assert.equal(result.sides.length, 1);
+  assert.equal(result.sides[0].root, path.resolve(client));
+  assert.deepEqual(result.sides[0].servers.map(server => server.name), ['fixture-cn-only']);
+  assert.doesNotMatch(cn.stdout, /fixture-international-only/);
+  const other = list(international);
+  assert.equal(other.status, 0, other.stdout + other.stderr);
+  assert.deepEqual(JSON.parse(other.stdout).sides[0].servers.map(server => server.name), ['fixture-international-only']);
+  for (const [dir, bytes] of settings) {
+    assert.ok(fs.readFileSync(path.join(dir, 'settings.json')).equals(bytes), '--list must preserve settings bytes');
+    assert.equal(fs.readdirSync(dir).some(name => name.startsWith('settings.json.bak')), false);
+  }
+});
+
+test('mcp-toggle command routing preview includes runtime only when explicitly selected', t => {
+  const f = mcpToggleFixture(t);
+  const preview = extra => f.run(['--dry-run', '--skills-scope', 'base', '--json', ...extra]);
+  const unselected = preview([]);
+  assert.equal(unselected.status, 0, unselected.stdout + unselected.stderr);
+  assert.equal(JSON.parse(unselected.stdout).plan.changes.some(item => ['command:mcp-toggle', 'script:mcp-toggle.cjs'].includes(item.id)), false);
+  const selected = preview(['--install', 'command:mcp-toggle']);
+  assert.equal(selected.status, 0, selected.stdout + selected.stderr);
+  const result = JSON.parse(selected.stdout);
+  assert.equal(result.status, 'DRY_RUN');
+  for (const id of ['command:mcp-toggle', 'script:mcp-toggle.cjs', 'script:backup-file.js', 'script:client-root.js', 'script:capability-roots.cjs']) {
+    assert.equal(result.plan.changes.some(item => item.id === id), true, 'routing preview missing runtime: ' + id);
+  }
+  assert.deepEqual(fs.readdirSync(f.client), []);
+});
+
+test('mcp-toggle command runtime dependencies use an explicit allowlist without reading Markdown', () => {
+  const absentRoot = path.join(root, 'nonexistent-command-fixture');
+  assert.deepEqual(dependenciesFor(absentRoot, { id: 'command:mcp-toggle', category: 'command', source: 'commands/not-readable.md' }), ['script:mcp-toggle.cjs']);
+  for (const id of ['command:other', 'command:untrusted-mcp-toggle']) {
+    assert.deepEqual(dependenciesFor(absentRoot, { id, category: 'command', source: 'commands/mcp-toggle.md' }), []);
+  }
+  assert.deepEqual(dependenciesFor(absentRoot, { id: 'agent:mcp-toggle', category: 'agent', source: 'commands/mcp-toggle.md' }), []);
+});
+
+test('mcp-toggle command documentation binds every invocation to a confirmed client root', () => {
+  const text = fs.readFileSync(path.join(root, 'commands/mcp-toggle.md'), 'utf8');
+  assert.doesNotMatch(text, /node\s+["']?~\/\.qoder\/scripts\/mcp-toggle\.cjs/);
+  assert.match(text, /当前命令实际所属的客户端根/);
+  assert.match(text, /<CLIENT_ROOT>.*(?:解析|替换)/s);
+  assert.match(text, /根目录不确定.*先确认/s);
+  assert.match(text, /\.qoder-cn/);
+  assert.match(text, /不.*回退.*国际版/);
+  const commands = text.split(/\r?\n/).filter(line => /^node\s/.test(line));
+  assert.ok(commands.length >= 3, 'document list, disable and enable as concrete bound invocations');
+  for (const command of commands) {
+    assert.match(command, /^node "<CLIENT_ROOT>\/scripts\/mcp-toggle\.cjs" /);
+    assert.ok(command.includes('--config-dir "<CLIENT_ROOT>"'), command);
+    assert.doesNotMatch(command, /--both/);
+  }
+  for (const action of ['--list', '--disable', '--enable']) assert.ok(commands.some(command => command.includes(action)), action);
+  assert.match(text, /--both.*明确选择/);
+  assert.match(text, /不.*跨文件.*事务/);
+  assert.match(text, /--list.*--enable.*--disable/);
+  assert.match(text, /备份/);
+  assert.match(text, /回滚/);
+  assert.match(text, /不能.*卸载当前会话/);
+});
 
 test('installed skill catalog follows base-scope install, direct install and tier changes', t => {
   const f = fixture(t);
@@ -61,6 +199,75 @@ test('installed skill catalog follows base-scope install, direct install and tie
     assert.equal(moved.status, 0, moved.stdout + moved.stderr);
     check();
   }
+});
+
+test('pkg-catalog installs the complete pre-tool dispatcher runtime into an empty client', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-dispatcher-install-'));
+  const client = path.join(home, "client ' dollar$ 中文"), state = path.join(home, 'state');
+  fs.mkdirSync(client);
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client,
+    PRE_TOOL_DISPATCHER_STATE_DIR: state, HUGE_OUTPUT_GUARD_STATE_DIR: path.join(home, 'hog-state'), PRE_TOOL_DISPATCHER_DUMP: '0' };
+  assert.deepEqual(fs.readdirSync(client), []);
+  const installed = spawnSync(process.execPath, [path.join(root, 'scripts/pkg-catalog.cjs'), 'install', 'script:pre-tool-dispatcher.js', '--catalog', path.join(root, 'catalog.json'), '--apply'], {
+    env, cwd: home, encoding: 'utf8', timeout: 60000, windowsHide: true,
+  });
+  assert.equal(installed.status, 0, installed.stdout + installed.stderr);
+  const run = (command, mode = 'deny') => spawnSync(process.execPath, [path.join(client, 'scripts/pre-tool-dispatcher.js')], {
+    env: { ...env, HOG_MODE: mode }, cwd: home, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } }),
+    encoding: 'utf8', timeout: 60000, windowsHide: true,
+  });
+  const ledger = () => fs.readFileSync(path.join(state, 'decisions.log'), 'utf8');
+  const denied = run('grep -rn needle .');
+  assert.equal(denied.status, 0, denied.stderr);
+  assert.ok(denied.stdout.trim(), 'installed dispatcher must deny the unbounded command; ledger=' + ledger());
+  const output = JSON.parse(denied.stdout);
+  assert.equal(output.decision, 'block');
+  assert.equal(output.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(ledger(), /hit\|huge-output-guard\|Bash/);
+  const guards = ['edit-guard.js', 'huge-output-guard.js', 'commit-scope-guard.js', 'cua-cursor-guard.js', 'risky-match-guard.js', 'win-path-guard.js'];
+  const entry = JSON.parse(fs.readFileSync(path.join(root, 'catalog.json'), 'utf8')).entries.find(item => item.id === 'script:pre-tool-dispatcher.js');
+  const dependencies = dependenciesFor(root, entry);
+  for (const script of guards) {
+    assert.ok(dependencies.includes('script:' + script), 'dependency closure: ' + script);
+    assert.ok(fs.readFileSync(path.join(client, 'scripts', script)).equals(fs.readFileSync(path.join(root, 'scripts', script))), script);
+  }
+  const rewritten = run('grep -rn needle .', 'rewrite');
+  assert.equal(rewritten.status, 0, rewritten.stderr);
+  const allowed = JSON.parse(rewritten.stdout).hookSpecificOutput;
+  assert.equal(allowed.permissionDecision, 'allow');
+  assert.equal(allowed.updatedInput.command, 'grep -rn needle . | head -100');
+  for (const command of ['grep -rn needle . | head -20', 'git status --short']) {
+    const passed = run(command);
+    assert.equal(passed.status, 0, passed.stderr);
+    assert.equal(passed.stdout.trim(), '', command);
+  }
+  assert.doesNotMatch(ledger(), /skip-missing|skip-error/);
+});
+
+test('pkg-catalog installs post-tool image-detail routing into an empty client', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-post-dispatcher-install-'));
+  const client = path.join(home, "client ' dollar$ 中文"), state = path.join(home, 'state');
+  fs.mkdirSync(client);
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client, POST_TOOL_DISPATCHER_STATE_DIR: state };
+  const installed = spawnSync(process.execPath, [path.join(root, 'scripts/pkg-catalog.cjs'), 'install', 'script:post-tool-dispatcher.js', '--catalog', path.join(root, 'catalog.json'), '--apply'], {
+    env, cwd: home, encoding: 'utf8', timeout: 60000, windowsHide: true,
+  });
+  assert.equal(installed.status, 0, installed.stdout + installed.stderr);
+  const target = path.join(client, 'scripts/image-detail-trigger.js');
+  assert.ok(fs.readFileSync(target).equals(fs.readFileSync(path.join(root, 'scripts/image-detail-trigger.js'))));
+  const run = file => spawnSync(process.execPath, [path.join(client, 'scripts/post-tool-dispatcher.js')], {
+    env, cwd: home, input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: path.join(home, file) }, tool_response: { ok: true } }),
+    encoding: 'utf8', timeout: 60000, windowsHide: true,
+  });
+  const image = run('detail.png');
+  assert.equal(image.status, 0, image.stderr);
+  assert.match(JSON.parse(image.stdout).hookSpecificOutput.additionalContext, /精确识图·主动触发/);
+  const text = run('detail.txt');
+  assert.equal(text.status, 0, text.stderr);
+  assert.equal(text.stdout.trim(), '');
+  assert.doesNotMatch(fs.readFileSync(path.join(state, 'decisions.log'), 'utf8'), /skip-missing|skip-error/);
 });
 
 test('new install selects model workflow while an existing route selection survives reconciliation', t => {
@@ -501,8 +708,9 @@ test('the Windows wrapper runs the package entry and preserves a custom client a
   fs.writeFileSync(path.join(f.home, 'scripts/install-package.cjs'), 'require("node:fs").writeFileSync(' + JSON.stringify(output) + ',JSON.stringify(process.argv.slice(2)));');
   fs.writeFileSync(path.join(f.home, 'scripts/install-continuity.cjs'), 'throw new Error("continuity was not selected");');
   const custom = path.join(f.home, 'custom client');
-  const r = spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'install.cmd --yes --client-root "' + custom + '"'], { cwd: f.home, env: f.env, encoding: 'utf8', input: '', timeout: 10000, windowsHide: true, windowsVerbatimArguments: true });
+  const r = spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', '.\\install.cmd --yes --client-root "' + custom + '"'], { cwd: f.home, env: { ...f.env, NoDefaultCurrentDirectoryInExePath: '1' }, encoding: 'utf8', input: '', timeout: 10000, windowsHide: true, windowsVerbatimArguments: true });
   assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(output), r.stdout + r.stderr);
   assert.deepEqual(JSON.parse(fs.readFileSync(output)), ['--yes', '--client-root', custom]);
 });
 

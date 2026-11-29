@@ -8,6 +8,8 @@ const { execFileSync } = require('child_process');
 
 const GATE = path.join(__dirname, 'stop-gate.js');
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'stopgate-test-'));
+// 父进程也会加载 kickoff 核；所有入口（含只覆写 HOME 的辅助运行器）都继承隔离目录。
+Object.assign(process.env, { HOME: ROOT, USERPROFILE: ROOT, QODER_HOME: path.join(ROOT, '.qoder'), LOCALAPPDATA: path.join(ROOT, 'la') });
 
 function transcript(lines) {
   const f = path.join(ROOT, 't-' + Math.random().toString(36).slice(2) + '.jsonl');
@@ -1157,6 +1159,24 @@ const reviewWrite = run({ transcript_path: transcript([user(reviewPrompt), r16Wr
 check('R16 只读审阅轮出现写入必须拦', reviewWrite.decision, 'block');
 check('R16 只读轮拦截原因指向只读授权', reviewWrite.out.includes('用户要求只读审阅'), true);
 
+// 同一份合成成功 Write、没有 pending：普通回复产物不能让生产 R16 的只读守卫失效。
+for (const [index, prompt] of [
+  '只读审查，生成报告',
+  '只读审查，创建审查报告',
+  '只读审查，生成结论',
+  '只读分析，然后创建实现方案',
+  'read-only review, generate a report',
+  'Read-only review, write a report',
+  '只读审查，然后测试这两个接口并说明原因',
+].entries()) {
+  const session = 'kickoff-output-' + index;
+  check('R16 回复产物场景确实没有 pending ' + index, kickoff.readPending(session), null);
+  const result = r16Case('R16 普通回复产物不解除只读 ' + index, session, prompt, [r16Write], 'block');
+  check('R16 回复产物拦截原因仍是只读授权 ' + index, result.out.includes('用户要求只读审阅'), true);
+  r16Case('R16 回复产物只读检查仍可收尾 ' + index, session + '-read', prompt,
+    [tool('Read', { file_path: 'D:/x/a.ts' })], 'allow');
+}
+
 // 安装时选择"不常驻"：开工提示卡不注入，R16/R17 一并停用；其他规则不受影响
 const kickoffDisabledPref = path.join(ROOT, 'kickoff-disabled.json');
 fs.writeFileSync(kickoffDisabledPref, JSON.stringify({ schema: 1, resident: false }));
@@ -1267,6 +1287,134 @@ check('C2 只改文档且跑过校验器则放行', r9run('c2-a', [docWrite, doc
 check('C2 负对照：改了源码只跑校验器仍拦', r9run('c2-b', [codeWrite, docValidator]).decision, 'block');
 check('C2 负对照：只改文档但没跑任何校验/测试仍拦', r9run('c2-c', [docWrite, tool('Bash', { command: 'ls docs' }, 'x')]).decision, 'block');
 check('C2 负对照：校验器失败不算证据', r9run('c2-d', [docWrite, tool('Bash', { command: 'node check-vibecoding-doc.js docs/pkg' }, '结果：3 个问题', true)]).decision, 'block');
+
+// —— R9 验证证据必须属于最终源码状态；同一判据按调用顺序取最新结果 ——
+function toolUseEvent(id, name, input) {
+  return JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+}
+function toolResultEvent(id, result, failed = false) {
+  return JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: result, is_error: failed }] } });
+}
+function r9Events(label, events, expected) {
+  const file = transcript([user('修复代码并验证'), ...events, asst(r9text)]);
+  const result = run({ last_assistant_message: r9text, transcript_path: file, session_id: label }, label);
+  check(label + '入口正常退出', result.code, 0);
+  check(label, result.decision, expected);
+  if (expected === 'block') check(label + '规则归因', result.out.includes('R9-claim-without-run'), true);
+}
+const r9Command = 'node --test scripts/example.test.js';
+const r9Pass = tool('Bash', { command: r9Command }, 'PASS');
+const r9Fail = tool('Bash', { command: r9Command }, 'FAIL', true);
+const codeEditEvent = tool('Edit', { file_path: 'D:/proj/scripts/app.js' });
+r9Events('R9 旧成功后成功源码Edit未重测必须拦', [r9Pass, codeEditEvent], 'block');
+r9Events('R9 旧成功后源码Edit再失败必须拦', [r9Pass, codeEditEvent, r9Fail], 'block');
+r9Events('R9 源码Edit完成后同判据成功放行', [codeEditEvent, r9Pass], 'allow');
+r9Events('R9 同判据后续失败覆盖旧成功', [r9Pass, r9Fail], 'block');
+r9Events('R9 同判据后续成功覆盖旧失败', [r9Fail, r9Pass], 'allow');
+r9Events('R9 失败源码Edit不废弃旧成功证据', [r9Pass, tool('Edit', { file_path: 'D:/proj/scripts/app.js' }, 'edit failed', true)], 'allow');
+r9Events('R9 同轮无关判据失败不抹掉有效成功', [r9Pass, tool('Bash', { command: 'node --test scripts/other.test.js' }, 'FAIL', true)], 'allow');
+r9Events('R9 队列写入和普通命令不成为源码或测试', [
+  tool('Write', { file_path: 'D:/proj/.qoder-work-queue.md' }),
+  tool('Write', { file_path: 'D:/proj/test.log' }),
+  tool('Bash', { command: 'echo "node --test scripts/example.test.js"' }, 'node --test scripts/example.test.js'),
+], 'block');
+r9Events('R9 仅文档改动的专用校验仍可放行', [docWrite, docValidator], 'allow');
+r9Events('R9 源码改动不能由文档校验器替代', [codeWrite, docValidator], 'block');
+r9Events('R9 最新同判据未完成不能沿用旧成功', [
+  r9Pass,
+  toolUseEvent('pending-test', 'Bash', { command: r9Command }),
+], 'block');
+r9Events('R9 验证先于源码Edit结果完成不证明最终源码', [
+  toolUseEvent('async-edit', 'Edit', { file_path: 'D:/proj/scripts/app.js' }),
+  toolUseEvent('async-test', 'Bash', { command: r9Command }),
+  toolResultEvent('async-test', 'PASS'),
+  toolResultEvent('async-edit', 'ok'),
+], 'block');
+r9Events('R9 异步结果交错按验证启动顺序而非回包顺序', [
+  toolUseEvent('older-test', 'Bash', { command: r9Command }),
+  toolUseEvent('newer-test', 'Bash', { command: r9Command }),
+  toolResultEvent('newer-test', 'PASS'),
+  toolResultEvent('older-test', 'FAIL', true),
+], 'allow');
+r9Events('R9 后启动失败即使后收到仍覆盖旧成功', [
+  toolUseEvent('older-test-fail', 'Bash', { command: r9Command }),
+  toolUseEvent('newer-test-fail', 'Bash', { command: r9Command }),
+  toolResultEvent('newer-test-fail', 'FAIL', true),
+  toolResultEvent('older-test-fail', 'PASS'),
+], 'block');
+r9Events('R9 验证在编辑完成前启动即使之后才完成仍拦', [
+  toolUseEvent('edit-before-test', 'Edit', { file_path: 'D:/proj/scripts/app.js' }),
+  toolUseEvent('test-before-edit-ended', 'Bash', { command: r9Command }),
+  toolResultEvent('edit-before-test', 'ok'),
+  toolResultEvent('test-before-edit-ended', 'PASS'),
+], 'block');
+r9Events('R9 并发编辑按最后完成时间作源码边界', [
+  toolUseEvent('edit-a', 'Edit', { file_path: 'D:/proj/scripts/a.js' }),
+  toolUseEvent('edit-b', 'Edit', { file_path: 'D:/proj/scripts/b.js' }),
+  toolResultEvent('edit-b', 'ok'),
+  toolUseEvent('test-between-edits', 'Bash', { command: r9Command }),
+  toolResultEvent('edit-a', 'ok'),
+  toolResultEvent('test-between-edits', 'PASS'),
+], 'block');
+r9Events('R9 异步失败Edit不废弃已完成验证', [
+  toolUseEvent('failed-edit', 'Edit', { file_path: 'D:/proj/scripts/app.js' }),
+  toolUseEvent('test-during-failed-edit', 'Bash', { command: r9Command }),
+  toolResultEvent('test-during-failed-edit', 'PASS'),
+  toolResultEvent('failed-edit', 'edit failed', true),
+], 'allow');
+r9Events('R9 文档Edit不废弃源码测试', [r9Pass, tool('Edit', { file_path: 'D:/proj/docs/spec.md' })], 'allow');
+r9Events('R9 通过后bookkeeping日志与普通命令不废弃证据', [
+  r9Pass, docWrite,
+  tool('Edit', { file_path: 'D:/proj/.qoder-work-queue.md' }),
+  tool('Write', { file_path: 'D:/proj/run.log' }),
+  tool('Bash', { command: 'git status --short' }, 'status'),
+], 'allow');
+r9Events('R9 相同判据的重定向包装失败仍覆盖旧成功', [
+  r9Pass, tool('Bash', { command: r9Command + ' > test.log 2>&1' }, 'FAIL', true),
+], 'block');
+r9Events('R9 相同判据的引号与命令包装不保留旧成功', [
+  r9Pass, tool('Bash', { command: 'true && node "--test" "scripts/example.test.js"' }, 'FAIL', true),
+], 'block');
+r9Events('R9 不同测试参数的失败不属于同一判据', [
+  r9Pass, tool('Bash', { command: 'node --test scripts/example.test.js --mode=other' }, 'FAIL', true),
+], 'allow');
+r9Events('R9 不同显式环境的验证不合并判据', [
+  tool('Bash', { command: 'MODE=one ' + r9Command }, 'PASS'),
+  tool('Bash', { command: 'MODE=two ' + r9Command }, 'FAIL', true),
+], 'allow');
+r9Events('R9 不同cd目录的同名验证不合并判据', [
+  tool('Bash', { command: 'cd D:/one && ' + r9Command }, 'PASS'),
+  tool('Bash', { command: 'cd D:/two && ' + r9Command }, 'FAIL', true),
+], 'allow');
+r9Events('R9 不同cwd的同名验证不合并判据', [
+  tool('Bash', { cwd: 'D:/one', command: r9Command }, 'PASS'),
+  tool('Bash', { cwd: 'D:/two', command: r9Command }, 'FAIL', true),
+], 'allow');
+r9Events('R9 失败源码编辑不禁用文档专用校验', [
+  docWrite, docValidator,
+  tool('Edit', { file_path: 'D:/proj/scripts/app.js' }, 'edit failed', true),
+], 'allow');
+r9Events('R9 不同cwd的文档校验不合并判据', [
+  docWrite,
+  tool('Bash', { cwd: 'D:/one', command: 'node check-vibecoding-doc.js docs/pkg' }, 'PASS'),
+  tool('Bash', { cwd: 'D:/two', command: 'node check-vibecoding-doc.js docs/pkg' }, 'FAIL', true),
+], 'allow');
+r9Events('R9 交错源码编辑全部完成后新验证可放行', [
+  toolUseEvent('fresh-edit-a', 'Edit', { file_path: 'D:/proj/scripts/a.js' }),
+  toolUseEvent('fresh-edit-b', 'Edit', { file_path: 'D:/proj/scripts/b.js' }),
+  toolResultEvent('fresh-edit-b', 'ok'),
+  toolResultEvent('fresh-edit-a', 'ok'),
+  toolUseEvent('fresh-after-edits', 'Bash', { command: r9Command }),
+  toolResultEvent('fresh-after-edits', 'PASS'),
+], 'allow');
+r9Events('R9 文档校验的最新失败覆盖同命令成功', [
+  docWrite, docValidator,
+  tool('Bash', { command: 'node C:/Users/x/.qoder/skills/vibecoding-doc/scripts/check-vibecoding-doc.js docs/pkg' }, 'FAIL', true),
+], 'block');
+r9Events('R9 结构化失败结果不能作为新成功', [
+  codeEditEvent, tool('Bash', { command: r9Command }, { exitCode: 1 }),
+], 'block');
+r9Events('R9 未完成验证无成功回包不能作证', [codeEditEvent, toolUseEvent('never-ended', 'Bash', { command: r9Command })], 'block');
 
 // —— T-17 / C3：只读提及 install-package.cjs 不是包操作；真实构建/发布调用是 ——
 check('C3 grep 只读检查 install-package.cjs 不触发 R15', r15('c3-a', [tool('Bash', { command: 'grep -n "copy-script" scripts/install-package.cjs' }, '12: x')]).decision, 'allow');

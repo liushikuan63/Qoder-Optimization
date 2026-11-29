@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// 合并 5 个 PostToolUse 钩子为单入口，目的同 pre-tool-dispatcher：把每次工具调用的 MSYS 进程数压下来。
+// 合并 PostToolUse 钩子为单入口，目的同 pre-tool-dispatcher：把每次工具调用的 MSYS 进程数压下来。
 // 输出语义（PostToolUse 侧）：
 //   {decision:'block', reason}                      -> 合并所有 reason
 //   {hookSpecificOutput:{additionalContext}}        -> 合并所有 additionalContext
@@ -27,6 +27,7 @@ const GUARDS = [
   { name: 'auth-lock-guard', file: path.join(__dirname, 'auth-lock-guard.js'), args: [], matcher: /^Bash$|mcp_call|mcp__dbhub__.*/ },
   { name: 'attempt-lock-guard', file: path.join(__dirname, 'attempt-lock-guard.js'), args: [], matcher: /^Bash$/ },
   { name: 'tool-payload-guard', file: path.join(__dirname, 'tool-payload-guard.js'), args: [], matcher: /^Bash$|^Read$|^Agent$|^Task$|mcp_call/ },
+  { name: 'image-detail-trigger', file: path.join(__dirname, 'image-detail-trigger.js'), args: [], matcher: /^Read$/ },
 ];
 
 function ledger(row) {

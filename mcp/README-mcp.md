@@ -69,5 +69,5 @@ install-mcp.cmd --wire-guard   :: 同时接线鼠标抢占守卫（需先把 scr
 - **懒加载默认开启**：`mcp.lazyLoad` 默认 `true`，工具 schema 按需加载，会话里先看到 meta tools（`mcp_list` / `mcp_get` / `mcp_call`）。手动关闭需设 `mcp.lazyLoad:false` 并重启；`QODER_MCP_LAZY=1` 强制开启（设 `0` 不会关闭）。
 - **服务级释放**：每个 server 可设 `"disabled": true`，保留配置但不加载工具；改完 `/mcp reload` 或重开会话生效。CLI 也可 `qoder mcp list` / `qoder mcp remove <name>`。
 - **工具面收窄**：单 server 用 `includeTools` / `excludeTools` 只保留任务需要的工具；全局用 `mcp.allowed` / `mcp.excluded` 控制 server 白/黑名单。
-- **一键开关**：`node ~/.qoder/scripts/mcp-toggle.cjs --list` 查看；`--disable <name>` 预览禁用，确认后加 `--apply`（写前自动备份 `settings.json.bak.*`）；`--enable <name> --apply` 恢复；`--both` 同时处理已存在的另一侧配置。默认只预览，不写盘。
+- **一键开关**：`node ~/.qoder/scripts/mcp-toggle.cjs --list` 查看；`--disable <name>` 预览禁用，确认后加 `--apply`（原始字节先备份、校验，再逐文件替换）；`--enable <name> --apply` 恢复；`--both` 处理已存在的另一侧配置，但不保证跨文件原子性。重复/冲突操作拒绝，并发改动不覆盖；失败出现 `partial` 时先核对实际状态再决定补救。默认只预览，不写盘，详见 [`/mcp-toggle`](../commands/mcp-toggle.md)。
 - **边界**：宿主不能卸载当前会话已加载的工具，也不能改写历史（见规则文档「我们做不到的」）。释放靠下一次 reload / 新会话与子会话隔离；不要把 `disabled` 当成「当前会话立即消失」。

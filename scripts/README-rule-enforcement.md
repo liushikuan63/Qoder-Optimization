@@ -312,7 +312,7 @@ Post 是另一个事件面（要看返回），塞进 `risky-match-guard` 就等
 | 分享包产物与旧回滚点永久删除 | `--include-share-package` 默认移入 `<root>/.trash/<时间戳>`，保留 7 天后回收；`--no-trash` 才永久删 | tmp-round-scan 隔离区用例 |
 | 临时根总量失控没有提醒 | SessionStart 调 `tmp-sweeper --usage`，超过 5GB 或 2000 个顶层条目时提醒，24h 节流 | session-budget 水位用例 |
 
-**自测入口**：`node ~/.qoder/scripts/stop-gate.test.js`（532 条）、`tmp-sweeper.test.js`（40 条）、`tmp-round-scan.test.js`（142 条）、`session-budget.test.js`（全过）。
+**自测入口**：`node ~/.qoder/scripts/stop-gate.test.js`（644 条）、`tmp-sweeper.test.js`（40 条）、`tmp-round-scan.test.js`（142 条）、`session-budget.test.js`（全过）。
 
 ## 2026-11-26：R20 —— 断言「不可行 / 做不到 / 需要对方配合」前必须留下三查证据
 

@@ -14,11 +14,20 @@ function dependenciesFor(root, entry) {
     'skill:windows-powershell-from-gitbash': ['script:shell-boundary-probe.cjs'],
     'skill:windows-gitbash-command-safety': ['script:shell-boundary-probe.cjs'],
   };
+  const commandRuntime = {
+    'command:mcp-toggle': ['script:mcp-toggle.cjs'],
+  };
+  const scriptRuntime = {
+    'script:clarify-contract.test.js': ['command:clarify', 'command:grill-me'],
+    'script:cua-cursor-guard.test.js': ['script:post-tool-dispatcher.js'],
+    'script:session-budget.test.js': ['script:session-budget.js'],
+  };
   if (entry.category === 'skill') return skillRuntime[entry.id] || [];
+  if (entry.category === 'command') return commandRuntime[entry.id] || [];
   if (entry.category !== 'script' || entry.install?.mode === 'copy-directory' || !/\.[cm]?js$/.test(entry.source || '')) return [];
   const source = path.join(root, entry.source);
   const text = fs.readFileSync(source, 'utf8');
-  const ids = new Set();
+  const ids = new Set(scriptRuntime[entry.id] || []);
   for (const match of text.matchAll(/require\(['"](\.\/[^'"]+)['"]\)/g)) {
     let file;
     try { file = require.resolve(path.resolve(path.dirname(source), match[1])); }

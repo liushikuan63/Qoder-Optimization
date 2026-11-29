@@ -12,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 
 const SCRIPT = path.join(__dirname, 'rules-reminder.js');
@@ -19,8 +20,12 @@ const SB = path.join(os.tmpdir(), `reminder-sb-${Date.now()}`);
 const HOME = path.join(SB, 'home');
 fs.mkdirSync(path.join(HOME, '.qoder', 'scripts'), { recursive: true });
 // 宿主（Qoder 会话）会注入 QODER_HOME，优先级高于 HOME；不剥掉会把沙箱指回真实客户端，造成假失败。
-const CHILD_ENV = { ...process.env, USERPROFILE: HOME, HOME };
-delete CHILD_ENV.QODER_HOME;
+const CHILD_ENV = {
+  ...process.env, USERPROFILE: HOME, HOME,
+  QODER_HOME: path.join(HOME, '.qoder'),
+  KICKOFF_STATE_DIR: path.join(HOME, '.qoder', 'tmp', 'kickoff'),
+  KICKOFF_PREFERENCE_FILE: path.join(HOME, '.qoder', 'kickoff-preference.json'),
+};
 
 let fail = 0;
 const check = (label, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ' :: ' + detail : ''}`); if (!ok) fail++; };
@@ -145,13 +150,12 @@ check('⑭ 否定句不触发复核模式', r14.status === 0 && !ctx14.includes(
 // ⑮⑯ 变异对照：摘掉复核调用后触发提示必须消失；非触发轮输出必须与变异体逐字节一致
 const MUT_DIR = path.join(SB, 'mutated');
 fs.mkdirSync(MUT_DIR, { recursive: true });
-for (const name of ['rules-reminder.js', 'client-root.js', 'hook-crash-guard.js', 'goal-candidate-core.js', 'recheck-protocol.cjs', 'verification-trigger-core.js', 'evolution-signal-core.js']) {
+for (const name of ['rules-reminder.js', 'client-root.js', 'hook-crash-guard.js', 'goal-candidate-core.js', 'recheck-protocol.cjs', 'verification-trigger-core.js', 'kickoff-core.cjs', 'evolution-signal-core.js']) {
   fs.copyFileSync(path.join(__dirname, name), path.join(MUT_DIR, name));
 }
 // 依赖完整性：变异体缺任何一个**加载期** require 都会 MODULE_NOT_FOUND，
 // 表现为"变异对照假红"。这里显式核对，新增顶层依赖漏拷时给出可读原因。
-// 函数内 try/catch 懒加载依赖（capability-advisor / kickoff-core 等）缺失时优雅降级，
-// 基线就是不拷的，不能一并要求，否则会改变变异体行为。
+// kickoff-core 是 verification-trigger 的加载期依赖；可选 capability-advisor 仍保持缺失时降级。
 const loadTimeDeps = [...fs.readFileSync(path.join(__dirname, 'rules-reminder.js'), 'utf8').matchAll(/^const\s+\w+\s*=\s*require\('\.\/([^']+)'\)/gm)].map(m => m[1]);
 const missingDeps = loadTimeDeps.filter(name => !fs.existsSync(path.join(MUT_DIR, name)));
 check('⑮ 变异体加载期依赖完整（新增顶层 require 必须同步拷贝清单）', missingDeps.length === 0, missingDeps.join(','));
@@ -208,7 +212,7 @@ check('㉖ 空 stdin 静态第 10 条仍注入', ctx.includes('自进化采集')
 // ㉗–㉙ 变异对照：移除 evolutionNote 调用后正例提示必须消失；负例与原件逐字节一致
 const EVO_MUT_DIR = path.join(SB, 'mutated-evolution');
 fs.mkdirSync(EVO_MUT_DIR, { recursive: true });
-for (const name of ['rules-reminder.js', 'client-root.js', 'hook-crash-guard.js', 'goal-candidate-core.js', 'recheck-protocol.cjs', 'verification-trigger-core.js', 'evolution-signal-core.js']) {
+for (const name of ['rules-reminder.js', 'client-root.js', 'hook-crash-guard.js', 'goal-candidate-core.js', 'recheck-protocol.cjs', 'verification-trigger-core.js', 'kickoff-core.cjs', 'evolution-signal-core.js']) {
   fs.copyFileSync(path.join(__dirname, name), path.join(EVO_MUT_DIR, name));
 }
 const evoMutFile = path.join(EVO_MUT_DIR, 'rules-reminder.js');
@@ -243,6 +247,36 @@ b05Case('㉚ 可执行任务 → 追加 B05 选档提示', '实现用户导出�
 b05Case('㉛ 状态问句 → 不追加', '现在多段检测机制，是否已经在本机生效', false);
 b05Case('㉜ 请求式问句 → 追加', '是否可以给 B05 加个开关', true);
 b05Case('㉝ 琐碎小改 → 不追加', '修复一个按钮文案并提交', false);
+for (const prompt of [
+  '测试这两个接口，并说明原因',
+  '修一下接口并说明原因',
+  '测试说明接口',
+  '验证接口并解释结果',
+  '能否帮我测试这两个接口，并说明原因',
+  '是否可以测试这两个接口，并说明原因',
+  '调一下接口超时并说明原因',
+  '先解释配置，然后修复登录接口并补充测试',
+  '实现 read-only API，并补充回归测试',
+]) b05Case('实际执行附带说明仍注入选档：' + prompt, prompt, true);
+for (const [index, prompt] of [
+  '只读审查，生成报告',
+  '只读审查，创建审查报告',
+  '只读审查，生成结论',
+  '只读审查，生成磁盘占用报告',
+  'Read-only review, generate a disk usage report',
+  '只读审查，创建文件保存策略的评估报告',
+  'read-only review, generate a report',
+  '只读审查，然后测试这两个接口并说明原因',
+].entries()) {
+  const session = 'report-readonly-' + index;
+  const result = run(JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: session, cwd: SB, prompt }));
+  let context = '';
+  try { context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext || ''; } catch {}
+  check('普通回复输出保持只读且无实施注入：' + prompt,
+    result.status === 0 && !context.includes(B05_MARK) && !context.includes('KICKOFF_BINDING')
+      && !fs.existsSync(path.join(HOME, '.qoder', 'tmp', 'kickoff', 'pending-' + session + '.json')),
+    `exit=${result.status}`);
+}
 const vCfg = path.join(HOME, '.qoder', 'verification-trigger.json');
 fs.mkdirSync(path.dirname(vCfg), { recursive: true });
 fs.writeFileSync(vCfg, JSON.stringify({ enabled: false }));
@@ -255,7 +289,7 @@ check('㉟ 决策日志记录判定且不含请求原文', /\|TRIGGER\|/.test(vL
 // ㊱–㊳ B05 变异对照：移除 verificationNote 调用后正例提示消失；负例与原件逐字节一致
 const B05_MUT_DIR = path.join(SB, 'mutated-b05');
 fs.mkdirSync(B05_MUT_DIR, { recursive: true });
-for (const name of ['rules-reminder.js', 'client-root.js', 'hook-crash-guard.js', 'goal-candidate-core.js', 'recheck-protocol.cjs', 'verification-trigger-core.js', 'evolution-signal-core.js']) {
+for (const name of ['rules-reminder.js', 'client-root.js', 'hook-crash-guard.js', 'goal-candidate-core.js', 'recheck-protocol.cjs', 'verification-trigger-core.js', 'kickoff-core.cjs', 'evolution-signal-core.js']) {
   fs.copyFileSync(path.join(__dirname, name), path.join(B05_MUT_DIR, name));
 }
 const b05MutFile = path.join(B05_MUT_DIR, 'rules-reminder.js');
@@ -346,7 +380,7 @@ check('工具获取边界断言可失败', !toolingBoundaries.every(value => too
 
 const TOOL_MUT_DIR = path.join(SB, 'mutated-tooling');
 fs.mkdirSync(TOOL_MUT_DIR, { recursive: true });
-for (const name of ['rules-reminder.js', 'client-root.js', 'hook-crash-guard.js', 'goal-candidate-core.js', 'recheck-protocol.cjs', 'verification-trigger-core.js', 'evolution-signal-core.js']) {
+for (const name of ['rules-reminder.js', 'client-root.js', 'hook-crash-guard.js', 'goal-candidate-core.js', 'recheck-protocol.cjs', 'verification-trigger-core.js', 'kickoff-core.cjs', 'evolution-signal-core.js']) {
   fs.copyFileSync(path.join(__dirname, name), path.join(TOOL_MUT_DIR, name));
 }
 const toolMutFile = path.join(TOOL_MUT_DIR, 'rules-reminder.js');
@@ -382,6 +416,49 @@ const clearReq = run(JSON.stringify({ prompt: '把 src/auth.ts 的 login 改成�
 let clearCtx = '';
 try { clearCtx = JSON.parse(clearReq.stdout).hookSpecificOutput.additionalContext || ''; } catch {}
 check('明确请求 → 不注入含混提示', clearReq.status === 0 && !clearCtx.includes('【需求含混'));
+
+// 能力投递身份回归：走实际 hook 与本地命令发现，不依赖包登记或真实 HOME。
+const CAPABILITY_MARK = '【当前任务能力建议】';
+const commandDir = path.join(HOME, '.qoder', 'commands');
+fs.mkdirSync(commandDir, { recursive: true });
+fs.writeFileSync(path.join(commandDir, 'delivery-helper.md'), '---\ndescription: 触发词：隔离投递检查\n---\n只用于投递身份回归。\n');
+const capabilityPrompt = '修复接口并完成隔离投递检查 PRIVATE_DELIVERY_PROMPT';
+const capabilityCwd = path.join(SB, 'workspace-a');
+function capabilityEvent(session, extra = {}) {
+  const result = run(JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: session, prompt: capabilityPrompt, cwd: capabilityCwd, ...extra }));
+  let context = '';
+  try { context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext || ''; } catch {}
+  return { status: result.status, advised: context.includes(CAPABILITY_MARK), context };
+}
+function capabilitySessionDir(session) {
+  return path.join(HOME, '.qoder', 'tmp', 'capability-advisor', 'sessions', crypto.createHash('sha256').update(session).digest('hex'));
+}
+const capReplaySession = 'sid-capability-replay';
+const capFirst = capabilityEvent(capReplaySession, { request_message_id: 'PRIVATE_MESSAGE_FIRST' });
+const capReplay = capabilityEvent(capReplaySession, { request_message_id: 'PRIVATE_MESSAGE_FIRST' });
+check('能力建议：相同真实消息 ID 与工作区的重放只投递一次', capFirst.status === 0 && capFirst.advised && capReplay.status === 0 && !capReplay.advised);
+const capNext = capabilityEvent(capReplaySession, { request_message_id: 'PRIVATE_MESSAGE_NEXT' });
+check('能力建议：同会话同文本的新真人消息重新推荐', capNext.status === 0 && capNext.advised);
+const capOtherCwd = capabilityEvent(capReplaySession, { request_message_id: 'PRIVATE_MESSAGE_FIRST', cwd: path.join(SB, 'workspace-b') });
+check('能力建议：同消息 ID 与文本但工作区变化时重新推荐', capOtherCwd.status === 0 && capOtherCwd.advised);
+const capOtherCwdReplay = capabilityEvent(capReplaySession, { request_message_id: 'PRIVATE_MESSAGE_FIRST', cwd: path.join(SB, 'workspace-b') });
+check('能力建议：新工作区内同事件重放仍去重', capOtherCwdReplay.status === 0 && !capOtherCwdReplay.advised);
+for (const [index, request_message_id] of [undefined, '', '   ', 123, { id: 'not-a-message-id' }].entries()) {
+  const session = 'sid-capability-noid-' + index;
+  const first = capabilityEvent(session, { request_message_id });
+  const second = capabilityEvent(session, { request_message_id });
+  check('能力建议：缺少可靠消息 ID 不制造跨请求永久抑制 ' + index, first.status === 0 && first.advised && second.status === 0 && second.advised);
+  check('能力建议：缺少可靠消息 ID 不伪造持久身份 ' + index, !fs.existsSync(capabilitySessionDir(session)));
+}
+const capSessionDir = capabilitySessionDir(capReplaySession);
+let capRecords = [];
+try { capRecords = fs.readdirSync(capSessionDir).filter(name => name.endsWith('.json')).map(name => JSON.parse(fs.readFileSync(path.join(capSessionDir, name), 'utf8'))); } catch {}
+check('能力建议：状态只保存消息与工作区指纹，不落请求原文或真实消息 ID', capRecords.length === 3 && capRecords.every(record => {
+  const stored = JSON.stringify(record);
+  return record.status === 'delivered' && /^[a-f0-9]{64}$/.test(record.requestMessageIdHash) && /^[a-f0-9]{64}$/.test(record.workspaceHash)
+    && !stored.includes('PRIVATE_DELIVERY_PROMPT') && !stored.includes('PRIVATE_MESSAGE_') && !stored.includes('workspace-a') && !stored.includes('workspace-b');
+}));
+fs.rmSync(commandDir, { recursive: true, force: true });
 
 function runChunked(input, split) {
   return new Promise(resolve => {

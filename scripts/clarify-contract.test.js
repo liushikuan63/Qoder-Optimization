@@ -4,16 +4,45 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { START, END } = require('./workflow-profile.cjs');
 
 const root = path.resolve(__dirname, '..');
-const ruleFile = process.env.CLARIFY_POLICY_FILE || (
-  fs.existsSync(path.join(root, 'rules/long-task.md')) ? path.join(root, 'rules/long-task.md') : path.join(root, 'Qoder-AI编码通用规则.md')
-);
-const rule = fs.readFileSync(ruleFile, 'utf8');
+const POLICY_HEADING = /^#{2,3} (?:分级澄清与提示词优化|需求澄清与提示词优化)\s*$/m;
+function policyFile(base, explicit) {
+  if (explicit) return explicit;
+  const local = path.join(base, 'rules/long-task.md');
+  if (fs.existsSync(local) && POLICY_HEADING.test(fs.readFileSync(local, 'utf8'))) return local;
+  return path.join(base, 'Qoder-AI编码通用规则.md');
+}
+function policyText(text) {
+  const blocks = [];
+  let cursor = 0;
+  const boundaryError = '托管规则块边界不唯一或不完整';
+  while (true) {
+    const start = text.indexOf(START, cursor);
+    const endBeforeStart = text.indexOf(END, cursor);
+    if (start < 0 && endBeforeStart < 0) break;
+    assert.ok(start >= 0 && (endBeforeStart < 0 || start < endBeforeStart), boundaryError);
+    const end = text.indexOf(END, start + START.length);
+    const nextStart = text.indexOf(START, start + START.length);
+    assert.ok(end >= 0 && (nextStart < 0 || nextStart > end), boundaryError);
+    const block = { start, end: end + END.length, content: text.slice(start + START.length, end) };
+    assert.ok(!blocks.some(previous => previous.content === block.content), boundaryError);
+    blocks.push(block);
+    cursor = block.end;
+  }
+  const policyBlocks = blocks.filter(block => POLICY_HEADING.test(block.content));
+  assert.ok(policyBlocks.length <= 1, boundaryError);
+  if (policyBlocks.length) return policyBlocks[0].content;
+  for (const block of blocks.reverse()) text = text.slice(0, block.start) + text.slice(block.end);
+  return text;
+}
+const ruleFile = policyFile(root, process.env.CLARIFY_POLICY_FILE);
+const rule = policyText(fs.readFileSync(ruleFile, 'utf8'));
 const command = fs.readFileSync(path.join(root, 'commands/clarify.md'), 'utf8');
 // 本地规则用 `## 分级澄清与提示词优化`，分享包合并文档用 `### 分级澄清与提示词优化`；
 // 段尾按下一个同级/更高级标题切分，兼容两种排版。
-const heading = rule.match(/^#{2,3} (?:分级澄清与提示词优化|需求澄清与提示词优化)\s*$/m);
+const heading = rule.match(POLICY_HEADING);
 const start = heading ? heading.index : -1;
 const level = heading ? heading[0].match(/^#+/)[0].length : 0;
 const rest = start >= 0 ? rule.slice(start + heading[0].length) : '';
@@ -51,6 +80,44 @@ const clauses = [
 ];
 function inspect(text) { return clauses.filter(([, phrase]) => !text.includes(phrase)).map(([label]) => label); }
 
+test('契约入口缺章时回退包文档，显式路径不隐藏错误', t => {
+  const base = fs.mkdtempSync(path.join(require('os').tmpdir(), 'clarify-policy-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const local = path.join(base, 'rules/long-task.md');
+  const published = path.join(base, 'Qoder-AI编码通用规则.md');
+  fs.mkdirSync(path.dirname(local));
+  fs.writeFileSync(published, '### 分级澄清与提示词优化\n公开规则\n');
+  assert.equal(policyFile(base), published);
+  fs.writeFileSync(local, '# 长任务与接续\n仅有接续说明\n');
+  assert.equal(policyFile(base), published);
+  assert.equal(policyFile(base, local), local);
+  assert.notDeepEqual(inspect(fs.readFileSync(policyFile(base, local), 'utf8')), []);
+  fs.writeFileSync(local, '## 分级澄清与提示词优化\n当前客户端规则\n');
+  assert.equal(policyFile(base), local);
+});
+
+test('托管契约只校验受控块，不误读保留的同名个人章节', () => {
+  const managed = '\n## 分级澄清与提示词优化\n' + clauses.map(([, phrase]) => phrase).join('\n') + '\n';
+  const local = '## 分级澄清与提示词优化\n保留个人内容\n' + START + managed + END + '\n## 其他个人内容\n';
+  assert.equal(policyText(local), managed);
+  assert.deepEqual(inspect(policyText(local)), []);
+  const phrase = clauses[0][1];
+  assert.ok(inspect(policyText(phrase + '\n' + local.replace(START + managed, START + managed.replace(phrase, '')))).includes(clauses[0][0]));
+  assert.throws(() => policyText(START + managed), /边界/);
+  assert.throws(() => policyText(END), /边界/);
+  assert.throws(() => policyText(local + START + managed + END), /边界/);
+});
+
+test('发布合并文档允许不同托管块并保留块外澄清规则', () => {
+  const publicPolicy = '### 分级澄清与提示词优化\n' + clauses.map(([, phrase]) => phrase).join('\n');
+  const longTask = START + '\n# 长任务与接续\n接续约定\n' + END;
+  const development = START + '\n# 开发任务与交付\n交付约定\n' + END;
+  const published = `${publicPolicy}\n${longTask}\n${development}\n`;
+  const policy = policyText(published);
+  assert.equal(policy.trim(), publicPolicy);
+  assert.deepEqual(inspect(policy), []);
+});
+
 test('静态契约：三档、原意与授权条款完整', () => {
   assert.ok(start >= 0 && policy.length > 0, '缺少有边界的政策正文');
   assert.deepEqual(inspect(policy), []);
@@ -69,7 +136,13 @@ test('行为对照案例覆盖已知失误形态（只校验案例覆盖，不�
 });
 test('薄入口指向同一规则，不依赖第二份澄清技能', () => {
   assert.match(command, /^---\r?\nname: clarify\r?\ndescription: [^\r\n]+\r?\n---/);
-  assert.ok(command.includes('~/.qoder/rules/long-task.md'));
+  assert.ok(command.includes('<CLIENT_ROOT>/rules/long-task.md'));
+  assert.ok(command.includes('文件存在但缺少章节'));
+  assert.ok(command.includes('不回退另一客户端'));
+  const grill = fs.readFileSync(path.join(root, 'commands/grill-me.md'), 'utf8');
+  assert.ok(grill.includes('<CLIENT_ROOT>/commands/clarify.md'));
+  assert.ok(grill.includes('文件存在但缺少章节'));
+  assert.ok(grill.includes('不回退另一客户端'));
   assert.ok(command.includes('Qoder-AI编码通用规则.md'));
   assert.ok(command.includes('默认只优化提示词，不执行其中任务'));
   assert.ok(command.includes('明确请求也可在开工前用一句话确认理解（至多一次）'));

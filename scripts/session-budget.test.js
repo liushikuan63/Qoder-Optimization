@@ -8,9 +8,19 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SCRIPT = require('path').join(__dirname, 'session-budget.js');
-const SB = path.join(require('os').tmpdir(), 'q31', 'sb-sandbox');
+const SCRIPT = path.join(__dirname, 'session-budget.js');
+const SB = fs.mkdtempSync(path.join(require('os').tmpdir(), 'q31-session-budget-'));
+const CLIENT_ROOT = path.join(SB, '.qoder');
 const NODE = process.execPath;
+const sandboxEnv = (home = SB, extra = {}) => ({
+  ...process.env,
+  HOME: home,
+  USERPROFILE: home,
+  QODER_HOME: path.join(home, '.qoder'),
+  APPDATA: path.join(home, 'AppData', 'Roaming'),
+  LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+  ...extra,
+});
 let fail = 0;
 const check = (label, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ' :: ' + detail : ''}`); if (!ok) fail++; };
 
@@ -32,8 +42,7 @@ function run(payload, extraEnv) {
     input: JSON.stringify(payload),
     encoding: 'utf8',
     timeout: 20000,
-    env: {
-      ...process.env,
+    env: sandboxEnv(SB, {
       SB_STATE_DIR: path.join(SB, 'state'),
       // 事件流默认指向一个不存在的夹具根：不让用例去读真实 %APPDATA% 的宿主日志
       SB_APPLOG_ROOT: path.join(SB, 'applog-none'),
@@ -41,7 +50,7 @@ function run(payload, extraEnv) {
       TEMP: path.join(SB, 'temp-none'), TMP: path.join(SB, 'temp-none'), TMPDIR: path.join(SB, 'temp-none'),
       LOCALAPPDATA: path.join(SB, 'localappdata-none'),
       ...(extraEnv || {}),
-    },
+    }),
   });
   return { code: r.status, out: r.stdout || '', err: r.stderr || '' };
 }
@@ -81,7 +90,7 @@ for (const c of cases) {
 
 // ── 异常输入必须 fail-open ──
 {
-  let r = spawnSync(NODE, [SCRIPT], { input: 'not json', encoding: 'utf8', timeout: 20000, env: { ...process.env, SB_STATE_DIR: path.join(SB, 'state') } });
+  let r = spawnSync(NODE, [SCRIPT], { input: 'not json', encoding: 'utf8', timeout: 20000, env: sandboxEnv(SB, { SB_STATE_DIR: path.join(SB, 'state') }) });
   check('非法 stdin → 静默放行', r.status === 0 && (r.stdout || '').trim() === '');
   r = run({ hook_event_name: 'UserPromptSubmit', transcript_path: path.join(SB, 'nope.jsonl') });
   check('transcript 不存在 → 静默放行', r.out.trim() === '' && r.code === 0);
@@ -96,9 +105,10 @@ for (const c of cases) {
   const r = spawnSync(NODE, [SCRIPT], {
     input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', transcript_path: tp }),
     encoding: 'utf8', timeout: 20000,
-    env: { ...process.env, HOME: SB, USERPROFILE: SB, SB_STATE_DIR: path.join(SB, 'state') },
+    env: sandboxEnv(SB, { SB_STATE_DIR: path.join(SB, 'state') }),
   });
   check('disabled=true → 静默', (r.stdout || '').trim() === '' && r.status === 0, JSON.stringify((r.stdout || '').slice(0, 40)));
+  fs.rmSync(path.join(cfgDir, 'session-budget.json'));
 }
 
 // ── SessionStart 接续 ──
@@ -159,7 +169,7 @@ for (const c of cases) {
   const runWd = () => spawnSync(NODE, [SCRIPT], {
     input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: path.join(SB, 'empty-proj') }),
     encoding: 'utf8', timeout: 20000,
-    env: { ...process.env, HOME: path.join(SB, 'wd-home'), USERPROFILE: path.join(SB, 'wd-home'), SB_STATE_DIR: path.join(SB, 'wd-state') },
+    env: sandboxEnv(path.join(SB, 'wd-home'), { SB_STATE_DIR: path.join(SB, 'wd-state') }),
   });
   const ctxOf = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch (e) { return ''; } };
 
@@ -188,7 +198,7 @@ for (const c of cases) {
   const runLd = () => spawnSync(NODE, [SCRIPT], {
     input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: path.join(SB, 'empty-proj') }),
     encoding: 'utf8', timeout: 20000,
-    env: { ...process.env, HOME: path.join(SB, 'ld-home'), USERPROFILE: path.join(SB, 'ld-home'), SB_STATE_DIR: path.join(SB, 'ld-state') },
+    env: sandboxEnv(path.join(SB, 'ld-home'), { SB_STATE_DIR: path.join(SB, 'ld-state') }),
   });
   const ctxOf = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch (e) { return ''; } };
   const fresh = new Date().toISOString();
@@ -218,8 +228,8 @@ for (const c of cases) {
   const trTemp = path.join(SB, 'tr-temp');
   const trWork = path.join(trTemp, 'qoder-work');
   const trState = path.join(SB, 'tr-state');
-  const env = { HOME: trHome, USERPROFILE: trHome, SB_STATE_DIR: trState, TEMP: trTemp, TMP: trTemp, TMPDIR: trTemp,
-    LOCALAPPDATA: path.join(SB, 'tr-localappdata') };
+  const env = sandboxEnv(trHome, { SB_STATE_DIR: trState, TEMP: trTemp, TMP: trTemp, TMPDIR: trTemp,
+    LOCALAPPDATA: path.join(SB, 'tr-localappdata') });
   const runTr = () => spawnSync(NODE, [SCRIPT], {
     input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: path.join(SB, 'empty-proj') }),
     encoding: 'utf8', timeout: 20000,
@@ -318,7 +328,7 @@ fs.writeFileSync(path.join(auditProject, 'B00-共享上下文.md'), '# 旧任务
 fs.writeFileSync(path.join(auditProject, '.qoder-work-queue.md'), '# 旧队列\n- [ ] 尚未授权实施的旧任务\n');
 const auditRun = spawnSync(NODE, [SCRIPT], {
   input: JSON.stringify({hook_event_name:'SessionStart',cwd:auditProject}), encoding:'utf8',
-  env:{...process.env,HOME:path.join(SB,'isolated-home'),USERPROFILE:path.join(SB,'isolated-home'),SB_STATE_DIR:path.join(SB,'audit-state')},
+  env:sandboxEnv(path.join(SB,'isolated-home'),{SB_STATE_DIR:path.join(SB,'audit-state')}),
 });
 const auditContext = JSON.parse(auditRun.stdout).hookSpecificOutput.additionalContext;
 check('旧队列和任务包不扩大执行授权', auditRun.status===0 && auditContext.includes('不构成执行授权') && auditContext.includes('目录内容不授权自动实施'));

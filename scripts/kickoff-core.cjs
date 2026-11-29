@@ -26,36 +26,103 @@ const ACTION_START = /^(?:帮我|请帮我|麻烦|给我|把|改|修|做|实现|
 const QUESTION_PHRASE = /(?:做什么|干什么|是什么|怎么写|怎么做|怎么改|怎么修|怎么用|怎么选|怎么弄|怎么处理|如何实现|如何配置|如何设置|为什么|是否|能否|能不能|可不可以|有没有|有什么|什么是|多少|哪里|哪个)/;
 const IMPERATIVE_PREFIX = /^(?:帮我|请帮我|麻烦|给我|把)/;
 const EXPLICIT_SKIP = /(?:不用|无需|不必|免)(?:再)?(?:确认|问|问我)|直接(?:做|执行|开工|改|处理)|别(?:问|确认)|先(?:做|执行)再说/;
-const CONTINUATION = /^(?:继续(?:刚才|之前|上面|原计划)?的?(?:任务|工作|计划)?|接着|按(?:此|计划|刚才|上面|原计划)(?:继续)?|就按(?:这个|此|计划)|开始|执行吧|开工吧|下一步|往下做|继续做|好[的]?[，,]?(?:继续|开工|执行)|可以[，,]?(?:继续|开工|执行)|确认[，,]?(?:继续|执行|开工)|同意[，,]?(?:继续|执行|开工))(?:[。.!！~～]|$)/;
+const CONTINUATION = /^(?:继续(?:刚才|之前|上面|原计划)?的?(?:任务|工作|计划)?|接着|按(?:此|计划|刚才|上面|原计划)(?:继续)?|就按(?:这个|此|计划)|开始|执行吧|开工吧|下一步|往下做|继续做|好[的]?[，,]?(?:继续|开工|执行)|可以[，,]?(?:继续|开工|执行)|确认[，,]?(?:继续|执行|开工)|同意[，,]?(?:继续|执行|开工))(?:[。.!！~～])*$/;
 const COMPLEX_MARKERS = /(?:跨模块|跨端|前后端|全链路|全量|重构|迁移|架构|发布|部署|批量|多文件|多模块|多端|系统性|整套|多阶段|长期|长任务|并行|多会话|全部|整体|升级|打包|集成|联调|兼容|回归|灰度|上线|生产|权限|鉴权|计费|安全|性能|并发|缓存|消息队列|分布式|微服务)/g;
-const READONLY_EXPLICIT = /(?:只读|仅(?:提供|做|作)?(?:审阅|审查|评审|分析|建议)|只(?:给|提供)(?:方案|建议)|不(?:要|得)?(?:修改|写入|改动)任何文件|\bread[- ]only\b|\breview only\b)/i;
-// A30（2026-11-13 用户采纳）：英文只读轮此前一律判成实施轮 —— 门禁 taskScope 优先走本函数，
-// 所以只改 evolution-signal-core 的兜底正则不够（实测 stop-gate 504/506，两条英文只读负对照红）。
-// 明确禁写短语最高优先；其余英文只读表述与中文同口径：带先后顺序或祈使动作时仍按执行任务处理。
-const READONLY_ENGLISH_HARD = /\b(?:do not|don't|never)\s+(?:modify|change|write|edit)\s+(?:any\s+)?files?\b|\bno\s+(?:file\s+)?writes\b|\b(?:without|before)\s+(?:modifying|changing|writing)\s+(?:any\s+)?files?\b/i;
-const READONLY_ENGLISH_THEN = /\b(?:then|after that|afterwards|next|and then)\b[^.!?]{0,40}\b(?:implement|modify|change|fix|add|write|delete|remove|deploy|publish|commit|push|update|install|upgrade|execute|refactor|create)\b/i;
-const READONLY_ENGLISH_ASK = /\b(?:please|can you|could you|help me)\b[^.!?]{0,20}\b(?:implement|modify|change|fix|add|write|delete|remove|deploy|publish|commit|push|update|install|upgrade|execute|refactor|create)\b/i;
-const READONLY_ENGLISH_MUTATION = /\b(?:implement|modify|change|fix|add|create|write|delete|remove|deploy|publish|commit|push|refactor|install|upgrade|update|execute|build)\b/i;
+const READONLY_EXPLICIT = /(?:只读|[仅只](?:提供|做|作)?(?:审阅|审查|评审|分析|评估|建议)|[仅只](?:给|提供)(?:方案|建议)|\bread[- ]only\b|\b(?:review only|just review)\b)/i;
+// 禁写与全程只读是全局上界，不能被随后出现的动作词或模型建议覆盖。
+const READONLY_CHINESE_HARD = /(?:不要|不许|禁止|不得|无需|不用|不必|不需要|别|不)\s*(?:再\s*)?(?:修改|改动|更改|写入|写|改)\s*(?:(?:(?:任何|所有|这些|这个)\s*)?(?:文件|代码|磁盘)|(?=[,.;!?]|$))|零\s*(?:文件|代码)?\s*写入/;
+const READONLY_ENGLISH_HARD = /\b(?:do\s+not|don['’]t|never)\s+(?:modify|change|write|edit)\s+(?:(?:any|the)\s+)?(?:files?|code)\b|\bno\s+(?:(?:file|code)\s+)?writes\b|\b(?:without|before)\s+(?:modifying|changing|writing|editing)\s+(?:(?:any|the)\s+)?(?:files?|code)\b/i;
+const READONLY_GLOBAL = /(?:全程|始终|全都|整个任务|本任务|本轮|这一轮|本次|这次)\s*(?:任务\s*)?(?:[是为]\s*)?(?:仅\s*)?只读|\b(?:this\s+(?:whole\s+)?(?:task|round|request|session)\s+(?:is|must\s+(?:be|remain))\s+read[- ]only|read[- ]only\s+(?:throughout|for\s+the\s+(?:whole|entire)\s+(?:task|round|request|session))|(?:keep|leave)\s+(?:this|the)\s+(?:(?:whole|entire)\s+)?(?:task|round|request|session)\s+read[- ]only|for\s+(?:this|the)\s+(?:(?:whole|entire)\s+)?(?:task|round|request|session)\b[^.!?]{0,60}\b(?:be|remain|stay)\s+read[- ]only|always\s+read[- ]only)\b|(?:^|[,.;!?])\s*(?:please\s+)?review\s+only\s*(?=[,.;!?]|$)/i;
 const READONLY_REVIEW = /(?:审阅|审查|评审|评估|复盘|分析|诊断|排查|对比|梳理|检视)/;
 const READONLY_OUTPUT = /(?:建议|结论|意见|方案|推荐|判断|报告|评估)/;
 const MUTATION_INTENT = /(?<!的)(?:修改|改动|改成|修复|实现|新增|添加|删除|移除|部署|发布|上线|提交|推送|写入|重构|迁移|安装|升级|替换|更新|优化|调整|执行|落地|开工|改一|改下|做一个|写一个|生成)/;
+const IMPLEMENTATION_CHINESE = /^(?:(?:请(?:你|帮我)?|帮我|麻烦(?:你)?|给我|需要你|要你|现在|直接|开始|先|再|最后|按(?:原)?计划|视情况)\s*)*(?:(?:把|将)[^，,。.;；!?！？]{0,60})?(?:修改|改动|更改|改(?:为|成|到|一|下)|修复|实现|新增|添加|删除|移除|部署|发布|上线|提交|推送|优化|调整|更新|安装|升级|执行|落地|重构|重写|迁移|替换|写入|保存|落盘|创建|生成|做一个|写一个|补(?:充|齐|上)(?:回归)?(?:测试|单测)|调(?:为|成|到))/;
+const IMPLEMENTATION_ENGLISH = /^(?:(?:please|can you|could you|would you|help me|and)\s+)*(?:implement|modify|change|fix|add|create|write|save|persist|delete|remove|deploy|publish|commit|push|refactor|install|upgrade|update|execute|build|rewrite|generate|export|import|merge|split|clean|sync|compile)\b/i;
+const EXECUTION_CHINESE = /^(?:(?:请(?:你|帮我)?|帮我|麻烦(?:你)?|给我|需要你|要你|现在|直接|开始|先|再|最后|按(?:原)?计划|能否(?:帮我)?|能不能(?:帮我)?|是否(?:可以|能否)?|可否(?:帮我)?|可以(?:帮我)?)\s*)*(?:(?:把|将)[^，,。.;；!?！？]{0,60})?(?:测试|验证|验收|联调|复现|回归|修(?:一下|好|下|正)|调(?:一下|整(?:一下)?|试一下)|跑(?:一下|一遍|个|测试|单测|构建|冒烟|回归))/;
+const EXECUTION_ENGLISH = /^(?:(?:please|can you|could you|would you|help me|and)\s+)*(?:test|verify|reproduce|run(?=\s+(?:(?:the|these|those|all|unit|regression|integration|api|e2e)\s+)*tests?\b))\b/i;
+const RESPONSE_OUTPUT = /(?:报告|结论|意见|方案|建议|推荐|评估|总结|摘要|清单|\b(?:reports?|conclusions?|opinions?|plans?|proposals?|recommendations?|assessments?|summar(?:y|ies)|findings?)\b)/i;
+const OUTPUT_CREATION = /(?:生成|创建|做一个|写一个|\b(?:generate|create|write|export))$/i;
+const OUTPUT_COMPONENT = /(?:报告|结论|意见|方案|评估)(?:系统|接口|模块|功能|工具|脚本|生成器)|\b(?:report|plan|assessment)\s+(?:api|endpoint|module|service|generator)\b/i;
+const OUTPUT_PERSISTENCE = /(?:写入|保存(?!策略|机制|方案|流程|能力|功能|政策|规则)|落盘|(?:报告|结论|意见|方案|评估|总结|摘要|清单)文件)|\b(?:save|persist|write\s+(?:to|into)|(?:to|as|into)\s+(?:a\s+)?file)\b/i;
+const FILE_TARGET = /^(?:(?:[A-Za-z]:)?[\\/]|\.{1,2}[\\/])?(?:[\p{L}\p{N}_. -]+[\\/])*[\p{L}\p{N}_. -]+\.(?:md|mdx|txt|rst|adoc|json|ya?ml|xml|html?|csv|tsv|log|pdf|docx?|xlsx?|pptx?|rtf|[cm]?jsx?|tsx?|vue|py|java|sql|sh|ps1)$/iu;
 
-// 纯审阅/分析且没有变更动词时，不要求开工确认；显式"只读"优先，但带明确
-// 先后顺序或祈使动作（"先只读检查，然后执行""帮我改…"）时仍按执行任务处理。
-function isReadOnlyRequest(prompt) {
-  const text = normalize(prompt);
-  if (!text) return false;
-  if (/不(?:要|得)?(?:修改|写入|改动)任何文件/.test(text)) return true;
-  if (READONLY_ENGLISH_HARD.test(text)) return true;
-  if (READONLY_EXPLICIT.test(text)) {
-    if (/(?:然后|接着|之后|再|并|同时|随后)[^，。；]{0,16}(?:修改|改动|修复|实现|写入|新增|删除|移除|部署|发布|提交|推送|优化|调整|更新|安装|升级|执行|落地)/.test(text)) return false;
-    if (/(?:帮我|请帮我|麻烦|给我|需要你|要你)[^，。；]{0,10}(?:修改|改动|修复|实现|写入|新增|删除|移除|部署|发布|提交|推送|优化|调整|更新|安装|升级|执行|落地|做一个|写一个)/.test(text)) return false;
-    if (READONLY_ENGLISH_THEN.test(text) || READONLY_ENGLISH_ASK.test(text)) return false;
-    // 句中只是提到 read-only、实际是实施请求（"Implement the read-only endpoint"）时不得判只读：
-    // 先剥掉否定短语再查英文祈使动词，避免把 "Do not modify any files" 自己当成实施意图。
-    if (READONLY_ENGLISH_MUTATION.test(text.replace(/\b(?:do not|don't|never|no)\s+[^,.;!?]{0,40}/gi, ' '))) return false;
+// 只用于意图判断；不改变 normalize/requestKey 与确认绑定。引用和代码只是资料，
+// 既不提供执行意图，也不把示例里的禁写短语变成当前请求的限制；保留 don't 等缩写。
+function requestIntentText(prompt, preserveFileTargets = false) {
+  const quoted = span => {
+    const target = span.slice(1, -1);
+    // 文件名只是祈使句的目标证据，不可独立成为动作（如 `fix.md`）。
+    return preserveFileTargets && FILE_TARGET.test(target) ? ' file-target ' : ' ';
+  };
+  return (typeof prompt === 'string' ? prompt.normalize('NFKC') : '')
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(/~~~[\s\S]*?(?:~~~|$)/g, ' ')
+    .replace(/`[^`\n]*(?:`|$)/g, span => span.endsWith('`') ? quoted(span) : ' ')
+    .replace(/^\s*>[^\n]*$/gm, ' ')
+    .replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』/g, quoted)
+    .replace(/"[^"\n]*"|(?<![A-Za-z0-9])'[^'\n]*'(?![A-Za-z0-9])/g, quoted)
+    .replace(/\s+/g, ' ').trim();
+}
+
+// 仅识别引用之外、句首或阶段连接词后的祈使请求；动词名词（修复建议、实现方案）
+// 和 how to fix 等解释对象不能把只读升级为执行。这是分类信号，不是操作授权。
+function hasImperativeRequest(prompt, predicate, preserveFileTargets = false) {
+  return requestIntentText(prompt, preserveFileTargets)
+    .split(/[，,。;；!！]|\.(?=\s|$)/)
+    .some(sentence => {
+      const clauses = sentence.split(/\b(?:and then|then|after that|afterwards|next)\b|(?:然后|接着|之后|随后|同时|并且|并|再)/i);
+      return clauses.some((clause, index) => {
+        const value = clause.trim();
+        if (/[?？]\s*$/.test(value) && !/^(?:can you|could you|would you)\b/i.test(value)) return false;
+        return predicate(value, clauses.slice(0, index).join(' '));
+      });
+    });
+}
+
+function hasOutputFileTarget(object) {
+  return [...object.matchAll(/\S+/g)].some(match => {
+    if (match[0] !== 'file-target' && !FILE_TARGET.test(match[0])) return false;
+    const before = object.slice(0, match.index).trim();
+    const after = object.slice(match.index + match[0].length).trim();
+    // 报告中被审查/引用的源文件不是输出目标。
+    if (/^的/.test(after)) return false;
+    return !before || /(?:到|至|为|成|文件(?:名)?\s*[:：=]?|\b(?:to|as|at|in|into|named|file))\s*$/i.test(before)
+      || /(?:报告|结论|意见|方案|评估|总结|摘要|清单|\b(?:reports?|plans?|summar(?:y|ies)))\s*$/i.test(before);
+  });
+}
+
+function hasImplementationRequest(prompt) {
+  return hasImperativeRequest(prompt, (value, prefix) => {
+    const action = value.match(IMPLEMENTATION_CHINESE) || value.match(IMPLEMENTATION_ENGLISH);
+    if (!action) return false;
+    // 条件词不提供新授权；阶段连接词不能切掉同句中建议、报告或否定的作用域。
+    if (action[0].includes('视情况') && (RESPONSE_OUTPUT.test(prefix)
+        || /(?:不|非|禁止|无需|无须|别)/.test(prefix))) return false;
+    const object = value.slice(action[0].length);
+    if (/(?:修改|改动|修复|实现|新增|重构|部署|发布)$/.test(action[0])
+        && /^(?:方案|建议|计划|思路|策略|步骤|说明|示例|方法|结果)/.test(object)) return false;
+    // 生成/创建报告等也可以只是回复，不能单凭产物名解除只读。
+    if (OUTPUT_CREATION.test(action[0]) && RESPONSE_OUTPUT.test(value) && !OUTPUT_COMPONENT.test(value)) {
+      return OUTPUT_PERSISTENCE.test(value) || hasOutputFileTarget(object);
+    }
     return true;
-  }
+  }, true);
+}
+
+// 可执行验证与口语修复只帮助选档避开“附带解释”的误判，不解除只读上界。
+function hasExecutionRequest(prompt) {
+  return hasImplementationRequest(prompt)
+    || hasImperativeRequest(prompt, value => EXECUTION_CHINESE.test(value) || EXECUTION_ENGLISH.test(value));
+}
+
+// 明确禁写/全程只读优先。阶段局部只读可后接明确实施；“实现只读接口”里的
+// 只读是对象属性，不是限制。其余含混的只读表述保守留在只读/待核实侧。
+function isReadOnlyRequest(prompt) {
+  const text = requestIntentText(prompt)
+    .replace(/(?:不是|并非|不属于|非)\s*只读|\b(?:not\s+(?:a\s+)?|non[- ])read[- ]only\b/gi, ' ');
+  if (!text) return false;
+  if (READONLY_CHINESE_HARD.test(text) || READONLY_ENGLISH_HARD.test(text) || READONLY_GLOBAL.test(text)) return true;
+  if (READONLY_EXPLICIT.test(text)) return !hasImplementationRequest(prompt);
   if (MUTATION_INTENT.test(text)) return false;
   return READONLY_REVIEW.test(text) && READONLY_OUTPUT.test(text);
 }
@@ -79,23 +146,39 @@ function sha256(value) {
   return crypto.createHash('sha256').update(String(value)).digest('hex');
 }
 
-// 请求锚点：前缀 + 长度，避免 transcript 尾部截断导致整段摘要失配。
+// 完整请求锚点不复用意图分类的删代码规则。仅归一化普通文字；引用/代码中的
+// 路径、值与有效空白原样参与指纹，不能因摘要截断或删除目标而共享确认。
 function requestKey(prompt) {
-  const text = normalize(prompt);
-  return sha256(text.slice(0, 160) + '|' + text.length);
+  const parts = String(prompt || '').split(/(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*(?:`|$)|“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')/g);
+  return sha256(parts.map((part, index) => index % 2 ? part : part.normalize('NFKC').replace(/\s+/g, ' ')).join('').trim());
+}
+
+function realMessageId(value) {
+  return typeof value === 'string' && value.trim() && !/[\x00-\x1f\x7f]/.test(value) ? value : '';
 }
 
 function matchesRequest(context, candidate) {
   if (!context) return false;
-  const id = candidate && candidate.requestMessageId;
-  if (id && context.requestMessageId && String(id) === String(context.requestMessageId)) return true;
-  const text = candidate && typeof candidate.text === 'string' ? candidate.text : '';
-  if (text) {
-    if (sha256(text.trim()) === context.requestDigest) return true;
-    if (context.promptKey && requestKey(text) === context.promptKey) return true;
+  if (!candidate || typeof candidate !== 'object') candidate = {};
+  if (candidate.sessionId !== undefined && candidate.sessionId !== context.sessionId) return false;
+  if (candidate.workspaceKey !== undefined && candidate.workspaceKey !== context.workspaceKey) return false;
+  if (candidate.cwd !== undefined) {
+    if (typeof candidate.cwd !== 'string' || !path.isAbsolute(candidate.cwd)
+        || path.resolve(candidate.cwd) !== context.workspaceKey) return false;
   }
-  const digest = candidate && candidate.digest;
-  return Boolean(digest && digest === context.requestDigest);
+  const expectedId = context.requestMessageIdSource === 'event' ? realMessageId(context.requestMessageId) : '';
+  const id = realMessageId(candidate.requestMessageId);
+  // 两个真实身份冲突时，文本或摘要不能把另一个真人请求接回旧确认。
+  if (expectedId && id && id !== expectedId) return false;
+  const text = typeof candidate.text === 'string' ? candidate.text : '';
+  if (text.trim()) {
+    return sha256(text.trim()) === context.requestDigest
+      || Boolean(context.promptKey && requestKey(text) === context.promptKey);
+  }
+  const digest = candidate.digest;
+  if (digest) return digest === context.requestDigest;
+  // 缺失身份只能按完整正文/摘要保守比对，decisionId 回退不提供消息身份。
+  return Boolean(expectedId && id === expectedId);
 }
 
 function classifyKickoffTask(prompt) {
@@ -103,7 +186,7 @@ function classifyKickoffTask(prompt) {
   if (!text) return { profile: 'question', signals: [], explicitSkip: false, text };
   if (/^[/!]/.test(text)) return { profile: 'question', signals: ['命令入口'], explicitSkip: false, text };
   if (EXPLICIT_SKIP.test(text)) return { profile: 'simple', signals: ['用户显式跳过'], explicitSkip: true, text };
-  if (isReadOnlyRequest(text)) return { profile: 'simple', signals: ['只读审阅'], explicitSkip: false, readOnly: true, text };
+  if (isReadOnlyRequest(prompt)) return { profile: 'simple', signals: ['只读审阅'], explicitSkip: false, readOnly: true, text };
   const imperative = ACTION_WORDS.test(text);
   const clauses = text.split(/[，,。；;！!？?\n]/).map((part) => part.trim()).filter(Boolean);
   const tail = clauses[clauses.length - 1] || text;
@@ -126,7 +209,10 @@ function classifyKickoffTask(prompt) {
 }
 
 function isContinuation(prompt) {
-  const text = normalize(prompt);
+  const text = String(prompt || '')
+    .normalize('NFKC')
+    .replace(/\s+/g, ' ')
+    .trim();
   return text.length > 0 && text.length <= 40 && CONTINUATION.test(text);
 }
 
@@ -137,7 +223,8 @@ function validSession(value) {
 function contextBinding(context) {
   return sha256(JSON.stringify([
     context.schema, context.decisionId, context.sessionId, context.workspaceKey,
-    context.requestMessageId, context.requestDigest, context.profileHint, context.signals,
+    context.requestMessageId, context.requestMessageIdSource, context.requestDigest, context.promptKey,
+    context.profileHint, context.signals,
   ]));
 }
 
@@ -149,15 +236,17 @@ function createKickoffContext({ sessionId, prompt, cwd, requestMessageId, profil
   const classification = classifyKickoffTask(prompt);
   // 同一请求的上下文必须可复现：重试/重放不能换一个 binding，否则 route 隔离与去重都会假失败。
   const digest = sha256(prompt.trim());
-  const id = decisionId || sha256([
-    sessionId, path.resolve(cwd), String(requestMessageId || ''), digest,
-  ].join('|')).slice(0, 32);
+  const messageId = realMessageId(requestMessageId);
+  const id = decisionId || sha256(JSON.stringify([
+    sessionId, path.resolve(cwd), messageId, digest,
+  ])).slice(0, 32);
   const context = {
     schema: 1,
     decisionId: id,
     sessionId,
     workspaceKey: path.resolve(cwd),
-    requestMessageId: String(requestMessageId || id).slice(0, 200),
+    requestMessageId: messageId || id,
+    requestMessageIdSource: messageId ? 'event' : 'fallback',
     requestDigest: digest,
     promptKey: requestKey(prompt),
     profileHint: profileHint || classification.profile,
@@ -731,7 +820,10 @@ function prepareKickoff({ sessionId, prompt, cwd, requestMessageId }) {
   if (classification.readOnly) return { skip: true, reason: 'READ_ONLY' };
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw fail('INVALID_KICKOFF_CONTEXT', 'absolute cwd is required');
   const confirmed = readConfirmed(sessionId);
-  if (confirmed && confirmed.choice === 'proceed' && isContinuation(prompt)) {
+  const pending = readPending(sessionId);
+  const workspaceKey = path.resolve(cwd);
+  if (confirmed && confirmed.choice === 'proceed' && isContinuation(prompt)
+      && confirmed.context.workspaceKey === workspaceKey && !pending) {
     return { skip: true, reason: 'CONTINUATION', continuation: confirmed };
   }
   if (classification.profile === 'question') return { skip: true, reason: 'QUESTION' };
@@ -739,6 +831,12 @@ function prepareKickoff({ sessionId, prompt, cwd, requestMessageId }) {
     sessionId, prompt, cwd, requestMessageId,
     profileHint: classification.profile, signals: classification.signals,
   });
+  if (confirmed && confirmed.context.binding === context.binding) {
+    return { skip: true, reason: 'CONFIRMED_REPLAY', confirmed };
+  }
+  if (pending && pending.context.binding === context.binding) {
+    return { skip: false, context: pending.context, note: buildKickoffNote({ context: pending.context }) };
+  }
   writePending(context);
   return { skip: false, context, note: buildKickoffNote({ context }) };
 }
@@ -860,7 +958,7 @@ function main(argv) {
 
 module.exports = {
   classifyKickoffTask, isContinuation, createKickoffContext, contextBinding,
-  isReadOnlyRequest, requestKey, matchesRequest,
+  isReadOnlyRequest, requestIntentText, hasImplementationRequest, hasExecutionRequest, requestKey, matchesRequest,
   prepareKickoff, buildKickoffNote, buildContinuationNote, composeCard, recordConfirmation,
   readPending, readConfirmed, clearPending, writePending, stateDir, cardDigest,
   ledgerStatus, gcLedger, jsonParseError, readInput,

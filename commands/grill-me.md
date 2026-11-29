@@ -5,7 +5,7 @@ description: 开工前序列追问：显式入口，按覆盖逐轮提问（每�
 
 # /grill-me
 
-读取 `~/.qoder/commands/clarify.md` 的「grill 模式」与 `~/.qoder/rules/long-task.md` 的「C 档可升级为 grill」并按该流程执行；本命令只提供入口，不复制流程、不新增第二套判据。
+先从本命令实际安装位置确定 `<CLIENT_ROOT>`（国际版通常为 `~/.qoder`，CN 版通常为 `~/.qoder-cn`），不确定时先确认目标，不回退另一客户端。读取 `<CLIENT_ROOT>/commands/clarify.md` 的「grill 模式」与 `<CLIENT_ROOT>/rules/long-task.md` 的「C 档可升级为 grill」；文件未安装或文件存在但缺少章节时，从已登记的可信分享包目录读取对应命令与《Qoder-AI编码通用规则.md》的同名章节。入口都不可定位时先报告缺失，不猜流程；本命令只提供入口，不复制流程、不新增第二套判据。
 
 - 输入取本次参数；无参数时针对最近一条待实施请求，先复述一句目标再开始提问。
 - 只提问与收敛，不写文件、不执行任务；用户认可后仍要按开工确认卡确认步骤与并行，grill 不构成执行授权。

@@ -7,7 +7,7 @@
 脚本里的状态 / 台账 / 索引按 `scripts/client-root.js` 解析到 HOME 下**实际存在**的那一侧；同步类脚本发现只有一侧时只报"单端模式"并退 0，不会 mkdir 出另一个目录。
 双客户端都装才各挂一份：只挂一侧会让另一侧静默失效，周检的"两侧接线一致性"就是查这个。
 
-完整安装优先使用 `node scripts/install-package.cjs --profile complete --yes --client-root <客户端目录>`，实际命令为可执行文件+args，不经 shell；模板保留给高级手工/兼容用途。完整 profile 的开台体检只检查本客户端托管规则、16 条接线与必要文件，不依赖私人记忆、另一客户端或 Bash。制作端第 17 条私人 BYOK 守卫不在公开包；账号和外部服务各用自己的配置。
+完整安装优先使用 `node scripts/install-package.cjs --profile complete --yes --client-root <客户端目录>`，实际命令为可执行文件+args，不经 shell；模板保留给高级手工/兼容用途。完整 profile 的开台体检只检查本客户端托管规则、18 条公开接线与必要文件，不依赖私人记忆、另一客户端或 Bash。较大的合法超时会保留并传入包装器的子脚本，不只保留外层数字；低于随包下限或非法值明确报冲突。私人 BYOK 守卫不在公开包；账号和外部服务各用自己的配置。
 
 ## 事件 × 脚本（公开通用完整工作流）
 
@@ -30,6 +30,7 @@
 | `PostToolUse` | `auth-lock-guard.js` | 10 | **认证失败计数器**：只看工具返回里的认证/锁定类签名，按目标（服务别名/主机/账号任一相同）累计，满 3 次后由上面那个 Pre 入口硬拦该目标的一切连接动作（防"重试到把数据库账号锁死"——锁定阈值约 10 次，且只能人工解锁）；`--status` 查看、`--clear ALL` 人工解除。可选 `matcher` 缩小触发面（本机用 `^Bash$|mcp_call|mcp__dbhub__.*`） |
 | `PostToolUse` | `attempt-lock-guard.js` | 10 | **同类连败计数器**：判据在 `attempt-lock-core.js`，同一目标（family + 去开关后的前三个词）连续失败 3 次即由 Pre 入口硬拦下一次同类调用，成功一次清零；覆盖构建 / 测试 / 部署，不限于数据库认证。解封 `attempt-lock-guard.js --clear`，关 `~/.qoder/attempt-lock.json`。本机 matcher `^Bash$` |
 | `PostToolUse` | `tool-payload-guard.js` | 10 | **返回侧体积**：单条工具返回 >2MB（`TPG_BYTES`）当场提示改用摘要推进，同会话同工具只提醒一次；补 Pre 守卫拦不住的"返回才知道多大"。本机 matcher `^Bash$|^Read$|^Agent$|^Task$|mcp_call` |
+| `PostToolUse` | `image-detail-trigger.js` | 10 | 仅在 `Read` 图片后提示按需精确识图；普通文件、其他工具与事件静默。逐条接线和 Post dispatcher 均覆盖此入口。 |
 
 **Stop 顺序约束（自进化先于清理）**：`evolution-capture.cjs` 必须接在 `stop-gate.js` **之前**——模板与安装器接线表（`scripts/workflow-profile.cjs` 的 `HOOKS`）都已按此顺序。采集先把本轮够格候选写进 pending，门禁 R19 才能在清理门禁 R14/R15 之前拦住收尾、弹出自进化建议；顺序接反时首个 Stop 门禁先跑，R19 看不到本轮新候选，清理先触发、建议被拖到清理之后。周检（`rules-weekly-audit.js`）会核对两侧现役 Stop 接线的这一顺序。
 
@@ -54,6 +55,7 @@
 | `auth-lock-guard.js` | `script:auth-lock-guard.js` | `node scripts/pkg-catalog.cjs install script:auth-lock-guard.js --apply` |
 | `attempt-lock-guard.js` | `script:attempt-lock-guard.js` | `node scripts/pkg-catalog.cjs install script:attempt-lock-guard.js --apply` |
 | `tool-payload-guard.js` | `script:tool-payload-guard.js` | `node scripts/pkg-catalog.cjs install script:tool-payload-guard.js --apply` |
+| `image-detail-trigger.js` | `script:image-detail-trigger.js` | `node scripts/pkg-catalog.cjs install script:image-detail-trigger.js --apply` |
 
 安装后运行 `node ~/.qoder/scripts/global-config-guard.js --check`（`~/.qoder-cn` 同理），它会把接线指向不存在脚本的情况报出来。
 
@@ -75,20 +77,21 @@
 - **自证在跑**：每个 hook 都要能自证——`rules-reminder` 写心跳日志、各脚本带 `--selftest` 或 `.test.js`、`global-config-guard --check` 会报接线缺失与"指向不存在的脚本"。接完线**新开一次会话**再跑几轮，确认台账 / 心跳有记录。
 - 说明全文见 `../scripts/README-rule-enforcement.md`（三层机制全貌与阈值/选型依据）。
 
-## 两种等价接线形态：逐守卫多入口 vs dispatcher 单入口
+## 两种接线形态：逐守卫多入口 vs dispatcher 单入口
 
-本包同时随包 `scripts/pre-tool-dispatcher.js` 与 `scripts/post-tool-dispatcher.js`，两种形态**守卫逻辑零改动**，可任选其一：
+本包同时随包 `scripts/pre-tool-dispatcher.js` 与 `scripts/post-tool-dispatcher.js`。完整安装器使用绑定客户端的原生 exec 逐条接线；dispatcher 是高级手工接线方案，不能与相同事件的逐条守卫叠加。
 
 | 形态 | 接线 | 适用 |
 |---|---|---|
-| 逐守卫多入口 | 按上表把每个守卫各挂一条 hook | 非 Windows、或 MSYS 进程数不是瓶颈的机器 |
-| dispatcher 单入口 | `PreToolUse` 只挂 `pre-tool-dispatcher.js`、`PostToolUse` 只挂 `post-tool-dispatcher.js` | **Windows**：Qoder 用 Git Bash 包每个 hook，一次工具调用会并发拉起 6~12 个 MSYS 进程；MSYS2 挂载表共享段若在首个进程初始化中途被杀，之后每个 bash 自旋约 15.7s 后报 EPERM。dispatcher 用 node 原生 `spawnSync` 串行调用原守卫，把每次调用的 MSYS 进程数从 N 降到 1 |
+| 逐守卫多入口 | 完整安装器生成原生可执行文件 + args 接线 | 默认路径，不经 shell；升级时校验脚本、事件、参数、matcher 与预算 |
+| dispatcher 单入口 | 人工核对后将 `PreToolUse` / `PostToolUse` 各统一为一个对应 dispatcher | 需要串行聚合守卫的现有环境；不自动迁移未知或自定义接线 |
 
-- **等价性**：dispatcher 内部按原 settings 顺序调用同一批守卫，matcher 与超时逐条保留；缺失的守卫记 `skip-missing` 并继续（fail-open），不会因某个守卫未安装而整条失效。
+- **覆盖与边界**：dispatcher 串行调用各自 `GUARDS` 表列出的公开守卫，Pre 六项、Post 五项（另有可选 continuity）。通过 catalog 安装时补齐这些静态依赖，包括 Post 的 `image-detail-trigger.js`；缺失项仍记 `skip-missing` 并继续（fail-open），因此必须复核台账，不能把无报错当作所有守卫都在跑。
+- **升级冲突**：完整安装器识别并升级已验证的 legacy / native argv / 包装器入口；遇到 dispatcher 会明确报冲突并原样保留配置，避免重复调用。不自动删除第三方 hook 或改变自定义 matcher。Stop 只对已校验的两条托管槽位归序，保留其他 hook 的位置和字段。
 - **continuity 是可选项**：`post-tool-dispatcher.js` 按 `CONTINUITY_CJS` 环境变量或 `<客户端目录>/scripts/continuity.cjs` 解析，**不硬编码任何本机安装路径**；未安装时自动跳过。
 - **关闭**：`<客户端目录>/pre-tool-dispatcher.json` 或 `post-tool-dispatcher.json` 写 `{"disabled":true}`。
 - **台账**：`<客户端目录>/tmp/{pre,post}-tool-dispatcher/decisions.log`。
-- **体检**：`config-doctor.cjs` 的 `HOOK-DIFF` 比对的是**命令集合**，因此两侧分别采用不同形态时会报红——这是形态差异而非守卫缺失；`HOOK-ENTRY-MISSING` 才判「接线指向不存在的脚本」。要消除该红项，把两侧统一为同一形态（属现役配置改动，需单独批准）。
+- **体检**：`config-doctor.cjs` 比对原生 argv、已解码的包装器、matcher、超时和事件内顺序；只归一化各自真实客户端根路径，不把另一客户端路径或任意机器路径视为等价。诊断只显示安全名称与指纹，不回显私密 argv/env。`HOOK-ENTRY-MISSING` 同时检查 launcher 与其真实子脚本。两侧采用不同形态会报 `HOOK-DIFF`，需人工核对覆盖范围；现役接线变更仍遵守当前授权。
 
 ## 现役体检的只读巡检通道（周检 + 开台提示）
 

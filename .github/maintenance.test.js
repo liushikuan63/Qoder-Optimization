@@ -931,6 +931,51 @@ test('backflow keeps shell failure and visual evidence consumption gates', () =>
   assert.ok(evolution.includes('必须接在 `stop-gate.js` **之前**'));
 });
 
+test('public hook guide covers the actual complete profile and install IDs', () => {
+  const { HOOKS } = require('../scripts/workflow-profile.cjs');
+  const guide = fs.readFileSync(path.join(source, 'hooks/README-hooks.md'), 'utf8');
+  assert.ok(guide.includes((HOOKS.length + 1) + ' 条公开接线'));
+  for (const [event, script] of [['UserPromptSubmit', 'rules-reminder.js'], ...HOOKS]) {
+    assert.ok(guide.includes('| `' + event + '` | `' + script + (script === 'fact-ledger.cjs' ? ' --hook' : '') + '` |'), event + '/' + script);
+    assert.ok(guide.includes('`script:' + script + '`'), 'install ID: ' + script);
+  }
+});
+
+test('public Git guidance requires task-specific authorization for each side effect', () => {
+  const guide = fs.readFileSync(path.join(source, 'Qoder-AI编码通用规则.md'), 'utf8');
+  assert.equal(/主动\s*commit[、，, ]*不等提醒/.test(guide), false);
+  assert.doesNotMatch(guide, /本地提交[^。；\n]{0,32}主动做/);
+  assert.ok(guide.includes('先核对创建提交的当前授权'));
+  assert.ok(guide.includes('只有用户已明确授权本轮创建提交时'));
+  assert.ok(guide.includes('推送、PR、部署与发布分别核对适用授权'));
+  assert.ok(guide.includes('工具可用或静默不构成授权'));
+});
+
+test('public question guidance requires verified human answers rather than async acceptance', () => {
+  const guide = fs.readFileSync(path.join(source, 'Qoder-AI编码通用规则.md'), 'utf8');
+  assert.equal(/一律用\s*`AskUserQuestionAsync`/.test(guide), false);
+  assert.equal(/kickoff\/stop-gate[^。\n]{0,30}过时表述/.test(guide), false);
+  assert.ok(guide.includes('异步受理不等于真人答复'));
+  assert.ok(guide.includes('与本轮问题关联的真人答复'));
+  assert.ok(guide.includes('未核实结果协议时不放宽 kickoff/stop-gate'));
+});
+
+test('portable UI guidance preserves evidence without taking over host or product policy', () => {
+  const ui = fs.readFileSync(path.join(source, 'skills/verify-ui-in-browser/SKILL.md'), 'utf8');
+  assert.ok(ui.includes('自有隔离实例'));
+  assert.ok(ui.includes('不抢系统前台焦点'));
+  assert.ok(ui.includes('以当前宿主实际提供的工具为准'));
+  assert.ok(ui.includes('先确认产品契约'));
+  assert.ok(ui.includes('项目布局契约优先'));
+  assert.ok(ui.includes('DOM 断言不等于视觉通过'));
+  assert.equal(ui.includes('必须停掉被依赖服务'), false);
+  assert.equal(ui.includes('activate_window'), false);
+  assert.equal(ui.includes('视口固定 **724×729**'), false);
+  assert.equal(ui.includes('按语义**启动后用系统默认浏览器打开真实地址**'), false);
+  assert.equal(ui.includes('大文本/禁用态 ≥3:1'), false);
+  assert.ok(ui.includes('关闭后焦点回归'));
+});
+
 test('migration undo covers every allowed drive and has no nonexistent option', () => {
   const text = fs.readFileSync(path.join(source, 'scripts/migrate-qoder-data.ps1'), 'utf8');
   assert.ok(text.includes("$allowedDrives = @('D', 'E', 'F', 'G', 'H', 'I')"));

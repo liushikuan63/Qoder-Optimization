@@ -137,6 +137,7 @@ function scanTranscript(file, tailBytes) {
     fs.closeSync(fd);
     const lines = buf.toString('utf8').split('\n').filter((x) => x.trim());
     if (start > 0) lines.shift(); // 首行可能被截断
+    let toolEventOrder = 0;
     for (const l of lines) {
       let j;
       try {
@@ -156,6 +157,7 @@ function scanTranscript(file, tailBytes) {
           for (const result of c.filter((x) => x && x.type === 'tool_result')) {
             const tool = out.turnTools.find((x) => x.id && x.id === result.tool_use_id);
             if (tool) {
+              tool.finishedOrder = ++toolEventOrder;
               tool.result = result.content;
               const body = typeof result.content === 'string' ? result.content : JSON.stringify(result.content);
               tool.success = !result.is_error && !toolFailed(result.content) && !/"success"\s*:\s*false|"isError"\s*:\s*true|"error"\s*:\s*"[^"\n]+"/.test(body || '');
@@ -187,7 +189,7 @@ function scanTranscript(file, tailBytes) {
             .join('\n');
           if (txt.trim()) out.lastAssistantText = txt;
           for (const x of c) {
-            if (x && x.type === 'tool_use') out.turnTools.push({ id: x.id, name: x.name, input: x.input || {}, success: false });
+            if (x && x.type === 'tool_use') out.turnTools.push({ id: x.id, name: x.name, input: x.input || {}, success: false, startedOrder: ++toolEventOrder });
           }
         }
       } else {
@@ -572,7 +574,7 @@ function editedUiFiles(ctx) {
   return out;
 }
 
-function ranTestCommand(command) {
+function ranTestCommand(command, criteria) {
   const head = command.trim().replace(/;\s*([A-Za-z_][A-Za-z0-9_]*)=\$\?;\s*exit\s+(?:"\$\1"|\$\1)\s*$/, '');
   if (head.includes('<<') || head.includes('`') || head.includes('$(')) return false;
   const lexer = /[ \t\r]+|#[^\n]*|\d*[<>]&\d+|\d*(?:>>?|<)|&&|(?:[^\s"';&|<>()[\]{}$`\\]+|"(?:\\.|[^"\\$`])*"|'[^']*')+/gy;
@@ -593,6 +595,7 @@ function ranTestCommand(command) {
   if (statements.some(statement => !statement.length)) return false;
   const unquote = value => value.replace(/'([^']*)'|"((?:\\.|[^"\\])*)"/g, (_, single, double) => single === undefined ? double.replace(/\\([$`"\\\n])/g, '$1') : single);
   const commands = [];
+  const directories = [];
   for (const statement of statements) {
     const words = [];
     for (let i = 0; i < statement.length; i++) {
@@ -607,9 +610,11 @@ function ranTestCommand(command) {
     while (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[index] || '')) index++;
     const executable = (words[index] || '').split(/[\\/]/).pop();
     if (!executable || /^(?:exit|return|exec|eval|trap|source|builtin|command|set|shopt|enable|alias|unalias|break|continue|if|then|for|while|until|case|do|else|fi|done|function|\.|!)$/.test(executable)) return false;
-    commands.push({ executable, args: words.slice(index + 1) });
+    const args = words.slice(index + 1);
+    if (executable === 'cd') directories.push(args);
+    commands.push({ executable, args, scope: [directories.slice(), words.slice(words[0] === 'env' ? 1 : 0, index)], program: words[index] });
   }
-  return commands.some(({ executable, args }) => {
+  const recognized = commands.filter(({ executable, args }) => {
     const separator = args.indexOf('--');
     const options = args.slice(0, separator < 0 ? args.length : separator).map(arg => arg.split('=')[0]);
     if (/^node(?:\.exe)?$/i.test(executable)) {
@@ -629,21 +634,40 @@ function ranTestCommand(command) {
     if (/^dotnet(?:\.exe)?$/i.test(executable)) return ['test', 'build'].includes(args[0]);
     return /^(?:bash|sh)(?:\.exe)?$/i.test(executable) && /\.test\.sh$/.test(args[0] || '');
   });
+  // 复用同一词法识别结果：引号/重定向不产生新判据，参数、目录和显式环境仍区分。
+  if (criteria) for (const { scope, program, args } of recognized) {
+    criteria.push(JSON.stringify([scope, program, args]));
+  }
+  return recognized.length > 0;
 }
 // 文档交付的判据是文档校验器，不是测试/构建。只读审计 + 文档落盘轮跑校验器 exit 0
 // 即为有效运行证据（此前被连拦两次，属判据与交付物错配）。
 const DOC_VALIDATOR = /\b(?:check-vibecoding-doc\.js|line-refs\.mjs|check-share-docs\.js|share-package-verify\.cjs|skill-reference-integrity\.cjs|validate\.mjs)\b/;
 const CODE_FILE = /\.(?:js|cjs|mjs|ts|tsx|jsx|py|go|java|rs|vue|sh|ps1)$/i;
-function codeEditedThisTurn(ctx) {
-  return ctx.turnTools.some((t) => /^(?:Write|Edit|NotebookEdit)$/.test(toolName(t))
-    && CODE_FILE.test(String((t.input || {}).file_path || (t.input || {}).path || '')));
+function isCodeEdit(tool) {
+  return /^(?:Write|Edit|NotebookEdit)$/.test(toolName(tool))
+    && CODE_FILE.test(String((tool.input || {}).file_path || (tool.input || {}).path || ''));
 }
 function ranGreenThisTurn(ctx) {
-  if (ctx.turnTools.some((tool) => tool.success && toolName(tool) === 'Bash'
-    && ranTestCommand(String(tool.input.command || '')))) return true;
-  // 改了源码就必须有测试/构建；只改文档时校验器算数。
-  return !codeEditedThisTurn(ctx) && ctx.turnTools.some((tool) => tool.success && toolName(tool) === 'Bash'
-    && DOC_VALIDATOR.test(String(tool.input.command || '')));
+  const codeEdits = ctx.turnTools.filter(tool => tool.success && isCodeEdit(tool));
+  const lastEditEnd = codeEdits.reduce((end, tool) => Math.max(end, tool.finishedOrder), 0);
+  const tests = new Map();
+  const documents = new Map();
+  for (const tool of ctx.turnTools) {
+    if (toolName(tool) !== 'Bash') continue;
+    const command = String(tool.input.command || '');
+    const criteria = [];
+    ranTestCommand(command, criteria);
+    // turnTools 按启动顺序收集；最新调用即使失败或尚无结果，也会替换旧成功。
+    for (const criterion of criteria) tests.set(JSON.stringify([tool.input.cwd || '', criterion]), tool);
+    if (DOC_VALIDATOR.test(command)) documents.set(JSON.stringify([tool.input.cwd || '', command.trim()]), tool);
+  }
+  // 测试在源码编辑完成前启动，即使回包更晚也不证明最终源码。失败编辑不重置边界。
+  const currentSuccess = evidence => [...evidence.values()].some(tool => tool.success
+    && tool.finishedOrder > tool.startedOrder && tool.startedOrder > lastEditEnd);
+  if (currentSuccess(tests)) return true;
+  // 改了源码就必须有测试/构建；只改文档时保留专用校验器分支。
+  return codeEdits.length === 0 && currentSuccess(documents);
 }
 
 function askedAbout(ctx, pattern) {
@@ -1105,7 +1129,7 @@ function checksFromTools(ctx) {
   const found = { memory: false, local: false, server: false };
   for (const tool of ctx.turnTools || []) {
     if (!found.memory && checkMemoryProbe(tool)) found.memory = true;
-    if (!found.local && checkLocalProbe(tool)) found.local = true;
+    if (!found['local'] && checkLocalProbe(tool)) found['local'] = true;
     if (!found.server && checkServerProbe(tool)) found.server = true;
   }
   return found;
@@ -1123,7 +1147,7 @@ function missingChecks(ctx, text) {
   const led = ctx.checkLedger || {};
   const miss = [];
   if (!led.memory) miss.push('memory');
-  if (!led.local) miss.push('local');
+  if (!led['local']) miss.push('local');
   if (NEEDS_SERVER_PROBE.test(text) && !led.server) miss.push('server');
   return miss;
 }

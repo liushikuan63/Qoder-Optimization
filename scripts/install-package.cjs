@@ -11,7 +11,7 @@ const { dependenciesFor } = require('./package-dependencies.cjs');
 const { readCatalog } = require('./pkg-catalog.cjs');
 const { isPublicFile } = require('./pack-share-extras.cjs');
 const { readResident } = require('./tier-skills.cjs');
-const { COMPLETE_IDS, RULES, managedRule, completeSettings, localHookTimeout } = require('./workflow-profile.cjs');
+const { HOOKS, CORE_SKILLS, COMPLETE_IDS, RULES, managedRule, completeSettings, localHookTimeout } = require('./workflow-profile.cjs');
 const capabilityRoots = require('./capability-roots.cjs');
 
 const BASE_IDS = [
@@ -705,7 +705,7 @@ function printSummary(result) {
   const styleLabel = plan.responseStyle === 'terminology' ? '术语优先' : plan.responseStyle === 'plain' ? '白话为主' : '未设置（安装时询问）';
   console.log('回复风格：' + styleLabel + '；配置：' + plan.responseStyleFile);
   for (const diagnostic of plan.diagnostics) console.log('NOTE: ' + diagnostic);
-  if (plan.profileUpgradeAvailable) console.log('完整工作流尚未启用；--profile complete 可安装公开通用规则、12个核心技能与16条hook，不含账号/私有BYOK守护。');
+  if (plan.profileUpgradeAvailable) console.log('完整工作流尚未启用；--profile complete 可安装公开通用规则、' + CORE_SKILLS.length + '个核心技能与' + (HOOKS.length + 1) + '条hook，不含账号/私有BYOK守护。');
   if (result.receipt?.installedIds?.length) console.log('APPLIED: ' + result.receipt.installedIds.join(', '));
   for (const action of ['UPDATE', 'ASK_INSTALL', 'REVIEW_UPDATE', 'KEEP', 'SKIP']) {
     const items = (action === 'KEEP' || action === 'SKIP' ? plan.items : pendingItems).filter(item => item.action === action);
@@ -757,7 +757,7 @@ function printStatus(options) {
 async function main(argv) {
   const options = parseArgs(argv);
   if (options.help) {
-    console.log('用法：node scripts/install-package.cjs [--yes] [--dry-run] [--client-root <目录>] [--catalog <catalog.json>] [--install <exact-id>] [--resident <exact-id>] [--skills-scope all|base] [--kickoff-resident yes|no] [--response-style plain|terminology] [--preferences <json>] [--workflow-mode route|model] [--bind-library <已有真实目录>] [--continuity] [--no-auto-bind] [--json]\n默认只核对；新装默认 complete（12公开核心技能/规则/16条exec hook），已有登记保留 routing；--profile complete|routing 明确选择，--previous-catalog <可信旧catalog> 指定可追溯旧源。--yes 安装所选工作流基础能力并更新与旧包一致的已安装条目。技能默认按 --skills-scope all 全量安装：包内每个随包技能都装入按需库，由 skills-router/skill-load 按需引用，不再逐条挑选；--skills-scope base 回到只装基础能力与 --install 明确选择的旧路径。脚本、命令、agent 与 hook 属代码/接线，任何范围下都只装基础能力与明确选择项；本地有差异（REVIEW_UPDATE）只报告，不覆盖。所选技能默认进按需库；交互运行会询问是否常驻，非交互用 --resident 选择常驻（需与 --install 同时给出）。已安装技能换层请用 tier-skills --promote。--workflow-mode 显式切换已有 rules-reminder 接线；省略时新装默认 model、已有选择保留。--kickoff-resident 决定是否常驻开工提示卡：交互安装会问一次（默认沿用现状），非交互用 yes/no 显式写入；选 no 后不再自动注入开工确认，也不启用 R16/R17。--response-style 决定回复风格：plain 为白话为主（推荐），terminology 为术语优先；写入 <客户端>/response-style.json，由 rules-reminder 每轮注入。接续存储仅在 --continuity 单独同意时调用旧安装器。--status 只读查看安装回执与开工提示卡偏好（可与 --json 同用）。');
+    console.log('用法：node scripts/install-package.cjs [--yes] [--dry-run] [--client-root <目录>] [--catalog <catalog.json>] [--install <exact-id>] [--resident <exact-id>] [--skills-scope all|base] [--kickoff-resident yes|no] [--response-style plain|terminology] [--preferences <json>] [--workflow-mode route|model] [--bind-library <已有真实目录>] [--continuity] [--no-auto-bind] [--json]\n默认只核对；新装默认 complete（' + CORE_SKILLS.length + '公开核心技能/规则/' + (HOOKS.length + 1) + '条exec hook），已有登记保留 routing；--profile complete|routing 明确选择，--previous-catalog <可信旧catalog> 指定可追溯旧源。--yes 安装所选工作流基础能力并更新与旧包一致的已安装条目。技能默认按 --skills-scope all 全量安装：包内每个随包技能都装入按需库，由 skills-router/skill-load 按需引用，不再逐条挑选；--skills-scope base 回到只装基础能力与 --install 明确选择的旧路径。脚本、命令、agent 与 hook 属代码/接线，任何范围下都只装基础能力与明确选择项；本地有差异（REVIEW_UPDATE）只报告，不覆盖。所选技能默认进按需库；交互运行会询问是否常驻，非交互用 --resident 选择常驻（需与 --install 同时给出）。已安装技能换层请用 tier-skills --promote。--workflow-mode 显式切换已有 rules-reminder 接线；省略时新装默认 model、已有选择保留。--kickoff-resident 决定是否常驻开工提示卡：交互安装会问一次（默认沿用现状），非交互用 yes/no 显式写入；选 no 后不再自动注入开工确认，也不启用 R16/R17。--response-style 决定回复风格：plain 为白话为主（推荐），terminology 为术语优先；写入 <客户端>/response-style.json，由 rules-reminder 每轮注入。接续存储仅在 --continuity 单独同意时调用旧安装器。--status 只读查看安装回执与开工提示卡偏好（可与 --json 同用）。');
     return 0;
   }
   if (options.skip) { console.log('已跳过，未修改任何文件。'); return 0; }

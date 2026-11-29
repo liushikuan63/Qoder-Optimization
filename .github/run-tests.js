@@ -40,7 +40,7 @@ function skillToolTests() {
 }
 const testRunner = ['--test', '--test-timeout=180000', '--test-concurrency=1'];
 const checks = [
-  ['global self-tests', [path.join(root, 'skills/global-config-smoke-runner/scripts/smoke-runner.cjs'), '--tests-only']],
+  ['global self-tests', [path.join(root, 'skills/global-config-smoke-runner/scripts/smoke-runner.cjs'), '--tests-only', '--timeout-for', 'mcp-toggle.test.js=360000']],
   ['skill tool self-tests', [...testRunner, ...skillToolTests()]],
   ['release, suggestion, scan and tiering contracts', [...testRunner, ...firstPartyTests('.github', ['.test.js'])]],
 ];

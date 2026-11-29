@@ -59,7 +59,7 @@ function fixture(t) {
   const env = { ...process.env, HOME: path.join(dir, 'home'), USERPROFILE: path.join(dir, 'home'), QODER_HOME: client };
   const invoke = (script, prompt = '修复浏览器页面', ...sessionIds) => {
     const session_id = sessionIds.length ? sessionIds[0] : 'session-a';
-    const r = spawnSync(process.execPath, [script], { env, cwd: dir, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt, session_id }), encoding: 'utf8', timeout: 20000 });
+    const r = spawnSync(process.execPath, [script], { env, cwd: dir, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt, session_id, request_message_id: 'request-a', cwd: dir }), encoding: 'utf8', timeout: 20000 });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
   };
@@ -70,7 +70,7 @@ function fixture(t) {
 
 function workflowHook(f, prompt, extra = [], target = path.join(root, 'scripts/rules-reminder.js')) {
   return spawnSync(process.execPath, [target, '--workflow-mode', 'model', ...extra], {
-    env: f.env, cwd: f.dir, input: JSON.stringify({ prompt, session_id: 'workflow-native-shape', cwd: f.dir }), encoding: 'utf8', timeout: 20000,
+    env: f.env, cwd: f.dir, input: JSON.stringify({ prompt, session_id: 'workflow-native-shape', request_message_id: 'workflow-request-a', cwd: f.dir }), encoding: 'utf8', timeout: 20000,
   });
 }
 

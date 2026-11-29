@@ -3,20 +3,95 @@
 // exit 0 CLEAN, 1 RED found, 2 precondition failure. Fixes are explicit subcommands, never implicit.
 const fs = require('fs');
 const path = require('path');
+const crypto = require('node:crypto');
 const { clientRoot } = require('./client-root.js');
+const { findMissingHookTargets, inspectHookTargets } = require('./hook-targets.cjs');
 const CLIENT_ROOT = clientRoot();
-const HOME = (process.env.USERPROFILE || require('os').homedir()).replace(/\\/g, '/');
-const S = { CN: path.join(HOME, '.qoder-cn'), INTL: path.join(HOME, '.qoder') };
+const HOME = (process.env.USERPROFILE || require('os').homedir()).replace(/\\/g, '/'); // Username hints only.
+// Match smoke-runner: an explicit nonstandard root is the selected INTL side,
+// never a reason to replace it with HOME/.qoder or a sibling .qoder.
+const selectedCn = path.basename(CLIENT_ROOT).toLowerCase() === '.qoder-cn';
+const S = {
+  CN: selectedCn ? CLIENT_ROOT : path.join(path.dirname(CLIENT_ROOT), '.qoder-cn'),
+  INTL: selectedCn ? path.join(path.dirname(CLIENT_ROOT), '.qoder') : CLIENT_ROOT,
+};
 const argv = process.argv.slice(2);
 
 function readJson(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return null; } }
 function settings(side) { return readJson(path.join(S[side], 'settings.json')) || {}; }
 function registry(side) { const j = readJson(path.join(S[side], 'plugins/installed_plugins_v2.json')); return (j && j.plugins) || {}; }
+function record(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
+function rootLocation(value, root) {
+  const base = root.replace(/\\/g, '/').replace(/\/+$/, '');
+  const token = value.replace(/\\/g, '/');
+  const windows = /^[A-Za-z]:\//.test(base) || base.startsWith('//');
+  const compare = text => windows ? text.toLowerCase() : text;
+  if (compare(token) === compare(base) || compare(token).startsWith(compare(base) + '/')) {
+    // Collapse dot segments before checking containment. A neighbouring client,
+    // stale machine path, or ../ escape is not this side's client binding.
+    const clean = (windows ? path.win32 : path.posix).normalize(token).replace(/\\/g, '/').replace(/\/+$/, '');
+    if (compare(clean) === compare(base) || compare(clean).startsWith(compare(base) + '/')) return clean.slice(base.length);
+  }
+  return null;
+}
+function normalized(value, root) {
+  // Typed tags prevent a literal argument such as "<CLIENT_ROOT>" (or an
+  // arbitrary object) from colliding with the normalized representation.
+  if (typeof value === 'string') {
+    const location = rootLocation(value, root);
+    if (location !== null) return ['client-root', location];
+    const option = value.match(/^(--[A-Za-z0-9-]+=)(.*)$/);
+    const optionLocation = option && rootLocation(option[2], root);
+    return optionLocation !== null && option ? ['client-root-option', option[1], optionLocation] : ['string', value];
+  }
+  if (Array.isArray(value)) return ['array', value.map(item => normalized(item, root))];
+  if (record(value)) return ['object', Object.keys(value).sort().map(key => [key, normalized(value[key], root)])];
+  return ['value', value];
+}
+function fingerprint(value, root) {
+  return crypto.createHash('sha256').update(JSON.stringify(normalized(value, root))).digest('hex').slice(0, 24);
+}
+const EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'UserPromptSubmit', 'SessionStart', 'SessionEnd', 'Stop', 'SubagentStop', 'Notification', 'PreCompact', 'PostCompact']);
 function hookSet(side) {
-  const j = settings(side);
+  const j = settings(side), root = S[side];
   const out = [];
-  for (const [ev, arr] of Object.entries(j.hooks || {})) for (const g of arr || []) for (const h of (g.hooks || [])) out.push(ev + ' :: ' + String(h.command || '').replace(/^"([^"]+)"/, '$1'));
-  return out.sort();
+  const add = (slot, value, names = [], inert = false) => {
+    const id = fingerprint(value, root);
+    out.push({ key: slot + ':' + id, label: slot + ' :: ' + (names.join(',') || 'hook/settings') + ' #' + id, inert });
+  };
+  add('hook-settings', { disableAllHooks: j.disableAllHooks ?? null, hooksConfig: j.hooksConfig ?? null });
+  const hooks = j.hooks ?? {};
+  if (!record(hooks)) { add('hooks-invalid', hooks); return out; }
+  // Event-map key order has no dispatch meaning; group/hook order does. Include
+  // their positions, metadata and every hook field so Stop reordering, matchers,
+  // native argv, timeout, env and shell changes cannot collapse into a set.
+  for (const event of Object.keys(hooks).sort()) {
+    const eventLabel = EVENTS.has(event) ? event : 'event#' + fingerprint(event, root);
+    const groups = hooks[event];
+    if (!Array.isArray(groups)) { add(eventLabel, { event, groups }); continue; }
+    groups.forEach((group, groupIndex) => {
+      const groupSlot = eventLabel + '[' + groupIndex + ']';
+      if (!record(group) || !Array.isArray(group.hooks)) { add(groupSlot, { event, group }); return; }
+      const meta = { ...group }; delete meta.hooks;
+      if (!group.hooks.length) add(groupSlot, { event, meta, hooks: [] });
+      group.hooks.forEach((hook, hookIndex) => {
+        const details = inspectHookTargets(hook);
+        let identity = hook;
+        if (record(hook) && details.invocation) {
+          const { command, args, ...options } = hook;
+          const call = { ...details.invocation, args: [...details.invocation.args] };
+          if (details.packageHook) call.args[1] = { packageHook: details.packageHook };
+          identity = { options, invocation: call };
+        }
+        const names = [...new Set(details.targets.map(target => target.split(/[\\/]/).pop()).filter(name => /^[A-Za-z0-9._-]{1,160}$/.test(name)))];
+        const inert = /polarmem0/.test(String(hook?.command || ''))
+          || details.targets.some(target => /polarmem0/.test(target))
+          || (details.invocation?.args || []).some(arg => /polarmem0/.test(arg));
+        add(groupSlot + '/' + hookIndex, { event, meta, hook: identity }, names, inert);
+      });
+    });
+  }
+  return out;
 }
 function pluginKeys(side) { return Object.keys(registry(side)).sort(); }
 function deadPaths(side) {
@@ -37,29 +112,27 @@ function otherUserPaths(side) {
 function inertHooks(side) {
   // polarmem0 hooks are inert when its client has no config: base_url null / api_key_set false
   const out = [];
-  for (const h of hookSet(side)) if (/polarmem0/.test(h)) out.push('polarmem0 hook 空转（该侧挂了记忆 hook 但客户端未配置）: ' + h.slice(0, 70));
+  for (const h of hookSet(side)) if (h.inert) out.push('polarmem0 hook 空转（该侧挂了记忆 hook 但客户端未配置）: ' + h.label);
   return out;
 }
 function check() {
   const r = [];
   const cn = settings('CN'), intl = settings('INTL');
   const push = (lvl, k, msg) => r.push({ lvl, k, msg });
-  // A. hook 接线一致性（事件 + 命令集合）
+  // A. hook 接线一致性（保留事件内分组和执行顺序，输出仅安全名称及指纹）
   const a = hookSet('CN'), b = hookSet('INTL');
-  const onlyA = a.filter((x) => !b.includes(x)), onlyB = b.filter((x) => !a.includes(x));
+  const keysA = new Set(a.map(item => item.key)), keysB = new Set(b.map(item => item.key));
+  const onlyA = a.filter(item => !keysB.has(item.key)).map(item => item.label);
+  const onlyB = b.filter(item => !keysA.has(item.key)).map(item => item.label);
   if (onlyA.length || onlyB.length) push('RED', 'HOOK-DIFF', '仅 CN: [' + onlyA.join('; ') + '] 仅 INTL: [' + onlyB.join('; ') + ']');
-  else push('OK', 'HOOK-DIFF', a.length + ' 条两侧一致');
+  else push('OK', 'HOOK-DIFF', a.length + ' 项接线及设置两侧一致');
   // A2. 反向 drift（现役侧）：hook 接线引用的脚本必须真实存在。
   // 正向 drift 只比对「包内有的条目」，结构上查不出「现役挂了但根本没这个脚本」——
   // 本项目实测过两个 dispatcher 只存在于本机、仓库与 catalog 都没有的情况。
   const entryMissing = [];
   for (const side of ['CN', 'INTL']) {
-    for (const h of hookSet(side)) {
-      const m = /([A-Za-z]:[\\/][^\s"']+\.(?:js|cjs|mjs)|~\/[^\s"']+\.(?:js|cjs|mjs))/.exec(h);
-      if (!m) continue;
-      const p = m[1].replace(/^~/, process.env.USERPROFILE || process.env.HOME || '');
-      if (!fs.existsSync(p)) entryMissing.push(side + ': ' + p);
-    }
+    const missing = findMissingHookTargets(path.join(S[side], 'settings.json'), path.join(S[side], 'scripts'));
+    entryMissing.push(...missing.map(name => side + ': ' + name));
   }
   if (entryMissing.length) push('RED', 'HOOK-ENTRY-MISSING', '接线指向不存在的脚本 ' + entryMissing.length + ' 条: [' + [...new Set(entryMissing)].join('; ') + ']');
   else push('OK', 'HOOK-ENTRY-MISSING', '两侧 hook 入口脚本均存在');
@@ -212,6 +285,10 @@ function fixPluginSet(dry) {
   }
 }
 function main() {
+  if (path.dirname(CLIENT_ROOT) === CLIENT_ROOT) {
+    console.error('ERROR CLIENT-ROOT has no parent for a sibling client');
+    process.exit(2);
+  }
   if (argv[0] === 'fix') {
     const dry = !argv.includes('--apply');
     fixHooksInert(dry); fixSecurityScan(dry); fixPluginPaths(dry); fixSecurityCache(dry); fixPluginSet(dry);
@@ -221,7 +298,7 @@ function main() {
   if (argv[0] === '--selftest') {
     const os = require('os');
     const base = path.join(os.tmpdir(), 'cfg-doctor-selftest-' + process.pid);
-    const mk = (side, obj) => { const d = path.join(base, side); fs.mkdirSync(path.join(d, 'plugins'), { recursive: true }); fs.writeFileSync(path.join(d, 'settings.json'), JSON.stringify(obj, null, 2)); fs.writeFileSync(path.join(d, 'plugins/installed_plugins_v2.json'), JSON.stringify({ version: 2, plugins: obj.__plugins || {} })); delete obj.__plugins; };
+    const mk = (side, obj) => { const d = path.join(base, side); fs.mkdirSync(path.join(d, 'plugins'), { recursive: true }); fs.mkdirSync(path.join(d, 'scripts'), { recursive: true }); fs.writeFileSync(path.join(d, 'scripts', 'a.js'), ''); fs.writeFileSync(path.join(d, 'settings.json'), JSON.stringify(obj, null, 2)); fs.writeFileSync(path.join(d, 'plugins/installed_plugins_v2.json'), JSON.stringify({ version: 2, plugins: obj.__plugins || {} })); delete obj.__plugins; };
     fs.rmSync(base, { recursive: true, force: true });
     const clean = { hooks: { Stop: [{ hooks: [{ command: 'node a.js' }] }] }, mcpServers: {}, enabledPlugins: { 'x@b': true }, __plugins: { 'x@b': [{ installPath: path.join(base, 'CN', 'plugins'), enabled: true }] } };
     mk('CN', JSON.parse(JSON.stringify(clean))); mk('INTL', JSON.parse(JSON.stringify(clean)));

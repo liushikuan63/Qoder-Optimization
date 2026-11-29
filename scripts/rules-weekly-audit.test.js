@@ -26,15 +26,15 @@ const AGENTS = [
 const RULE = (name, trig) => `---\ntrigger: ${trig}\nglob: ["**/*.java"]\ndescription: 测试规则 ${name}，用于体检脚本的沙箱验证。\n---\n\n# ${name}\n\n- 内容。\n`;
 // 基线里这条 hook 必须指向**真实存在**的脚本：V18（hook 指向不存在的脚本）落地后，
 // 指向一个不存在的路径会让"健康沙箱零告警"直接判红。桩文件在 buildSandbox 里落盘。
-const GUARD = path.join(H, 'scripts', 'global-config-guard.js');
-const SETTINGS = JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'x', timeout: 5 }] }], Stop: [{ hooks: [{ type: 'command', command: 'x', timeout: 5 }] }], SessionStart: [{ hooks: [{ type: 'command', command: 'x', timeout: 5 }, { type: 'command', command: 'node ' + GUARD, timeout: 15 }] }], PreToolUse: [{ hooks: [{ type: 'command', command: 'x', timeout: 5 }] }], PostToolUse: [{ hooks: [{ type: 'command', command: 'x', timeout: 5 }] }] } }, null, 2);
+const settingsFor = side => JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'x', timeout: 5 }] }], Stop: [{ hooks: [{ type: 'command', command: 'x', timeout: 5 }] }], SessionStart: [{ hooks: [{ type: 'command', command: 'x', timeout: 5 }, { type: 'command', command: 'node "' + path.join(side, 'scripts', 'global-config-guard.js') + '"', timeout: 15 }] }], PreToolUse: [{ hooks: [{ type: 'command', command: 'x', timeout: 5 }] }], PostToolUse: [{ hooks: [{ type: 'command', command: 'x', timeout: 5 }] }] } }, null, 2);
 
 function buildSandbox({ slowMemory = false, staleHeartbeat = false } = {}) {
   fs.rmSync(SB, { recursive: true, force: true });
   for (const side of [H, C]) {
     w(path.join(side, 'AGENTS.md'), AGENTS);
     w(path.join(side, 'rules', 'java.md'), RULE('java', 'glob'));
-    w(path.join(side, 'settings.json'), SETTINGS);
+    w(path.join(side, 'settings.json'), settingsFor(side));
+    w(path.join(side, 'scripts', 'global-config-guard.js'), '// stub: 基线 hook 目标必须真实存在\n');
     w(path.join(side, 'tmp', 'stop-gate', 'violations.log'), 'x\n');
   }
   // 假同步脚本：只满足审计的调用契约（快，便于做干净的基线对照）
@@ -50,7 +50,6 @@ function buildSandbox({ slowMemory = false, staleHeartbeat = false } = {}) {
   w(path.join(H, 'scripts', 'rules-reminder.js'), '// stub: 简体中文 / 不随意停止\n');
   w(path.join(H, 'scripts', 'stop-gate.js'), '// stub: R1b- R2- R3- R5- R9-claim-without-run\n');
   w(path.join(H, 'scripts', 'attempt-lock-core.js'), '// stub: 同类操作连败计数（构建/测试/部署）\n');
-  w(path.join(H, 'scripts', 'global-config-guard.js'), '// stub: 悬空引用（基线 hook 指向它，必须真实存在）\n');
   w(path.join(H, 'scripts', 'session-budget.js'), '// stub: compactionNote\n');
   w(path.join(H, 'scripts', 'edit-guard.js'), '// stub: 备份提醒\n');
   w(path.join(H, 'scripts', 'export-memory.sh'), '#!/bin/bash\n# stub: scan_gate\n');
@@ -412,6 +411,7 @@ if (r.code !== 0) console.log('     实际输出片段：' + r.out.replace(/\n/g
 function installDoctors(skillsStub) {
   fs.copyFileSync(path.join(__dirname, 'config-doctor.cjs'), path.join(H, 'scripts', 'config-doctor.cjs'));
   fs.copyFileSync(path.join(__dirname, 'client-root.js'), path.join(H, 'scripts', 'client-root.js'));
+  fs.copyFileSync(path.join(__dirname, 'hook-targets.cjs'), path.join(H, 'scripts', 'hook-targets.cjs'));
   if (skillsStub) w(path.join(H, 'scripts', 'skills-doctor.cjs'), skillsStub);
   else fs.copyFileSync(path.join(__dirname, 'skills-doctor.cjs'), path.join(H, 'scripts', 'skills-doctor.cjs'));
 }
@@ -481,6 +481,7 @@ buildSandbox();
 fs.rmSync(C, { recursive: true, force: true });
 fs.copyFileSync(path.join(__dirname, 'config-doctor.cjs'), path.join(H, 'scripts', 'config-doctor.cjs'));
 fs.copyFileSync(path.join(__dirname, 'client-root.js'), path.join(H, 'scripts', 'client-root.js'));
+fs.copyFileSync(path.join(__dirname, 'hook-targets.cjs'), path.join(H, 'scripts', 'hook-targets.cjs'));
 r = audit(['--no-fix']);
 check('V35 单端跑巡检后另一侧目录仍不存在（0 个凭空创建）', !fs.existsSync(C), `exists=${fs.existsSync(C)} exit=${r.code}`);
 

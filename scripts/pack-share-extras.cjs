@@ -167,7 +167,7 @@ function metadataFor(root, options = {}) {
       if (!line.startsWith('| ' + originalVersion + ' |')) return [line];
       // 这两行是**本次发版**的编辑性摘要，生产者无法从代码推导，每次升版必须手工更新；
       // 留着上一版的文案会让 README 新版本行描述旧内容（四道包契约门禁抓不到这种漂移）。
-      const summary = row++ === 0 ? 'Live search and visual-evidence backflow: grep-scope guard, tofu/icon-only checks, minigame quality gates, Bash failure triage, ROI review manifests, and unsigned CUA process IDs' : '现役检索与视觉证据回流：宽检索守卫、图标缺字/纯图标探针、小游戏质量闸门、Bash 失败归因、ROI 审阅清单与 CUA 无符号进程 ID';
+      const summary = row++ === 0 ? 'Stable triggers and safe hook upgrades: complete guard dependencies, ordered Stop hooks, effective timeouts, native-argv diagnostics, transactional MCP toggles, and portable UI checks' : '触发稳定性与安全升级：补齐守卫依赖、修正 Stop 顺序、贯通有效超时、识别原生 argv、保护 MCP 配置并发与回滚，并校准 UI 验证边界';
       const url = 'https://github.com/liushikuan63/Qoder-Optimization/releases/';
       return [`| ${version} | ${date} | ${summary} | [zip](${url}download/v${version}/${name}-${version}.zip) · [notes](${url}tag/v${version}) |`, line];
     }).join('\n');

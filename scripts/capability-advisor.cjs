@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { readCatalog, localPresence } = require('./pkg-catalog.cjs');
 const { collectSkills } = require('./build-skills-index.cjs');
 const { clientRoot: resolveClientRoot } = require('./client-root.js');
+const { isReadOnlyRequest } = require('./kickoff-core.cjs');
 
 const ACTIONS = ['UPDATE', 'REVIEW_UPDATE', 'ASK_INSTALL', 'ASK_USE', 'AUTO_USE', 'AUTO_LOAD', 'KEEP', 'SKIP'];
 // 使用类动作先占位，维护类（更新/审查差异）只在名额有余时补充，不能把任务建议挤掉。
@@ -435,7 +436,7 @@ function workflowRestrictions(prompt) {
   const value = taskRouteText(prompt).normalize('NFKC');
   const refusal = '(?:不要|不用|无需|不必|不需要|禁止|禁用|关闭|停用|取消|不|别)\\s*(?:(?:再|给我|为我)\\s*)?(?:启用|开启|创建|使用|用|采用|进行|生成|写|派发|分派|开|启动)?\\s*(?:(?:任何|新的|额外的|其他|一个|一项)\\s*)?';
   return {
-    readOnly: /(?:^|[，,。；;!?！？\n])\s*(?:(?:请|帮我|你|先|现在|本次|这次|暂时|务必)\s*)*(?:只读|仅审阅|只审查|只分析|仅分析|只评估|仅评估)|(?:全程|始终|全都)\s*只读|(?:不要|不许|禁止|不得|无需|不用|不必|不需要|别|不)\s*(?:再\s*)?(?:修改|改动|更改|写入|写)\s*(?:(?:任何|所有|这些|这个)\s*)?(?:文件|代码|磁盘)|不\s*改\s*文件|零文件写入|\bread[- ]only\b|\b(?:do\s+not|don't|never)\s+(?:modify|write|edit|change)\s+(?:(?:any|the)\s+)?(?:files?|code)\b/i.test(value),
+    readOnly: isReadOnlyRequest(prompt),
     parallel: new RegExp(refusal + '(?:并行|parallel|多\\s*agent|子代理)|(?:串行|顺序)(?:执行|推进|实现|处理)|\\bno parallel\\b', 'i').test(value),
     goal: new RegExp(refusal + '(?:目标模式|目标化执行|目标|goal)|\\bno goals?\\b', 'i').test(value),
     verification: new RegExp(refusal + '(?:选档|验证选档|自适应验证|分档验证)|\\bno verification tier\\b', 'i').test(value),

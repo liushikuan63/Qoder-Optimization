@@ -61,6 +61,114 @@ test('请求式问句按任务触发，纯咨询/状态问句不触发', () => {
   assert.equal(classifyVerificationTrigger('现在是否已经部署上线').trigger, false);
 });
 
+test('解释后接明确实施仍触发，纯解释和引用示例保持静默', () => {
+  for (const prompt of [
+    '先解释一下这段代码，然后修复登录接口并补充测试',
+    '解释一下配置，再把超时改为 30 秒',
+    'Explain this config, then update the timeout to 30 seconds',
+    '实现 read-only API，并补充回归测试',
+    'Implement the read-only endpoint and add regression tests',
+    '先只读检查，然后修复登录接口并补充测试',
+  ]) assert.equal(classifyVerificationTrigger(prompt).trigger, true, prompt);
+  for (const prompt of [
+    '解释一下这段代码',
+    '这是什么配置？',
+    '请说明配置里的超时含义',
+    'How should I fix the login API?',
+    'Should we update the configuration?',
+    'Is the API fix already applied?',
+    '这个示例写着“修复登录接口并补充测试”，请解释一下',
+    'Explain this config; example: `fix login and add tests`',
+    '“修复登录接口并补充测试”',
+    '"Implement the read-only endpoint"',
+    '> Implement the API',
+    '~~~text\nImplement the API\n~~~',
+    '全程只读，示例“修复登录接口并补充测试”',
+  ]) assert.equal(classifyVerificationTrigger(prompt).trigger, false, prompt);
+});
+
+test('实际测试验证和口语修复不被附带说明要求吞掉', () => {
+  for (const prompt of [
+    '测试这两个接口，并说明原因',
+    '修一下接口并说明原因',
+    '测试说明接口',
+    '验证接口并解释结果',
+    '先说明配置，再测试这两个接口',
+    '跑一下接口测试并说明结果',
+    'Test these APIs, then explain the result',
+    'Verify the API and describe the result',
+  ]) assert.equal(classifyVerificationTrigger(prompt).reason, 'TRIGGER', prompt);
+});
+
+test('普通报告输出与纯验证不会解除明确只读', () => {
+  for (const prompt of [
+    '只读审查，生成报告',
+    '只读审查，创建审查报告',
+    '只读审查，生成结论',
+    'read-only review, generate a report',
+    '只读审查，然后测试这两个接口并说明原因',
+    '只读审查，然后验证接口并说明原因',
+    'Read-only review, then test the API and explain the result',
+  ]) assert.equal(classifyVerificationTrigger(prompt).reason, 'READ_ONLY', prompt);
+  for (const prompt of [
+    '请说明如何测试接口',
+    '测试接口是什么意思？',
+    '验证接口的方法是什么？',
+    'How do I test these APIs?',
+    'Is the API test passing?',
+    '解释“测试这两个接口”的意思',
+    'Explain this: `test the API`',
+    '```text\ntest the API and explain the result\n```',
+  ]) assert.equal(classifyVerificationTrigger(prompt).trigger, false, prompt);
+});
+
+test('禁写强于实施词，选档退出、确认、续做和小任务语义不变', () => {
+  for (const prompt of [
+    '全程只读，但请修复登录接口并补充测试',
+    '不要写文件，修改配置',
+    'Do not edit code, then fix the API',
+    'This whole task is read-only; then implement the API',
+    'Review only. Then implement the fix.',
+    '不用改，检查配置',
+    'read-only review; example: "please fix the API"',
+  ]) assert.equal(classifyVerificationTrigger(prompt).reason, 'READ_ONLY', prompt);
+  for (const [prompt, reason] of [
+    ['不要选档，先解释配置，然后修复接口', 'OPT_OUT'],
+    ['确认', 'ACK'],
+    ['继续修复这个问题', 'CONTINUATION'],
+    ['先解释文案，再修复按钮文字', 'SMALL'],
+    ['把“按钮文案”改为确认', 'SMALL'],
+  ]) assert.equal(classifyVerificationTrigger(prompt).reason, reason, prompt);
+});
+
+test('共享只读核心保留可扫描的打包依赖', () => {
+  const path = require('node:path');
+  const { dependenciesFor } = require('./package-dependencies.cjs');
+  for (const name of ['verification-trigger-core.js', 'capability-advisor.cjs']) {
+    const dependencies = dependenciesFor(path.resolve(__dirname, '..'), {
+      id: 'script:' + name, category: 'script', source: 'scripts/' + name, install: { mode: 'copy-file' },
+    });
+    assert.ok(dependencies.includes('script:kickoff-core.cjs'), name);
+  }
+});
+
+test('smoke tests declare their runtime and command dependencies', () => {
+  const path = require('path');
+  const { dependenciesFor } = require('./package-dependencies.cjs');
+  const root = path.resolve(__dirname, '..');
+  const cases = [
+    ['clarify-contract.test.js', ['command:clarify', 'command:grill-me']],
+    ['cua-cursor-guard.test.js', ['script:post-tool-dispatcher.js']],
+    ['session-budget.test.js', ['script:session-budget.js']],
+  ];
+  for (const [name, expected] of cases) {
+    const dependencies = dependenciesFor(root, {
+      id: 'script:' + name, category: 'script', source: 'scripts/' + name, install: { mode: 'copy-file' },
+    });
+    for (const id of expected) assert.ok(dependencies.includes(id), name + ': ' + id);
+  }
+});
+
 test('提示文本包含政策入口、提问方式、授权边界与退出条件', () => {
   const note = buildTriggerNote(classifyVerificationTrigger('重构订单模块并补充回归测试'), 'X:/qoder/scripts/verification-policy.cjs');
   assert.match(note, /【B05 自动选档 · 已触发】/);

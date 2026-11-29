@@ -2,13 +2,13 @@
  "schema": 1,
  "package": {
   "name": "Qoder-Optimization",
-  "version": "0.2.6"
+  "version": "0.2.7"
  },
- "generated": "2026-11-27",
+ "generated": "2026-11-28",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
   "skill": 145,
-  "script": 182,
+  "script": 184,
   "command": 14,
   "agent": 2
  },
@@ -2287,6 +2287,7 @@
     "script:build-skills-index.cjs",
     "script:capability-roots.cjs",
     "script:client-root.js",
+    "script:kickoff-core.cjs",
     "script:parallel-plan.cjs",
     "script:pkg-catalog.cjs",
     "script:verification-policy.cjs"
@@ -2405,7 +2406,11 @@
     "mode": "copy-file"
    },
    "source": "scripts/clarify-contract.test.js",
-   "dependencies": []
+   "dependencies": [
+    "command:clarify",
+    "command:grill-me",
+    "script:workflow-profile.cjs"
+   ]
   },
   {
    "id": "script:client-root.js",
@@ -2457,7 +2462,21 @@
    },
    "source": "scripts/config-doctor.cjs",
    "dependencies": [
-    "script:client-root.js"
+    "script:client-root.js",
+    "script:hook-targets.cjs"
+   ]
+  },
+  {
+   "id": "script:config-doctor.test.js",
+   "category": "script",
+   "name": "config-doctor.test.js",
+   "status": "shipped",
+   "source": "scripts/config-doctor.test.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:config-doctor.cjs"
    ]
   },
   {
@@ -3247,7 +3266,8 @@
    },
    "dependencies": [
     "script:kickoff-core.cjs",
-    "script:verification-policy.cjs"
+    "script:verification-policy.cjs",
+    "script:verification-trigger-core.js"
    ]
   },
   {
@@ -3568,6 +3588,7 @@
     "script:client-root.js",
     "script:cua-cursor-guard.js",
     "script:hook-crash-guard.js",
+    "script:image-detail-trigger.js",
     "script:tool-payload-guard.js"
    ]
   },
@@ -3582,7 +3603,13 @@
    },
    "dependencies": [
     "script:client-root.js",
-    "script:hook-crash-guard.js"
+    "script:commit-scope-guard.js",
+    "script:cua-cursor-guard.js",
+    "script:edit-guard.js",
+    "script:hook-crash-guard.js",
+    "script:huge-output-guard.js",
+    "script:risky-match-guard.js",
+    "script:win-path-guard.js"
    ]
   },
   {
@@ -3731,6 +3758,7 @@
     "script:client-root.js",
     "script:config-doctor.cjs",
     "script:evidence-audit.cjs",
+    "script:hook-targets.cjs",
     "script:rules-weekly-audit.js",
     "script:skills-doctor.cjs",
     "script:sync-global-config.sh"
@@ -3747,6 +3775,19 @@
    },
    "dependencies": [
     "script:workflow-profile.cjs"
+   ]
+  },
+  {
+   "id": "script:run-package-hook.test.js",
+   "category": "script",
+   "name": "run-package-hook.test.js",
+   "status": "shipped",
+   "source": "scripts/run-package-hook.test.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:run-package-hook.cjs"
    ]
   },
   {
@@ -3775,6 +3816,7 @@
    "source": "scripts/session-budget.test.js",
    "dependencies": [
     "script:client-root.js",
+    "script:session-budget.js",
     "script:tmp-sweeper.js"
    ]
   },
@@ -4234,6 +4276,7 @@
    },
    "dependencies": [
     "script:continuity.cjs",
+    "script:huge-output-guard.js",
     "script:post-tool-dispatcher.js",
     "script:pre-tool-dispatcher.js"
    ]
@@ -4367,7 +4410,9 @@
    "install": {
     "mode": "copy-file"
    },
-   "dependencies": []
+   "dependencies": [
+    "script:kickoff-core.cjs"
+   ]
   },
   {
    "id": "script:verification-trigger-core.test.js",
@@ -4379,6 +4424,7 @@
     "mode": "copy-file"
    },
    "dependencies": [
+    "script:package-dependencies.cjs",
     "script:verification-trigger-core.js"
    ]
   },
@@ -4555,7 +4601,9 @@
    "install": {
     "mode": "copy-file"
    },
-   "dependencies": []
+   "dependencies": [
+    "script:mcp-toggle.cjs"
+   ]
   },
   {
    "id": "command:pkg-find",

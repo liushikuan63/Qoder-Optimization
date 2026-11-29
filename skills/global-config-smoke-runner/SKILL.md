@@ -41,14 +41,16 @@ description: "本机 Qoder 全局配置冒烟：枚举 ~/.qoder/scripts 下全�
 ## 运行
 
 ```bash
-node ~/.qoder/skills-library/global-config-smoke-runner/scripts/smoke-runner.cjs
+node ~/.qoder/skills-library/global-config-smoke-runner/scripts/smoke-runner.cjs --client-root "<CLIENT_ROOT>"
 ```
 
-常用参数：
-
+- `--client-root <path>`：只检查指定 Qoder 客户端根目录下的 `scripts`；需要时也可通过 `QODER_HOME` 指定，避免共享技能链接把检查路由到另一客户端。自测项运行时会清除继承的 `QODER_HOME` 与 `SMOKE_SCRIPTS_DIR`，保持测试夹具的临时 HOME 隔离；体检器仍明确绑定所选客户端。
 - `--only edit-guard`：只跑名称含该子串的项。
 - `--tests-only`：只跑脚本自测，不跑体检器。
-- `--timeout-ms 300000`：调整单项超时，默认 180000。
+- `--timeout-ms 300000`：调整所有项的默认超时，未指定时为 180000。
+- `--timeout-for mcp-toggle.test.js=360000`：仅覆盖精确匹配文件名的预算，其他项不变；可重复指定不同测试。文件必须已被枚举且在本次选择范围内；非法值、小于 1000 毫秒、重复或未知文件名会在执行前拒绝。
+
+每项日志及 `summary.json` / `summary.md` 记录实际使用的 `timeoutMs`；超时仍计红，不能以更长预算跳过断言。
 
 输出只有 `名称 EXIT=码`；完整 stdout / stderr 落在 `os.tmpdir()/qoder-smoke-<时间戳>/`。CN 侧不存在时，三个双客户端检查器显示 `SKIP(single-client)`，这是合法安装形态，不是红。
 

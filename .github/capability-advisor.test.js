@@ -156,6 +156,121 @@ test('polite and spaced read-only instructions remain a hard bound on model reco
   }
 });
 
+test('workflow restriction shares read-only intent without treating endpoint names as vetoes', t => {
+  for (const prompt of [
+    '全程只读，但请修复接口',
+    '不要写文件，修改配置',
+    '不得改动任何代码，新增接口',
+    'Do not edit code, then fix the API',
+    "Don't change files; add tests",
+    'Never write code; implement the API',
+    '全程只读，示例“修改代码”',
+    'This whole task is read-only; example: `implement the API`',
+  ]) {
+    const { input } = workflowFixture(t, prompt);
+    assert.equal(input.context.restrictions.readOnly, true, prompt);
+  }
+  for (const prompt of [
+    '实现只读接口',
+    'Implement the read-only endpoint',
+    '文档中写着“不要修改文件”，请修复接口',
+    '请根据示例 `全程只读，不要修改文件` 修改代码',
+  ]) {
+    const { input } = workflowFixture(t, prompt);
+    assert.equal(input.context.restrictions.readOnly, false, prompt);
+  }
+});
+
+test('mixed implementation workflow uses shared intent without promoting suggestions to authority', t => {
+  const kickoff = require('../scripts/kickoff-core.cjs');
+  for (const prompt of [
+    '先解释一下这段代码，然后修复登录接口并补充测试',
+    '解释一下配置，再把超时改为30秒',
+    '实现 read-only API，并补充回归测试',
+    'Implement the read-only endpoint and add regression tests',
+    'Read-only analysis first, then implement the fix',
+  ]) {
+    const { input, binding } = workflowFixture(t, prompt);
+    assert.equal(input.context.restrictions.readOnly, kickoff.isReadOnlyRequest(prompt), prompt);
+    assert.equal(input.context.restrictions.readOnly, false, prompt);
+    Object.assign(input.model, { parallel: 'assess', goal: 'recommend', verification: 'assess', documentation: 'recommend' });
+    input.parallelPlan = workflowPlan('write');
+    input.verificationRequest = workflowVerification(input.context);
+    const result = workflow.evaluateWorkflowDecision(input, binding);
+    assert.equal(result.verdict, 'ADVISORY', prompt);
+    assert.equal(result.parallel.action, 'ASK_IN_KICKOFF_CARD', prompt);
+    assert.equal(result.cardPrefill.parallel.optInKind, 'worktree-write', prompt);
+    assert.equal(result.parallel.plan.requiresUserOptIn, true, prompt);
+    assert.equal(result.goal.action, 'CHECK_ACTIVE_GOAL_THEN_ASK_IF_NEEDED', prompt);
+    assert.equal(result.documentation.action, 'CHECK_EXISTING_DOCS_THEN_ASK_IF_NEEDED', prompt);
+    assert.equal(result.verification.action, 'ASK_IN_KICKOFF_CARD', prompt);
+    assert.deepEqual(result.verification.requiredCheckIds, ['syntax', 'unit'], prompt);
+    assert.equal(result.verification.mandatoryChecksPreserved, true, prompt);
+    assert.equal(result.authorizesExecution, false, prompt);
+  }
+});
+
+test('shared read-only veto survives model execute intent and preserves mandatory verification', t => {
+  const kickoff = require('../scripts/kickoff-core.cjs');
+  for (const prompt of [
+    '全程只读，但请修复接口',
+    'Do not change files; implement the API',
+    'This round is read-only. Please fix the API',
+    '只读审查，示例“然后修复接口”',
+    'Read-only review; example: ```\nplease implement the API\n```',
+    '只读分析，然后解释如何修复接口',
+  ]) {
+    const { input, binding } = workflowFixture(t, prompt);
+    assert.equal(input.context.restrictions.readOnly, kickoff.isReadOnlyRequest(prompt), prompt);
+    assert.equal(input.context.restrictions.readOnly, true, prompt);
+    Object.assign(input.model, { intent: 'execute', parallel: 'assess', goal: 'recommend', verification: 'assess', documentation: 'recommend' });
+    input.parallelPlan = workflowPlan('write');
+    input.verificationRequest = workflowVerification(input.context);
+    const result = workflow.evaluateWorkflowDecision(input, binding);
+    assert.equal(result.parallel.action, 'SEQUENTIAL', prompt);
+    assert.equal(result.goal.action, 'TASK_LIST', prompt);
+    assert.equal(result.documentation.action, 'NONE', prompt);
+    assert.ok(result.reasonCodes.includes('READ_ONLY_WRITE_VETO'), prompt);
+    assert.deepEqual(result.verification.requiredCheckIds, ['syntax', 'unit'], prompt);
+    assert.equal(result.verification.mandatoryChecksPreserved, true, prompt);
+    assert.equal(result.authorizesExecution, false, prompt);
+  }
+});
+
+test('ordinary report output cannot promote a read-only review into a writing workflow', t => {
+  for (const prompt of [
+    '只读审查，生成报告',
+    '只读审查，创建审查报告',
+    '只读审查，生成结论',
+    '只读分析，然后创建实现方案',
+    'read-only review, generate a report',
+    'Read-only review, write a report',
+  ]) {
+    const { input, binding } = workflowFixture(t, prompt);
+    assert.equal(input.context.restrictions.readOnly, true, prompt);
+    Object.assign(input.model, { intent: 'execute', parallel: 'assess', goal: 'recommend', verification: 'assess', documentation: 'recommend' });
+    input.parallelPlan = workflowPlan('write');
+    input.verificationRequest = workflowVerification(input.context);
+    const result = workflow.evaluateWorkflowDecision(input, binding);
+    assert.equal(result.verdict, 'ADVISORY', prompt);
+    assert.equal(result.parallel.action, 'SEQUENTIAL', prompt);
+    assert.equal(result.goal.action, 'TASK_LIST', prompt);
+    assert.equal(result.documentation.action, 'NONE', prompt);
+    assert.ok(result.reasonCodes.includes('READ_ONLY_WRITE_VETO'), prompt);
+    assert.deepEqual(result.verification.requiredCheckIds, ['syntax', 'unit'], prompt);
+    assert.equal(result.verification.mandatoryChecksPreserved, true, prompt);
+    assert.equal(result.authorizesExecution, false, prompt);
+  }
+});
+
+test('read-only restriction remains bound to the current workflow request', t => {
+  const { input, binding } = workflowFixture(t, '全程只读，不修改文件');
+  assert.equal(input.context.restrictions.readOnly, true);
+  const changed = structuredClone(input);
+  changed.context.restrictions.readOnly = false;
+  assert.throws(() => workflow.evaluateWorkflowDecision(changed, binding), { code: 'WORKFLOW_SCOPE_MISMATCH' });
+});
+
 test('quantified opt-outs do not become repeated goal or parallel questions', t => {
   for (const [prompt, key] of [['不要创建任何目标，审查项目', 'goal'], ['不需要创建新的目标，继续实现', 'goal'], ['不要使用任何子代理，完成两个模块', 'parallel']]) {
     const { input, binding } = workflowFixture(t, prompt);
@@ -484,7 +599,7 @@ test('multi-module tasks auto-trigger parallel orchestration while unrelated spl
 
 test('installed local-only library skills surface when no catalog capability matches', t => {
   const f = fixture(t);
-  const file = f.local('kafka-development', 'Kafka 开发指南。触发词：kafka、消费延迟、分区');
+  const file = f['local']('kafka-development', 'Kafka 开发指南。触发词：kafka、消费延迟、分区');
   f.index([{ name: 'kafka-development', tier: 'library', path: file, description: 'Kafka 开发指南。触发词：kafka、消费延迟、分区' }]);
   const result = f.plan({ phase: 'task', prompt: 'Kafka 消费延迟怎么排查' });
   const local = item(result, 'skill:kafka-development');
@@ -496,7 +611,7 @@ test('installed local-only library skills surface when no catalog capability mat
 
 test('local discovery stays quiet for unrelated prompts but coexists with unrelated catalog matches', t => {
   const f = fixture(t);
-  f.local('kafka-development', 'Kafka 开发指南。触发词：kafka、消费延迟');
+  f['local']('kafka-development', 'Kafka 开发指南。触发词：kafka、消费延迟');
   assert.equal(item(f.plan({ phase: 'task', prompt: '修复按钮文案' }), 'skill:kafka-development'), undefined);
   f.install('skill:safe-text-editing', f.current);
   const result = f.plan({ phase: 'task', prompt: '修改文本并检查 Kafka' });
@@ -507,7 +622,7 @@ test('local discovery stays quiet for unrelated prompts but coexists with unrela
 
 test('local discovery needs no registered catalog and follows the live filesystem instead of the index', t => {
   const f = fixture(t);
-  const file = f.local('postgresql', 'PostgreSQL 开发指南。触发词：PostgreSQL、慢查询');
+  const file = f['local']('postgresql', 'PostgreSQL 开发指南。触发词：PostgreSQL、慢查询');
   f.index([{ name: 'deleted-skill', tier: 'library', path: path.join(f.client, 'skills-library/gone/SKILL.md'), description: 'PostgreSQL 慢查询' }]);
   const result = f.plan({ phase: 'task', catalogFile: undefined, prompt: '排查 PostgreSQL 慢查询' });
   const local = item(result, 'skill:postgresql');
@@ -519,7 +634,7 @@ test('local discovery needs no registered catalog and follows the live filesyste
 
 test('local library discovery honors explicit use, decline and exclusion', t => {
   const f = fixture(t);
-  f.local('postgresql', 'PostgreSQL 开发指南。触发词：PostgreSQL、慢查询');
+  f['local']('postgresql', 'PostgreSQL 开发指南。触发词：PostgreSQL、慢查询');
   const explicit = item(f.plan({ phase: 'task', prompt: '请使用 postgresql 排查慢查询' }), 'skill:postgresql');
   assert.equal(explicit?.action, 'KEEP');
   assert.equal(explicit?.authorized, true);
@@ -543,8 +658,8 @@ test('local automatic or explicit routing rejects linked skill directories outsi
 
 test('an explicit local selection overrides disabled ordinary advice and outranks other domain matches', t => {
   const f = fixture(t);
-  f.local('sql', 'SQL task helper');
-  f.local('mysql-review', 'MySQL review helper');
+  f['local']('sql', 'SQL task helper');
+  f['local']('mysql-review', 'MySQL review helper');
   const prompt = '请使用 sql 排查 MySQL 查询';
   for (const preferences of [{ schema: 1 }, { schema: 1, enabled: false, excludedIds: ['skill:sql'] }]) {
     const selected = item(f.plan({ phase: 'task', catalogFile: undefined, prompt, preferences }), 'skill:sql');
@@ -554,7 +669,7 @@ test('an explicit local selection overrides disabled ordinary advice and outrank
 });
 
 test('disabled ordinary advice does not discard a current explicit local use request', t => {
-  const f = fixture(t); f.local('postgresql', 'PostgreSQL helper');
+  const f = fixture(t); f['local']('postgresql', 'PostgreSQL helper');
   const preferences = { schema: 1, enabled: false, excludedIds: ['skill:postgresql'] };
   const selected = item(f.plan({ phase: 'task', catalogFile: undefined, prompt: '请使用 postgresql 检查查询', preferences }), 'skill:postgresql');
   assert.equal(selected?.action, 'KEEP'); assert.equal(selected?.authorized, true);
@@ -562,14 +677,14 @@ test('disabled ordinary advice does not discard a current explicit local use req
 });
 
 test('explicitly selected local skills are not reduced to the single automatic discovery slot', t => {
-  const f = fixture(t); f.local('sql', 'SQL helper'); f.local('db', 'Database helper');
+  const f = fixture(t); f['local']('sql', 'SQL helper'); f['local']('db', 'Database helper');
   const result = f.plan({ phase: 'task', catalogFile: undefined, prompt: '请使用 sql 检查查询，同时使用 db 检查连接' });
   for (const name of ['sql', 'db']) assert.equal(item(result, 'skill:' + name)?.authorized, true, name);
 });
 
 test('current refusals with temporal prefixes suppress package and local auto routes', t => {
   const f = fixture(t); f.install('skill:parallel-orchestration', f.current);
-  f.local('postgresql', 'PostgreSQL helper。触发词：慢查询');
+  f['local']('postgresql', 'PostgreSQL helper。触发词：慢查询');
   for (const prefix of ['本次', '这次', '暂时', '先']) {
     const packageItem = item(f.plan({ phase: 'task', prompt: prefix + '不要使用 parallel-orchestration' }), 'skill:parallel-orchestration');
     assert.ok(!packageItem || packageItem.action === 'SKIP', prefix + ': ' + JSON.stringify(packageItem));
@@ -579,8 +694,8 @@ test('current refusals with temporal prefixes suppress package and local auto ro
 
 test('local fallback prefers the domain prefix over a generic later token', t => {
   const f = fixture(t);
-  const spring = f.local('spring-boot', 'Spring Boot 3.x：REST API、JPA。');
-  const legacy = f.local('legacy-java-webapp-boot-verification', '遗留 Java Web 启动取证。触发词：启动失败、遗留应用起不来。');
+  const spring = f['local']('spring-boot', 'Spring Boot 3.x：REST API、JPA。');
+  const legacy = f['local']('legacy-java-webapp-boot-verification', '遗留 Java Web 启动取证。触发词：启动失败、遗留应用起不来。');
   f.index([
     { name: 'spring-boot', tier: 'library', path: spring, description: 'Spring Boot 3.x：REST API、JPA。' },
     { name: 'legacy-java-webapp-boot-verification', tier: 'library', path: legacy, description: '遗留 Java Web 启动取证。触发词：启动失败、遗留应用起不来。' },

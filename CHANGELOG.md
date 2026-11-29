@@ -4,6 +4,29 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 During the 0.x line, minor versions may contain breaking changes.
 
+## [0.2.7] - 2026-11-28
+
+### 中文摘要
+- 统一开工、验证选档与能力建议的只读意图判定，区分「先解释，再修复」「审查后视情况修复」和真正的全任务禁写；描述性 `read-only API` 不再误抑制实施请求，报告、建议、否定、引用与代码示例不产生新授权。
+- 修复 Pre dispatcher 冷安装漏装守卫依赖，并补齐 Post dispatcher 的图片精读提醒；真实 catalog 安装后的拦截、放行与图片/普通文件对照均有回归覆盖。
+- 完整 profile 识别已验证的原生 argv 与旧包装器，避免重复追加守卫；只归序已托管的 Stop 槽位并保留第三方字段。dispatcher、自定义 matcher、错误参数和重复入口明确报冲突，不能假报 READY。
+- 将保留的有效 hook 超时贯通到实际子进程，兼容旧四字段包装器并升级为有界的五字段预算；保留 fail-open 与原生退出码语义。
+- 体检解析命令、原生 argv 与包装器子入口，覆盖 matcher、超时与事件内顺序；只归一化各自客户端根，私密参数仅以指纹参与比较，周检保留造红、还原复绿的负对照。
+- MCP 开关拒绝重复/冲突操作参数；所有变更先核对原始字节与备份，再逐文件原子发布，失败仅回滚仍属本次写入的内容，不覆盖并发更改。私密字节暂存前保留 POSIX `uid/gid` 与访问权限或 Windows Owner/Group/DACL；属性复制失败或漂移即拒绝发布。`--both` 不承诺跨文件原子性。
+- 校准 UI 验证技能：优先当前宿主与产品契约，不强制抢前台、停共享服务、套固定视口或统一布局阈值；仍要求真实交互、截图、负对照与明确未验证边界。
+- 开工卡重放保持原绑定和待确认有效期；跨请求或工作区不续接旧卡，重复确认不延长或改写旧状态。
+- 能力提醒去重绑定宿主请求消息身份、会话、工作区和提示词指纹；身份缺失或无效时不建立永久去重记录。
+- Stop 只认可最后一次成功源码编辑后启动并成功完成的同判据验证；较新的失败或未完成调用不能沿用旧绿灯。
+- 固定共享 smoke runner 与体检的客户端根选择，优先显式 `--client-root` / `QODER_HOME`，不再误回退到 HOME 检查其他安装；补齐冒烟测试自身依赖并隔离继承的会话配置。
+- 澄清契约自测只检查唯一完整的托管块，保留的同名个人章节不能掩盖包内缺项；缺失章节仍回退到所属包文档。
+
+### Changed
+- Aligned request-intent routing, complete-profile upgrades, launcher budgets and read-only diagnostics without granting new execution authority.
+- Bound kickoff replay to the current request and workspace; scoped reminder deduplication to request/session/workspace, with missing event IDs left unsuppressed.
+- Hardened Stop evidence against stale checks by source-edit and call-completion order; protected MCP configuration publication and documented partial-failure boundaries.
+- Added cold-install, mutation and regression coverage; synchronized hook counts, install IDs and portable UI guidance.
+- Bound the shared smoke runner to an explicit Qoder client root and packaged each smoke test's required runtime dependencies.
+
 ## [0.2.6] - 2026-11-27
 
 ### 中文摘要
@@ -646,7 +669,8 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.7
 [0.2.6]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.6
 [0.2.4]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.4
 [0.2.3]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.3

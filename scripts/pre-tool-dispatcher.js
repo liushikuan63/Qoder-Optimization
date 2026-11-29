@@ -22,12 +22,12 @@ const MAX_REASON = 4000;
 
 // 顺序与原 settings.json 中 PreToolUse 的条目顺序一致；matcher 为空表示所有工具。
 const GUARDS = [
-  { name: 'edit-guard', file: 'edit-guard.js', matcher: null },
-  { name: 'huge-output-guard', file: 'huge-output-guard.js', matcher: null },
-  { name: 'commit-scope-guard', file: 'commit-scope-guard.js', matcher: null },
-  { name: 'cua-cursor-guard', file: 'cua-cursor-guard.js', matcher: /mcp_call|mcp__cua[_-]?driver__.*|^Bash$/ },
-  { name: 'risky-match-guard', file: 'risky-match-guard.js', matcher: null },
-  { name: 'win-path-guard', file: 'win-path-guard.js', matcher: /^Bash$/ },
+  { name: 'edit-guard', file: path.join(__dirname, 'edit-guard.js'), matcher: null },
+  { name: 'huge-output-guard', file: path.join(__dirname, 'huge-output-guard.js'), matcher: null },
+  { name: 'commit-scope-guard', file: path.join(__dirname, 'commit-scope-guard.js'), matcher: null },
+  { name: 'cua-cursor-guard', file: path.join(__dirname, 'cua-cursor-guard.js'), matcher: /mcp_call|mcp__cua[_-]?driver__.*|^Bash$/ },
+  { name: 'risky-match-guard', file: path.join(__dirname, 'risky-match-guard.js'), matcher: null },
+  { name: 'win-path-guard', file: path.join(__dirname, 'win-path-guard.js'), matcher: /^Bash$/ },
 ];
 
 function ledger(row) {
@@ -95,7 +95,7 @@ function main() {
 
   for (const g of GUARDS) {
     if (g.matcher && !g.matcher.test(tool)) continue;
-    const file = path.join(__dirname, g.file);
+    const file = g.file;
     if (!fs.existsSync(file)) { ledger(`skip-missing|${g.name}`); continue; }
     const r = spawnSync(process.execPath, [file], {
       input: raw,
