@@ -23,7 +23,29 @@ triggers:
 Domain navigator for visual design, UI craft, brand, color, typography, and mobile design.
 Activate when the user asks for a skill that shapes how something looks and feels.
 
-→ For the full catalogue across all domains: use `design-catalogue`.
+→ 本包能力与安装状态以根目录 `catalog.json`、`SKILLS-清单.md` 和当前宿主列出的技能为准。
+`design-catalogue` 并未随包提供，不把它作为必需的上级入口；“随包”不等于已安装或已加载。
+
+## 随包能力的优先路由
+
+| 当前任务 | 优先能力 | 交付与边界 |
+|----------|----------|------------|
+| 产品流程、界面规范、组件交接 | `frontend-design-ui-ux` | 输出设计规范；保留现有品牌与组件，不假称已实现或已委派 |
+| 按现有技术栈实现组件、页面 | `frontend-development` | 先读项目配置；示例依赖和框架不是迁移要求 |
+| 整页建站、视觉质量和收尾 | `design-taste-frontend` | 规则与脚本随核心包；可选素材缺失时照常评审，不引用不存在的素材 |
+| 现有界面打磨、排版修正 | `better-ui` / `better-typography` | 以现有视觉语言为准，局部修复而非无授权重设计 |
+| 设计语言、风格参考 | `distinctive-design-systems` / `awesome-design-md` | 提取可复用原则，不能凌驾于品牌、可用性或可访问性 |
+| 响应式、短屏和多尺寸预览 | `responsive-craft` | 检查宽度与高度；预览截图不代替真实交互、缩放或设备测试 |
+| 界面评审与确定性检测 | `impeccable` | 结合人工/浏览器结果；规则命中不是完整可访问性证明 |
+
+按需加载，不把整张表逐项运行。常见闭环：确认现有约束 → 只在需要时产出规范 → 实现局部变更 →
+真实浏览器走主流程与失败恢复 → 响应式/键盘复核 → 报告证据和未验证项。
+安装或更新技能须单独获得授权，不能为了完成设计任务自动修改本机客户端配置。
+`design-taste-frontend/assets/` 的同版本可选包合并及校验见根目录 `README-安装说明.md`；
+只需要规则、脚本或现有项目评审时，不必补装素材。
+
+下列“未随包提供”项目仅是上游索引中的可选参考，描述与数量不代表本包已验证的当前能力。
+只有用户确有需要并授权、且核实来源与当前宿主支持后，才提出对应安装步骤。
 
 ## When to use
 

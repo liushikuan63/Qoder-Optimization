@@ -411,6 +411,10 @@ test('offline components are optional archives without omission or overlap', () 
 
 test('design assets split without weakening core-only metadata or the archive union', () => withFixture(f => {
   f.put('skills/design-taste-frontend/SKILL.md', '---\nname: design-taste-frontend\ndescription: Frontend design guidance\n---\n# Design\n');
+  for (const file of ['LICENSE.txt', 'references/provenance.md', 'assets/LICENSE.txt']) {
+    const relative = 'skills/design-taste-frontend/' + file;
+    f.put(relative, fs.readFileSync(path.join(source, relative)));
+  }
   f.put('skills/design-taste-frontend/scripts/check.cjs', 'console.log("design rules");\n');
   f.put('skills/design-taste-frontend/assets/photos/sample.webp', 'fixture photo');
   f.put('skills/design-taste-frontend/assets/system.css', 'body { color: black; }\n');
@@ -420,7 +424,7 @@ test('design assets split without weakening core-only metadata or the archive un
   const next = metadataFor(f.root, { version: '0.2.9', date: '2026-11-29' });
   assert.ok(next.files['README.md'].includes('/v0.2.9/Qoder-Optimization-0.2.9-design-assets.zip'));
   assert.deepEqual(before.manifest.skills.find(skill => skill.name === 'design-taste-frontend'), {
-    name: 'design-taste-frontend', tier: 'library', files: 2, optionalAssets: 'design-assets',
+    name: 'design-taste-frontend', tier: 'library', files: 4, optionalAssets: 'design-assets',
   });
   commitFixture(f);
   const dest = path.join(f.base, 'split-design');
@@ -428,8 +432,9 @@ test('design assets split without weakening core-only metadata or the archive un
   assert.deepEqual(evidence.artifacts.map(artifact => artifact.name), [evidence.package + '.zip', evidence.package + '-design-assets.zip']);
   assert.ok(evidence.artifacts[0].files.includes('skills/design-taste-frontend/SKILL.md'));
   assert.ok(evidence.artifacts[0].files.includes('skills/design-taste-frontend/scripts/check.cjs'));
+  assert.ok(evidence.artifacts[0].files.includes('skills/design-taste-frontend/LICENSE.txt'));
   assert.ok(evidence.artifacts[0].files.every(file => !file.startsWith('skills/design-taste-frontend/assets/')));
-  assert.deepEqual(evidence.artifacts[1].files, ['skills/design-taste-frontend/assets/photos/sample.webp', 'skills/design-taste-frontend/assets/system.css']);
+  assert.deepEqual(evidence.artifacts[1].files, ['skills/design-taste-frontend/assets/LICENSE.txt', 'skills/design-taste-frontend/assets/photos/sample.webp', 'skills/design-taste-frontend/assets/system.css']);
   assert.equal(require('./verify-delivery.js').verifyDelivery(evidence, dest).verified, true);
   const core = path.join(f.base, 'core-only');
   assert.equal(f.exec('unzip', ['-q', path.join(dest, evidence.package + '.zip'), '-d', core]).status, 0);

@@ -52,6 +52,7 @@
   From code: import { resolveIcon, loadIndex } from './icons.mjs' gives the same resolver (the CLI only runs when this file is
   run directly).
 */
+import { createProfile, removeProfile } from './chrome-profile.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -505,7 +506,7 @@ async function measureCmd() {
     console.error(`${name}: --profile ${p} ${out ? 'leads outside the project folder' : 'is the project folder itself'}; using ${to} (a profile goes in the OS temp folder or the project's .taste-skill folder)`);
     return to;
   };
-  const profile = opt('profile') ? inProject(opt('profile'), 'icons') : path.resolve(defaultProfile());
+  const profileBase = opt('profile') ? inProject(opt('profile'), 'icons') : path.resolve(defaultProfile());
   const chromePath = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(p => p && fs.existsSync(p));
   if (!chromePath) { console.error('icons: no Chrome found (set CHROME_PATH)'); process.exit(1); }
   const seen = new Set(), items = [];
@@ -517,9 +518,9 @@ async function measureCmd() {
     const vb = (r.svg.match(/viewBox="([^"]+)"/) || [])[1];
     items.push({ key: a.icon, svg: r.svg.replace(/viewBox="[^"]+"/, `viewBox="${vb}"`), vb: vb.split(/\s+/).map(Number), x, y });
   }
-  fs.rmSync(profile, { recursive: true, force: true });
-  fs.mkdirSync(profile, { recursive: true });
-  const child = spawn(chromePath, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', 'about:blank'], { stdio: 'ignore' });
+  const profile = createProfile(profileBase);
+  const child = spawn(chromePath, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', 'about:blank'], { stdio: 'ignore', windowsHide: true });
+  const exited = new Promise(resolve => child.once('exit', resolve));
   const killChrome = () => { try { if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); else child.kill('SIGKILL'); } catch {} };
   try {
     let port = 0;
@@ -553,7 +554,18 @@ async function measureCmd() {
     idx.boxes = o;
     fs.writeFileSync(INDEX, JSON.stringify(idx, null, 1));
     console.log(`measured ${n} of ${items.length} colour marks (${hidden} skipped as implausible), written to index.json boxes`);
-  } finally { killChrome(); }
+  } finally {
+    killChrome();
+    // Windows can hold profile files briefly after the browser tree was terminated.
+    await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 4000))]);
+    for (let i = 0; i < 8; i++) {
+      try { removeProfile(profile); break; }
+      catch (error) {
+        if (i === 7) console.warn('icons: profile cleanup: ' + error.message);
+        else await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    }
+  }
 }
 
 /* ------------------------------------------------------------ scan: every icon a page names, fetched at once

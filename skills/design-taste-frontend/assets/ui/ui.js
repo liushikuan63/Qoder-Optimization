@@ -33,7 +33,7 @@
     in a .card beside the card's title (never over the panel, which a cropped fragment fills to its
     corners); in [data-ui-pause-host], or a .panel/.frame outside a card, 12px in from its bottom-right
     corner; with no panel, under the fragment. Not where the place already holds a .loop-pause. Under prefers-reduced-motion nothing
-    moves and no button is shown.
+    moves and no button is shown, including when that preference changes while the page is open.
   - A fragment's script never writes words of its own over the page's: every state it shows comes
     from the markup (data-* beside the text it changes) or from opts.
   Grounds: ui.grounds(document, fx) mounts the [data-fx] grounds of a page of cards. A still ground is
@@ -178,7 +178,8 @@ const titleOf = card => [...card.querySelectorAll('h3, .card__title')].find(t =>
   pausable(box, ctrl): the same pause button for anything else that moves on its own in a panel for
   more than about 5 s (an object from assets/objects, a moving ground): ctrl needs pause() and
   resume(). One button per place, shared by every loop in it. Returns a function that removes it.
-  Nothing is added under reduced motion (those hold still by themselves).
+  The button stays hidden under reduced motion (those hold still by themselves), then becomes
+  available if the preference clears; registration must survive that change.
   Where it goes, so it never covers what the panel shows (a cropped panel runs its UI into every corner):
   - in a .card with a title: beside the title, at the right of the card's text column (the title keeps
     44px clear for it); one button for the card;
@@ -187,7 +188,7 @@ const titleOf = card => [...card.querySelectorAll('h3, .card__title')].find(t =>
   - a fragment with no panel round it: under its bottom-right corner, in 44px kept free below it.
 */
 export function pausable(box, ctl) {
-  if (!box || reduced()) return () => {};
+  if (!box) return () => {};
   const explicit = box.matches('[data-ui-pause-host]');
   const card = explicit ? null : box.closest('.card');
   const title = card ? titleOf(card) : null;
@@ -237,6 +238,11 @@ export function pausable(box, ctl) {
       }
       box.append(btn);
     }
+    const onMotion = () => { btn.hidden = reduced(); };
+    onMotion();
+    reducedQuery?.addEventListener('change', onMotion);
+    const off = p.off;
+    p.off = () => { off(); reducedQuery?.removeEventListener('change', onMotion); };
     boxes.set(key, p);
   }
   p.ctls.add(ctl);
@@ -327,14 +333,9 @@ function hostListen(host, rec) {
     ui.loop(el, async api => { ... }, { still: () => showFinished(el) })
 */
 export function loop(root, cycle, { still, rest = 600, rootMargin = '0px', cycles, pause = true } = {}) {
+  let motionReduced = reduced();
   const show = () => { if (still) still(); tidy(root); };
-  const setHeld = on => root.classList.toggle('is-ui-held', on);
-  if (reduced()) {
-    setHeld(true);
-    show();
-    const none = () => {};
-    return { destroy: none, pause: none, resume: none, restart: none, hold: none };
-  }
+  const setHeld = on => root.classList.toggle('is-ui-held', on || motionReduced);
   const cyclesHost = root.closest('[data-ui-cycles]');
   const maxCycles = cycles || (cyclesHost ? Math.max(1, parseInt(cyclesHost.dataset.uiCycles, 10) || 2) : 0);
   let mode = isStill(root) ? 'held' : 'run';
@@ -344,7 +345,7 @@ export function loop(root, cycle, { still, rest = 600, rootMargin = '0px', cycle
   let gen = 0, cur = 0, began = 0, played = 0;     // gen moves on at every restart; cur is the cycle's own
   let stalled = false, warned = false;             // a cycle that waited off screen or paused is not measured
   const queue = [], aborts = new Set(), wake = [];
-  const active = () => visible && !paused && !document.hidden && !stopped;
+  const active = () => visible && !paused && !motionReduced && !document.hidden && !stopped;
   const flush = () => { if (!active()) return; while (queue.length) queue.shift()(); };
   const abort = why => { gen++; const fs = [...aborts]; aborts.clear(); queue.length = 0; fs.forEach(f => f(why)); };
   const kick = () => { while (wake.length) wake.shift()(); };
@@ -426,12 +427,39 @@ export function loop(root, cycle, { still, rest = 600, rootMargin = '0px', cycle
   document.addEventListener('visibilitychange', onVis);
   // effects inside the fragment (the voice orb) stop and start with it
   const inner = on => root.querySelectorAll('[data-fx-mounted]').forEach(el => { try { on ? el.__fx?.resume() : el.__fx?.pause(); } catch {} });
+  const syncPaused = () => {
+    const resting = paused || motionReduced;
+    root.classList.toggle('is-ui-paused', resting);
+    // A held fragment's inner effect (the voice orb) keeps its own still frame even when
+    // reduced motion clears. Only an automatic run owns permission to resume that effect.
+    inner(!resting && mode === 'run');
+    root.dispatchEvent(new CustomEvent('ui-pause', { detail: { paused: resting } }));
+  };
+  // A preference change aborts the current cycle before showing its finished picture. Keep the
+  // user's pause separate: clearing the OS preference must not resume a manually paused card.
+  const onMotion = () => {
+    motionReduced = reduced();
+    if (motionReduced) {
+      abort(AGAIN); began = 0; hovering = false;
+      if (mode === 'run' && rest > 0) needRest = true;
+      show();
+    }
+    setHeld(mode === 'held' && want <= 0);
+    syncPaused();
+    flush(); kick();
+  };
+  reducedQuery?.addEventListener('change', onMotion);
   const ctl = {
-    pause() { paused = true; if (began) { abort(AGAIN); began = 0; show(); if (mode === 'run' && rest > 0) needRest = true; } root.classList.add('is-ui-paused'); inner(false); root.dispatchEvent(new CustomEvent('ui-pause', { detail: { paused: true } })); },
-    resume() { paused = false; root.classList.remove('is-ui-paused'); inner(true); root.dispatchEvent(new CustomEvent('ui-pause', { detail: { paused: false } })); flush(); },
+    pause() {
+      if (stopped) return;
+      paused = true; abort(AGAIN); began = 0; show();
+      if (mode === 'run' && rest > 0) needRest = true;
+      syncPaused();
+    },
+    resume() { if (stopped) return; paused = false; syncPaused(); flush(); },
     /** from the top: a loop starts its cycle again at once; a held fragment plays it once */
     restart() {
-      if (stopped || paused) return;
+      if (stopped || paused || motionReduced) return;
       if (want > 0 && began && performance.now() - began < QUARTER) return;
       abort(AGAIN);
       needRest = false;
@@ -454,6 +482,7 @@ export function loop(root, cycle, { still, rest = 600, rootMargin = '0px', cycle
       stopped = true;
       io.disconnect();
       document.removeEventListener('visibilitychange', onVis);
+      reducedQuery?.removeEventListener('change', onMotion);
       abort(STOP);
       kick();
       unlisten();
@@ -468,7 +497,7 @@ export function loop(root, cycle, { still, rest = 600, rootMargin = '0px', cycle
     running: () => !stopped && mode === 'run',
     restart: () => ctl.restart(),
     hover(on) {
-      if (stopped || mode !== 'held') return;
+      if (stopped || motionReduced || mode !== 'held') return;
       hovering = on && !paused;
       if (hovering && want <= 0) { want = 1; kick(); }
       // leaving: the cycle under way plays to its end and rests on the finished picture
@@ -476,6 +505,7 @@ export function loop(root, cycle, { still, rest = 600, rootMargin = '0px', cycle
   };
   const unlisten = hostListen(hostOf(root), rec);
   setHeld(mode === 'held');
+  if (motionReduced) syncPaused();
   show();
   (async () => {
     for (;;) {
@@ -486,8 +516,10 @@ export function loop(root, cycle, { still, rest = 600, rootMargin = '0px', cycle
       try {
         await gate();   // a cycle starts only while the fragment is on screen and not paused: its first step clears the picture
         if (needRest) { await api.wait(rest); needRest = false; }
-        // the button appears when the picture starts to move; a loop with a cycle count stops by itself
-        if (mode === 'run' && pause && !maxCycles && !unpause) unpause = addPause(root, ctl);
+        // Finite loops can exceed five seconds too. Every automatic run gets a pause control;
+        // it is removed when the finite run has actually finished, not merely because it has a cap.
+        if (mode === 'run' && pause && !unpause) unpause = addPause(root, ctl);
+        await gate();   // joining an already-paused shared control may have paused this loop
         began = performance.now();
         t0 = began; planned = 0; lost = 0;
         untidy(root);
@@ -507,7 +539,10 @@ export function loop(root, cycle, { still, rest = 600, rootMargin = '0px', cycle
         }
         began = 0;
         want--;
-        if (mode === 'run' && maxCycles && ++played >= maxCycles) { mode = 'held'; want = 0; }
+        if (mode === 'run' && maxCycles && ++played >= maxCycles) {
+          mode = 'held'; want = 0;
+          if (unpause) { unpause(); unpause = null; }
+        }
         if (mode === 'held' && hovering) want = Math.max(want, 1);     // again while the pointer stays
         if (want <= 0) show();
       } catch (e) {

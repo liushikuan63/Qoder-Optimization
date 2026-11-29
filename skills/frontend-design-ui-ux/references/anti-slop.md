@@ -1,13 +1,15 @@
 # Anti-AI-Slop Reference
 
 Use this when committing to a direction (Step 2), locking the design language (Step 3), and running
-the Pre-Flight gate (Step 6). These are the patterns that make a design instantly readable as "AI
-generated." Ban them by default. A banned item is allowed ONLY if the brief explicitly asks for it
-AND `DESIGN.md` justifies it.
+the Pre-Flight gate (Step 6). These are prompts to question unsupported aesthetic defaults, not
+objective tests of authorship. User requirements, the existing brand, clear interaction conventions
+and accessibility take precedence. Record why a listed pattern fits instead of changing it just
+to avoid a label; a familiar font, color or layout is not by itself a defect.
 
 ## The slop test (apply at every gate)
 
-> Could someone look at this and say "an AI made that" with no doubt? Then it failed.
+> Identify the specific unmotivated choice and its effect on this product; revise that choice when
+> the brief and evidence support a better one.
 
 Two passes:
 
@@ -70,7 +72,7 @@ Vary the pattern family across a long page — at least a few distinct families,
 
 - Buzzwords: elevate, unleash, seamless, next-gen, transformative, revolutionize, powerful solution.
 - Fake names: John Doe, Jane Doe, Acme, Nexus, NovaCore, Flowbit.
-- Fake-precise filler numbers: `99.99%`, `10x`, `50%` with no source — use specific real-feeling values or none.
+- Unsupported claims such as `99.99%`, `10x`, `50%`: use verified values, clearly labeled fixtures, or omit them.
 - The **em-dash (—)** as a stylistic crutch — the single most common copy tell. Use a period or restructure.
 - Rule: write from the user's side; keep action vocabulary consistent through a flow ("Publish" → "Published").
 

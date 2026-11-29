@@ -26,10 +26,11 @@
   .taste-skill/chrome-perf.
   Exit code 1 when any check FAILs, 2 when the run timed out (partial results are printed).
 */
+import { createProfile, removeProfile } from './chrome-profile.mjs';
+import { createStaticHandler } from './local-static.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import zlib from 'node:zlib';
 import os from 'node:os';
 import { spawn, execFileSync } from 'node:child_process';
 
@@ -88,21 +89,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 const GZ = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.txt']);
 
 async function serve(root) {
-  const cache = new Map();
-  const srv = http.createServer((req, res) => {
-    let p = decodeURIComponent(req.url.split('?')[0]);
-    if (p.endsWith('/')) p += 'index.html';
-    const file = path.join(root, p);
-    if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end('not found'); return; }
-    const ext = path.extname(file).toLowerCase();
-    const h = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' };
-    let body = fs.readFileSync(file);
-    if (GZ.has(ext) && /gzip/.test(req.headers['accept-encoding'] || '')) {
-      if (!cache.has(file)) cache.set(file, zlib.gzipSync(body, { level: 6 }));
-      body = cache.get(file); h['Content-Encoding'] = 'gzip';
-    }
-    res.writeHead(200, h); res.end(body);
-  });
+  const srv = http.createServer(createStaticHandler(root, { mime: MIME, gzip: GZ }));
   for (let port = PORT0; port <= PORT0 + 9; port++) {
     const ok = await new Promise(r => { srv.once('error', () => r(false)); srv.listen(port, '127.0.0.1', () => r(true)); });
     if (ok) return { srv, port };
@@ -380,10 +367,7 @@ const inProject = (p, name) => {
 // a fresh profile folder per run (a reused one can still be locked by the Chrome just closed); removed once Chrome has exited
 // default profile folder: --profile, else $TASTE_SKILL_TMP/chrome/perf, else a folder under the system temp dir
 const profileBase = path.resolve(profileArg ? inProject(profileArg, 'perf') : (process.env.TASTE_SKILL_TMP ? path.join(process.env.TASTE_SKILL_TMP, 'chrome', 'perf') : path.join(os.tmpdir(), 'taste-skill-perf')));
-fs.mkdirSync(profileBase, { recursive: true });
-for (const d of fs.readdirSync(profileBase)) if (/^run-\d+$/.test(d)) { try { fs.rmSync(path.join(profileBase, d), { recursive: true, force: true }); } catch { /* another run, or locked */ } }
-const profile = path.join(profileBase, 'run-' + process.pid);
-fs.mkdirSync(profile, { recursive: true });
+const profile = createProfile(profileBase);
 const portFile = path.join(profile, 'DevToolsActivePort');
 const loadBefore = await hostLoad();
 const child = spawn(findChrome(), ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
@@ -424,7 +408,7 @@ try {
 } finally {
   clearTimeout(guard); kill(); if (srvObj) srvObj.srv.close();
   await Promise.race([exited, sleep(4000)]);
-  for (let i = 0; i < 8; i++) { try { fs.rmSync(profile, { recursive: true, force: true }); break; } catch { await sleep(500); } }
+  for (let i = 0; i < 8; i++) { try { removeProfile(profile); break; } catch { await sleep(500); } }
 }
 loadAfter = await hostLoad(800);
 const load = Math.max(loadBefore, loadAfter);

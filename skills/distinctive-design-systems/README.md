@@ -61,10 +61,10 @@ cp -r ~/.ai-skills/skills/design-systems/distinctive-design-systems ~/.claude/sk
 
 ## Related Skills
 
-- [design-system-components](../design-system-components/) — CVA component patterns and Surface primitives
-- [loading-state-patterns](../loading-state-patterns/) — Skeleton loaders matching your aesthetic
-- [design-system-creation](../../meta/design-system-creation/) — Complete design system workflow
+- [frontend-design-ui-ux](../frontend-design-ui-ux/SKILL.md) — Design specifications and component states
+- [frontend-development](../frontend-development/SKILL.md) — Implementation in the project's existing stack
+- [responsive-craft](../responsive-craft/SKILL.md) — Responsive behavior and browser verification
 
 ---
 
-Part of the [Design Systems](..) skill category.
+See the [skill catalog](../../SKILLS-清单.md) for other available design capabilities.

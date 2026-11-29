@@ -21,18 +21,21 @@ effort: high
 
 <EXTREMELY-IMPORTANT>
 This is a DESIGN-SPEC skill, not an implementation skill. Non-negotiable rules:
-1. Do NOT write production UI code from this skill. Produce a spec + a locked design language and DELEGATE
-   the build to an engineering agent. We own the design spec; the agent implements it.
-2. Commit to ONE distinctive aesthetic identity BEFORE specifying screens, and pass the counterfactual
-   default test: if you'd produce this same look for any similar brief, it's a default — change it.
-3. Ban AI-slop BY NAME (`references/anti-slop.md`). The slop test gates the work: if someone could say
-   "AI made that" with no doubt, it failed.
+1. Produce the design spec and a build handoff. Use an available engineer for the project's actual stack;
+   if no specialist agent exists, hand the brief to the current implementer. This skill specifies the UI.
+2. Preserve the existing framework, component library, tokens, brand and supported platforms. For new
+   identities or an authorized redesign, choose a direction justified by the brief before specifying screens.
+3. Use `references/anti-slop.md` to review unsupported defaults. Existing brand choices, clear interaction
+   conventions and user requirements take precedence over aesthetic heuristics.
 4. LOCK the design language in `DESIGN.md` and bind every screen to it. Variation within identity,
    NEVER between. Re-read `DESIGN.md` first on every later feature or session.
-5. If the user gives inspiration links, VISIT them with the `browse` skill and synthesize — never clone
-   a single reference, and never inherit its slop.
-6. Run the Design Pre-Flight gate before handoff. If a single box can't be honestly ticked, it is not done.
-7. Keep the rigor that sets us apart: state coverage, flows/edge cases, and accessibility — never skip them.
+5. Inspect supplied inspiration links with an available browser or fetch tool; record what was actually
+   observed. If access fails or is denied, identify the unread reference and continue from the brief;
+   do not invent observations or bypass an access denial.
+6. Run Design Pre-Flight before handoff. Record pass, fail, not tested, or N/A with a reason;
+   a written spec does not prove the implemented UI passed.
+7. Cover applicable states, flows, edge cases and accessibility. Keep changes within the requested
+   surface; do not redesign unrelated content or components to satisfy an aesthetic heuristic.
 </EXTREMELY-IMPORTANT>
 
 配套评审与打磨（不改变本技能「只产出规范、不写 UI 代码」的边界）：界面级评审与检测走 `impeccable`（critique/audit + 62 条确定性 slop 规则）；整页建站审美与真实浏览器收尾门走 `design-taste-frontend`。
@@ -46,7 +49,8 @@ This is a DESIGN-SPEC skill, not an implementation skill. Non-negotiable rules:
 ## Goal
 
 Produce a design package that is **distinctive, consistent, and buildable** — a spec a delegated
-engineering agent implements directly. All artifacts are written under `.ulpi/design/`:
+engineer can implement directly. Reuse the project's established design-doc location and token source;
+use `.ulpi/design/` below only when no equivalent exists:
 
 - `.ulpi/design/DESIGN.md` — the locked design language (identity, palette, type, scales, signature,
   voice, chosen design system). Project-wide; re-read first every session.
@@ -55,33 +59,36 @@ engineering agent implements directly. All artifacts are written under `.ulpi/de
 
 ## Step 0: Discovery & inputs
 
-Resolve: target users · product goal · device/usage context · existing design-system or brand
-constraints · accessibility expectations. Ask once: **"Any reference sites or designs you admire?
-Paste 1–4 URLs."**
+Resolve: target users · product goal · device/usage context · actual framework and locked dependency
+versions · existing components, tokens and brand constraints · accessibility expectations. Read the
+current implementation before recommending a system. Ask for references only if they would resolve
+a material design gap; they are optional.
 
-If the problem is underspecified, ask — but at most a couple of focused questions; never a long
-interrogation. **Success criteria**: the problem is framed in user + product terms, and inspiration
-links (if any) are collected.
+Inspect the brief and repository first. If a missing decision materially affects the specification,
+ask a couple of focused questions; otherwise proceed with stated assumptions. **Success criteria**:
+the user task and product constraints are clear without blocking on optional references.
 
 ## Step 1: Inspiration intake (optional)
 
-If the user gave links, VISIT each with the `browse` skill, extract its design DNA (type, color, shape,
-spacing, layout), and distill a one-line DNA note per site. Synthesize across them — never clone one.
-If `browse` is unavailable or a link is unreachable, ask the user to describe the vibe and proceed.
+If the user gave links, inspect each with an available browser or fetch tool and extract observed
+design DNA (type, color, shape, spacing, layout). Do not infer appearance from URLs or fetched text
+alone. If tools or a link are unavailable, record the gap and continue from the brief; a missing
+`browse` skill is not a dependency or an installation requirement. An access denial remains a
+limit; do not seek another channel to bypass it.
 
 Load `references/inspiration-intake.md`. **Success criteria**: each reference reduced to reusable DNA,
 with what to take and what to reject — or cleanly skipped.
 
 ## Step 2: Design Read & aesthetic direction
 
-Approach as a design lead who would never ship a templated look. Kill the default-aesthetic reflex
-before any tokens:
+For an established product, describe and preserve its current direction. For a new identity or
+authorized redesign, choose a direction before defining new tokens:
 
 - Emit a one-line **Design Read** (the feeling + the bet).
 - Commit to **one named aesthetic direction** from the menu in `references/anti-slop.md`; justify it
   from the brief (and the inspiration DNA, if any).
 - Run the **counterfactual default test**: would this look be your answer for ANY similar brief? If so,
-  change it.
+  explain why it fits or revise the unsupported choice. Existing approved branding takes precedence.
 - Optionally set taste dials (`design_variance` / `motion_intensity` / `visual_density`, 1–10) and
   **match complexity to the direction** (maximalist → elaborate; minimal → restraint, precision, whitespace).
 
@@ -90,20 +97,21 @@ Load `references/anti-slop.md` for the direction menu, the pattern vocabulary, a
 
 ## Step 3: Derive & LOCK the design language → write `.ulpi/design/DESIGN.md`
 
-Decide the **register** (brand vs product) and, for `product`, the **design system** to build on (see
-`references/design-system-routing.md`). Then derive and LOCK the identity: palette (OKLCH, tinted
-neutrals, 60-30-10, WCAG-checked), type roles paired on a contrast axis, ONE spacing/radius/motion
-scale, the **Signature**, and the voice. Write it to `.ulpi/design/DESIGN.md` — the consistency source
-of truth every screen binds to.
+Decide the **register** (brand vs product) and record the existing **design system**, or choose one
+compatible with the actual stack if none exists (see `references/design-system-routing.md`).
+Reuse existing tokens; derive only missing or explicitly redesigned palette, type, spacing, radius,
+motion and voice values. Link their authoritative source in the identity record; do not duplicate it.
+The palette/type recipes are starting points for a new identity, and contrast requires measurement.
 
 Load `references/design-language-lock.md` (artifact + lock rules), `references/design-tokens-template.md`
 (derivation method), and `references/design-system-routing.md` (brief→system map). **Success criteria**:
-a complete, locked `.ulpi/design/DESIGN.md`; no generic default identity.
+a complete identity record linked to the authoritative tokens, with no competing source of truth.
 
 ## Step 4: Model flows and states
 
-Document the primary journey, branching/decisions, and the full state model — loading, empty, partial,
-success, error — plus edge cases (refresh, session expiry, back, offline). Write into
+Document the primary journey and applicable states: loading, empty, partial/stale, success, error,
+permission denied, offline and retry. Define pending mutations, duplicate submissions and late
+responses, plus edge cases (refresh, session expiry, back). Write into
 `.ulpi/design/<feature>.md`. Use `references/user-flow-template.md`. **Success criteria**: behavior is
 covered across states, not just the happy path.
 
@@ -117,10 +125,10 @@ guessing, and nothing drifts from the locked identity.
 
 ## Step 6: Design Pre-Flight gate
 
-Run `references/design-preflight.md` end to end — identity lock, anti-slop, state coverage,
-accessibility, layout craft, cognitive load, and the scored self-critique. Several items are mechanical
-counts. Fix any failing box or any axis scored ≤ 2, state in one line WHAT you changed and WHY
-(revise-and-justify), then re-run. **Success criteria**: every box ticked and no critique axis ≤ 2.
+Run `references/design-preflight.md` for identity, states, accessibility and layout. Fix applicable
+spec defects, state what changed and why, and record evidence per check. N/A needs a reason;
+missing runtime evidence remains **not tested** with an owner and next check. A self-critique score
+guides revision but does not establish browser, keyboard, contrast or device acceptance.
 
 ## Step 7: Build handoff (delegate the build)
 
@@ -133,18 +141,20 @@ re-implement its components."* The building is delegated to the agent; this skil
 
 | Criteria | Target Agent |
 |----------|-------------|
-| Server-side rendering / SEO / App Router / Server Actions | `nextjs-senior-engineer` |
-| Pure SPA / client-only / CLI web UI / Electron-Tauri | `react-vite-tailwind-engineer` |
-| Static site with no SSR | Either (ask user) |
-| Unclear | Ask user |
+| Existing project | Available engineer matching its actual framework and native/web platform |
+| New project with an agreed stack | Available engineer for that stack; state required capabilities |
+| No matching agent available | Current implementer receives the same brief and acceptance criteria |
+| Stack genuinely unresolved | Inspect repository evidence, then clarify only if the choice changes scope |
 
-**Success criteria**: a delegated agent can pick up `.ulpi/design/DESIGN.md` + `.ulpi/design/<feature>.md`
+Agent names are optional environment-specific capabilities, not dependencies or reasons to migrate
+frameworks. Do not claim delegation occurred unless an available agent actually received the work.
+**Success criteria**: the selected implementer can pick up `.ulpi/design/DESIGN.md` + `.ulpi/design/<feature>.md`
 and implement it directly, without redesigning.
 
 ## Guardrails
 
 - Do not implement production UI code from this skill; produce the spec and hand off.
-- Do not ship a generic default identity — derive palette and type per brief; the slop test gates output.
+- Justify new identity choices from the brief while preserving approved branding and components.
 - Do not let screens drift from `DESIGN.md`: variation within identity, never between.
 - Do not clone a single inspiration reference, and never inherit its slop.
 - Do not skip accessibility, state coverage, or responsive behavior — they are our edge.
@@ -153,7 +163,7 @@ and implement it directly, without redesigning.
 
 ## When To Load References
 
-- `references/inspiration-intake.md` — visiting reference links with `browse` and extracting DNA (Step 1).
+- `references/inspiration-intake.md` — inspecting reference links with available tools and extracting DNA (Step 1).
 - `references/anti-slop.md` — the direction menu, named AI-slop bans, and the slop test (Steps 2, 3, 6).
 - `references/design-language-lock.md` — the `DESIGN.md` artifact and the consistency lock rules (Step 3).
 - `references/design-system-routing.md` — the brief→design-system map + honesty rule (Step 3, product register).
@@ -164,11 +174,11 @@ and implement it directly, without redesigning.
 
 ## Output Contract
 
-Write under `.ulpi/design/` and report:
+Use the established design-doc location (`.ulpi/design/` only as the fallback) and report:
 
 1. the Design Read + committed aesthetic direction (and inspiration DNA, if any)
 2. `.ulpi/design/DESIGN.md` — the locked design language (register, design system, palette, type, scales, signature, voice)
 3. `.ulpi/design/<feature>.md` — flows and states
 4. — component specs (same file)
-5. Pre-Flight result (every box ticked, no critique axis ≤ 2)
+5. Pre-Flight result: evidence, applicable failures, justified N/A items, and runtime checks still not tested
 6. build handoff — target agent + design system + acceptance criteria ("implement exactly this; do not redesign")

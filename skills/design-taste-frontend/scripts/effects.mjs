@@ -32,6 +32,8 @@
   or other product page gets an empty deal (exit 0), so the caller places no effect (house rule: effects fit the trade). --quiet leaves out the focal grounds (meta "focal": true: a sphere,
   a beam, peaks), for slots that carry a big UI window, a screenshot or text.
 */
+import { createProfile, removeProfile } from './chrome-profile.mjs';
+import { createStaticHandler } from './local-static.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -368,16 +370,7 @@ function serve(a) {
   const port = parseInt(a.port ?? 5230, 10);
   if (port === 3000) die('serve: port 3000 is reserved; use 5200-5299');
   const root = path.resolve(a.root || ROOT);
-  const server = http.createServer((req, res) => {
-    let rel;
-    try { rel = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch (_) { res.writeHead(400).end(); return; }
-    let file = path.resolve(root, '.' + rel);
-    if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
-    if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
-    if (!fs.existsSync(file)) { res.writeHead(404, { 'content-type': 'text/plain' }).end('not found'); return; }
-    res.writeHead(200, { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store' });
-    fs.createReadStream(file).pipe(res);
-  });
+  const server = http.createServer(createStaticHandler(root, { mime: MIME }));
   server.listen(port, '127.0.0.1', () => console.log(`serving ${root} at http://localhost:${port}/  (gallery: /assets/effects/gallery.html)`));
 }
 
@@ -424,8 +417,7 @@ const inProject = (p, name) => {
 async function launch(a) {
   // default Chrome profile folder: --profile, else $TASTE_SKILL_TMP/chrome/<tool>-<pid>, else a fresh folder under the system temp dir
   const defaultProfile = () => process.env.TASTE_SKILL_TMP ? path.join(process.env.TASTE_SKILL_TMP, 'chrome', 'fx-' + process.pid) : path.join(os.tmpdir(), 'taste-skill-fx-' + process.pid);
-  const profile = a.profile && a.profile !== true ? inProject(a.profile, 'fx') : path.resolve(defaultProfile());
-  fs.mkdirSync(profile, { recursive: true });
+  const profile = createProfile(a.profile && a.profile !== true ? inProject(a.profile, 'fx') : path.resolve(defaultProfile()));
   const portFile = path.join(profile, 'DevToolsActivePort');
   try { fs.rmSync(portFile); } catch (_) { /* none */ }
   const w = +(a.w || 1440), h = +(a.h || 900);
@@ -449,6 +441,7 @@ async function launch(a) {
     if (child.exitCode == null) {
       try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (_) { try { child.kill(); } catch (_) { /* gone */ } }
     }
+    try { removeProfile(profile); } catch (error) { console.warn('effects: profile cleanup: ' + error.message); }
   };
   if (!port) { await close(null); die('Chrome did not start (no DevToolsActivePort)'); }
   const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();

@@ -27,16 +27,18 @@ Use `svh` for ~90% of cases. Use `dvh` only for elements that must track the exa
 
 ---
 
-## 2. Desktop-First Media Queries
+## 2. Gaps Between Fixed Widths and Breakpoints
 
 ```css
-/* AI trained on older code defaults to max-width */
+/* The fixed width overflows between 1025px and 1199px. */
 .container { width: 1200px; display: flex; }
 @media (max-width: 1024px) { .container { width: 100%; } }
 @media (max-width: 768px) { .container { flex-direction: column; } }
 ```
 
-Mobile loads all desktop styles then overrides. At intermediate widths, rules fight.
+The defect is the uncovered sizing range, not `max-width` itself. Both query directions are valid;
+preserve the project's convention and check widths between breakpoints. For new layouts, a fluid
+base with narrow-screen stacking is one option:
 
 ```css
 /* Mobile-first with min-width */
@@ -59,7 +61,9 @@ Mobile loads all desktop styles then overrides. At intermediate widths, rules fi
 .card__title { overflow-wrap: break-word; }
 ```
 
-Default flex item `min-width` is `auto` (content size), not `0`. Long text won't shrink below its content width.
+A flex item may retain a min-content width through `min-width: auto`. Diagnose which item must
+shrink; preserve intentional minimums, and combine a targeted `min-inline-size: 0` with wrapping
+or media constraints. Do not reset every flex/grid child indiscriminately.
 
 ```css
 .card__title {
@@ -80,7 +84,9 @@ This is invisible in DevTools unless content is dynamic (long usernames, URLs, t
 .sticky-header { position: sticky; top: 0; }  /* silently broken */
 ```
 
-Any ancestor with `overflow: hidden/scroll/auto` creates a scroll container, intercepting sticky.
+An ancestor with `overflow: hidden/scroll/auto` becomes a sticky scroll reference even if the user
+scrolls a different region. That is a defect only when the ancestor is unintended; tables and panels
+can intentionally contain their own sticky elements. Inspect the actual scroll owner before changing it.
 
 ```css
 /* Use overflow: clip instead — clips without creating scroll container */
@@ -277,10 +283,10 @@ h1 { font-size: clamp(1.5rem, 4vw, 3rem); }
 When reviewing AI-generated responsive code, check for:
 
 - [ ] `height: 100vh` — replace with `svh`/`dvh` + `vh` fallback
-- [ ] `max-width` media queries — indicates desktop-first
+- [ ] Fixed sizes or conflicting rules leave gaps between breakpoints; retain valid query conventions
 - [ ] Fixed pixel widths without `max-width` companion
-- [ ] `flex` children without `min-width: 0` (when content could be dynamic)
-- [ ] `overflow: hidden` on any parent of sticky/fixed element
+- [ ] Flex/grid content minimums causing unwanted overflow; use targeted shrinking/wrapping rules
+- [ ] An unintended scrolling ancestor changes the sticky reference (fixed has different containing-block rules)
 - [ ] `position: fixed` inside `transform` parent
 - [ ] Z-index values above 10 — probable stacking context confusion
 - [ ] Input font-size below 16px — iOS zoom trigger

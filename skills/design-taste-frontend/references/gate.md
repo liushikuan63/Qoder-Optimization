@@ -3,6 +3,26 @@
 A build is not finished while the checker still finds a FAIL it could fix. `scripts/gate.mjs` runs the
 checks that matter, lists what is open, and counts rounds, so a build iterates for real and still ends.
 
+## Qoder adaptation and evidence
+
+The upstream Stop hook is not installed by this package. Run the manual gate from the target project
+only when the full matching assets are available. A zero exit alone is insufficient: `OFF` and `DONE`
+also exit 0 without proving the checks passed. `PASS` exits 0, `FAIL`/`OPEN` exit 1, `ERROR` exits 2 and
+`SETUP` exits 3; `QUICK` is never final acceptance. `OPEN` means the automatic round budget ended with
+unresolved failures. Preserve the findings and continue authorized fixes or report the concrete blocker;
+do not reset counters or suppress failures to manufacture a pass. After an actual fix, validate the changed
+page with the relevant tests and document any new gate run. A checker crash or missing setup requires
+diagnosis before another attempt, not repeated unchanged retries. Screenshots and heuristic scores do
+not replace real primary-action, keyboard, failure/recovery, zoom and supported-browser checks.
+
+The upstream checker retains marketing-page aesthetics: it can flag a content-sized section or
+an intentionally motion-free page, and promotes `hero-enter` and `moment-none` to FAIL. These are
+style-dependent findings. When the brief or existing design justifies an exception, use the existing
+per-finding waiver procedure below, with the actual finding ID, target and reason; keep it visible in
+the report. Do not add unnecessary animation or fixed heights to clear it. The five-waiver limit still
+applies: if this kit does not fit the chosen surface, report that limitation and validate the surface's
+actual requirements instead of claiming a kit PASS or changing its counters and thresholds.
+
 ## Arm it
 
 At step 1, before any page exists:
@@ -88,8 +108,10 @@ node <skill>/scripts/gate.mjs --start index.html --kind <kind> --category "<what
   a hook block, the next finish on the unchanged page is allowed once without a round (a question to
   the user: the block says "just stop again"); other finishes on it block twice without a round
   ("nothing changed"), then each counts as one; a change starts that count again. Below the last
-  round: FAIL, fix, finish again. At the last round the gate says once "rounds used up": stop fixing,
-  put the open FAILs in the report, finish. Every later finish is allowed. A PASS, and the last
+  round: FAIL, fix, finish again. At the last round the gate says once "rounds used up" and ends its
+  automatic loop with OPEN; list the remaining FAILs. This upstream hook allowance is not a direction
+  to stop authorized engineering work: continue diagnosis and relevant verification under the Qoder
+  adaptation above. Every later hook finish is allowed. A PASS, and the last
   round's OPEN, rename `build.json` to `build.done.json`, so a later deal starts a build of its own.
 - **When the user ends it.** Only when the user tells you to stop, or to ship the page as it is:
   `gate.mjs --done "<what they said>"` (12+ characters) closes the build with their words: status
@@ -123,17 +145,19 @@ GATE: OFF (no build active)
 GATE: DONE (<the user's words>)      after --done
 ```
 
-PASS: finish. FAIL: fix what it lists and run it again. OPEN: stop fixing; the open FAILs and the waivers
-go in the report. QUICK: a look between rounds, never the last line of a build. SETUP (no page yet, a
+PASS: the configured checks passed; report their scope. FAIL: fix what it lists and run it again.
+OPEN: stop unchanged automated retries; report unresolved FAILs and waivers, then follow the Qoder
+adaptation above. QUICK: a look between rounds, never the last line of a build. SETUP (no page yet, a
 framework's source shell, a page that is not local): arm what a browser can open (`--start`, above) and
-run it again. ERROR (the checks themselves could not run) or OFF (no build armed here): put the line in
-the report and finish; do not rerun. Above the line: every open FAIL with where it is and the fix, every
+run it again. ERROR (the checks themselves could not run) or OFF (no build armed here): report that
+validation is incomplete; fix the specific cause or record the blocker before retrying. Above the line: every open FAIL with where it is and the fix, every
 waiver, the first WARNs. `--quick` (the checker at 1440 and 390, the layout check at 1440) is never a round. The crops are in
 `.taste-skill/gate/consistency`.
 
 ## As a hook
 
-In Claude Code the skill's own frontmatter adds the gate as a Stop hook once the skill is invoked. The
+The following describes upstream hook wiring; this Qoder skill's frontmatter does not install it. In
+the original Claude Code integration the frontmatter adds a Stop hook once the skill is invoked. The
 command is one POSIX `sh` line (Git Bash on Windows, `sh` on macOS and Linux) that runs the first
 `gate.mjs` it finds, in this order: `$CLAUDE_SKILL_DIR/scripts/`, `$CLAUDE_PLUGIN_ROOT/scripts/` and
 `$CLAUDE_PLUGIN_ROOT/skills/taste-skill/scripts/` (a plugin install), each only when the variable is

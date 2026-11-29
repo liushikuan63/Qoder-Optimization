@@ -49,6 +49,8 @@
   screen is as tall as consistency.mjs takes it: 1440x900, 1024x768, a tablet upright (820x1180,
   768x1024) and a phone (390x844), so a hero sized to the screen is shot as that device shows it.
 */
+import { createProfile, removeProfile } from './chrome-profile.mjs';
+import { createStaticHandler } from './local-static.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -94,15 +96,7 @@ if (!/^https?:\/\//i.test(url)) {
   const ups = Math.max(0, ...[...fs.readFileSync(file, 'utf8').matchAll(/(?:(?:src|href)\s*=\s*|\bfrom\s*|\bimport\s*\(?\s*|url\(\s*)["']?((?:\.\.\/)+)/g)].map((m) => m[1].length / 3));
   let root = path.dirname(file); for (let i = 0; i < ups; i++) root = path.dirname(root);
   if (rootArg) { root = path.resolve(rootArg); const rel = path.relative(root, file); if (rel.split(path.sep)[0] === '..' || path.isAbsolute(rel)) { console.error(`shoot: the page is not inside --root ${root}: ${file}`); process.exit(2); } }
-  server = http.createServer((req, res) => {
-    try {
-      let f = path.resolve(path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
-      if (f !== root && !f.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
-      if (fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
-      res.writeHead(200, { 'content-type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'content-length': fs.statSync(f).size, 'cache-control': 'no-store' });
-      fs.createReadStream(f).pipe(res);
-    } catch { res.writeHead(404); res.end('not found'); }
-  });
+  server = http.createServer(createStaticHandler(root, { mime: MIME }));
   const from = Number(opt('port', 5300)), to = from >= 5300 && from <= 5399 ? 5399 : from + 9;
   const port = await new Promise((res, rej) => {
     let p = from;
@@ -314,8 +308,7 @@ async function tilesOf(page, outDir, o) {
   return { view, ...v, line: `${view}: ${v.sections.length} sections, ${v.screens} screens, navH ${v.navH}, tiles ${v.sections.reduce((a, s) => a + s.tiles.length, 0)}; heights ${v.sections.map((s) => s.hScreens).join(' ')}` };
 }
 /* ---------------------------------------------------------------- Chrome */
-const profile = inProject(profileArg, 'shoot');
-fs.mkdirSync(profile, { recursive: true });
+const profile = createProfile(inProject(profileArg, 'shoot'));
 const portFile = path.join(profile, 'DevToolsActivePort');
 try { fs.rmSync(portFile); } catch { /* none */ }
 const child = spawn(findChrome(), ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run',
@@ -479,5 +472,6 @@ try {
   clearTimeout(guard);
   await sleep(400);
   kill();
+  try { removeProfile(profile); } catch (error) { console.warn('shoot: profile cleanup: ' + error.message); }
   server?.close();
 }

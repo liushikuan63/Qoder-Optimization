@@ -141,6 +141,7 @@ function scan(root, options = {}) {
   if (!fs.statSync(root).isDirectory()) throw new Error('package root must be a directory');
   const skills = skillNames(root);
   if (!skills.length) throw new Error('package contains no skills to check');
+  const skillSet = new Set(skills);
   const allowlist = loadAllowlist(root);
   const allowed = new Set(allowlist.map(entry => entry.skill + '\u0000' + entry.ref));
   // 发布包按设计不含 .github/（build-release.js 过滤掉它），仓库根含。只有扫描根**整体不含**
@@ -153,11 +154,14 @@ function scan(root, options = {}) {
   for (const skill of skills) {
     for (const file of skillMarkdownFiles(root, skill)) pending.push({ skill, file });
   }
-  // A visited set terminates cycles without silently truncating deep reference
-  // chains. Scope it by skill so each allowlist is applied to its own traversal.
+  // A linked skill owns its own relative paths and exemptions. Shared documents
+  // outside skills retain the caller's context; cycles still terminate per owner.
   while (pending.length) {
-    const { skill, file } = pending.pop();
-    const identity = skill + '\u0000' + fs.realpathSync(file);
+    const entry = pending.pop();
+    const file = fs.realpathSync(entry.file);
+    const local = path.relative(root, file).split(path.sep);
+    const skill = local[0] === 'skills' && skillSet.has(local[1]) ? local[1] : entry.skill;
+    const identity = skill + '\u0000' + file;
     if (seen.has(identity)) continue;
     seen.add(identity);
     filesScanned += 1;

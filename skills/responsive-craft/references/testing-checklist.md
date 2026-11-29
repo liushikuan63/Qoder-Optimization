@@ -1,6 +1,8 @@
 # Responsive Testing Checklist
 
-How to verify responsive design without a visual canvas. Organized from fastest to most thorough.
+Use the project's supported viewports and browsers. Record pass / fail / not tested / N/A (reason)
+with the actual viewport, zoom, state, action and observed result; unavailable browser/device checks
+remain not tested. This checklist provides focused checks, not a claim of complete WCAG conformance.
 
 ---
 
@@ -29,18 +31,19 @@ Click bars to jump to that breakpoint. Right-click to see the rule in source.
 
 ## Priority Viewport Widths
 
-Ranked by 2026 device market share and likelihood of catching issues:
+Example CSS viewport widths for coverage; prioritize the project's actual usage and supported range.
+Device model names and physical panel resolutions do not establish a browser's CSS viewport.
 
 | Priority | Width | Represents |
 |----------|-------|-----------|
-| 1 | 390px | iPhone 12-15 (most common iPhone) |
-| 2 | 360px | Most common Android |
-| 3 | 1920px | Dominant desktop (22% market share) |
+| 1 | 390px | Narrow phone viewport |
+| 2 | 360px | Narrow Android-sized viewport |
+| 3 | 1920px | Wide desktop viewport |
 | 4 | 768px | iPad / tablet breakpoint |
-| 5 | 1366px | Second most common desktop |
+| 5 | 1366px | Compact desktop viewport |
 | 6 | 375px | iPhone SE / older iPhones |
 | 7 | 1024px | Laptop / large tablet |
-| 8 | 320px | Smallest phone (~3% traffic, good stress test) |
+| 8 | 320px | Reflow/stress-test width |
 | 9 | 430px | iPhone Pro Max |
 | 10 | 1440px | Large laptop |
 
@@ -50,28 +53,36 @@ Width-only matrices miss low-height laptops. Pair widths with these heights:
 
 | Priority | Size | Represents |
 |----------|------|-----------|
-| 1 | 1366×768 | Most common laptop panel; the fold that breaks dashboards |
+| 1 | 1366×768 | Short laptop-like CSS viewport; useful for dashboard checks |
 | 2 | 1280×720 | Budget/older laptops and embedded webviews |
 | 3 | 1920×1080 | Desktop baseline |
 | 4 | 825×785 (or the actual embedded viewport) | Fixed-size agent/browser panels — measure, don't assume |
 
 Height-specific checks (run at each height above, in addition to the 10-point check):
 
-11. **First-screen operability** — primary CTA / search / submit `rect.bottom <= viewport height`; below the fold without a scroll affordance is a failure
-12. **No double scrollbars** — an independently scrolling region (table body, panel) plus page-level vertical overflow > 8px is a failure; constrain the region with `max-height: calc(100dvh - <chrome>)`
-13. **Declared legitimate overflow** — any remaining page vertical overflow > 8px must carry a written reason (e.g. stacked search form at narrow width); silent overflow is a failure
-14. **Height media queries** — compaction/orientation switches keyed on `max-height` (e.g. 800px) actually fire at 768/720; verify computed styles, not just screenshots
+11. **Reachable actions** — primary controls can be reached by keyboard and normal scrolling; fixed
+    overlays do not obscure focused controls. A long document need not fit above the fold.
+12. **Scroll ownership** — identify intentional page/table/panel scrolling. Fail accidental nested
+    traps or inaccessible content, not every pair of scrollbars. Bound app-shell regions by available
+    height when needed without clipping the rest of the page.
+13. **Overflow behavior** — inspect horizontal and vertical overflow, its content and scroll affordance.
+    A numeric threshold alone cannot distinguish normal document length from a layout defect.
+14. **Height media queries** — if the design uses compaction/orientation switches, verify their actual
+    activation and computed styles at short heights; do not add height rules solely for this checklist.
 
 ---
 
 ## The 10-Point Check (At Each Viewport)
 
-1. **No horizontal scroll** — any at all is a failure
+1. **No unintended page-level horizontal scroll** — intentional two-dimensional tables/maps or
+   carousels may scroll within a usable, clearly bounded region; surrounding content still reflows
 2. **Text overflow** — long words, URLs, usernames breaking containers
 3. **Images and media** — not overflowing, `max-width: 100%` applied
-4. **Touch targets** — 44px minimum on mobile viewports
+4. **Pointer targets** — WCAG 2.2 AA: 24 × 24 CSS px or a defined spacing/other exception;
+   aim for 44 × 44 CSS px for touch comfort. Do not mix CSS px with native pt/dp
 5. **Navigation** — reachable and usable at this width
-6. **Typography** — readable (16px min body), no clipping
+6. **Typography** — readable at the chosen font/size, no clipping, and remains usable when resized;
+   16 CSS px is a useful body-text starting point, not a universal WCAG threshold
 7. **Flex/grid wrapping** — wrapping where expected, not where it shouldn't
 8. **Positioned elements** — not overlapping or off-screen
 9. **Z-index stacking** — modals, dropdowns, tooltips rendering correctly
@@ -85,14 +96,17 @@ Height-specific checks (run at each height above, in addition to the 10-point ch
 |-----------|---------------|
 | **280px** (Galaxy Fold inner screen) | Overflow here usually signals a deeper problem |
 | **768x1024 portrait** | Tablets in portrait are often treated as desktop incorrectly |
-| **1366×768 / 1280×720 short laptop** | Fixed max-height tables + page overflow = double scrollbars; stacked filters push CTA below the fold |
-| **Browser zoom 200%** | WCAG 2.1 AA requirement. Text must reflow; containers must not overflow |
+| **1366×768 / 1280×720 short laptop** | Verify intended scroll owners, reachable actions and focus visibility when vertical space is limited |
+| **Text resize / zoom 200%** | SC 1.4.4: no loss of content or functionality; inspect actual text and controls |
+| **320 CSS px reflow / 400% at 1280 CSS px** | SC 1.4.10: vertical content avoids two-dimensional page scrolling, with applicable exceptions |
+| **Reduced motion** | State/progress remain understandable without non-essential motion |
+| **Keyboard focus** | Controls remain reachable and focus visible through sticky regions, overlays and responsive changes |
 | **RTL text** | If localizable, Arabic/Hebrew reverses all directional assumptions |
 | **Long unbreakable strings** | Email addresses, URLs, API keys. Use `overflow-wrap: break-word` |
 | **Missing images** | Does layout collapse? Does alt text overflow? |
 | **2560px+** | Content stretches; test max-width containers |
 | **Landscape phone** | Different safe area insets; often forgotten |
-| **iOS "Larger Text"** | System accessibility setting. `px` values ignore it; `rem` respects it |
+| **Browser/OS larger-text settings** | Verify actual behavior on supported browsers; `rem` alone does not guarantee support for every OS text setting |
 | **Keyboard open on mobile** | Fixed bottom elements get displaced |
 
 ---
@@ -126,10 +140,13 @@ for (const vp of viewports) {
 }
 ```
 
-First run creates baselines. Subsequent runs fail with a diff image when layout changes unexpectedly.
+Create/update expected screenshots deliberately using the project's snapshot workflow, then inspect
+them before accepting a baseline. A passing image comparison only proves agreement with that
+baseline. Exercise relevant actions, keyboard/focus, errors and recovery; check runtime errors too.
 
 ### Tier 3: Before Shipping (Real Devices)
-Spot check on actual devices:
+When supported devices are available, spot check on them and record the actual device/browser:
+Missing devices remain unverified; emulation and desktop browser checks do not prove native-device behavior.
 1. **iPhone (iOS Safari)** — most different from Chrome in viewport handling
 2. **Android phone (Chrome)** — 360-412px
 3. **iPad portrait** — 768px, often missed
@@ -185,3 +202,11 @@ Component: ProductCard
 ```
 
 This table takes 5 minutes and catches "what should happen at X width?" before writing CSS. It's the code-first equivalent of seeing all breakpoints on a canvas.
+
+## Standards and evidence
+
+Use [Resize Text](https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html),
+[Reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) and
+[Target Size](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) for the respective
+criteria and exceptions. Record screenshots together with executed interactions and measurements;
+file existence, decoding, lint or self-scoring does not establish visible quality.

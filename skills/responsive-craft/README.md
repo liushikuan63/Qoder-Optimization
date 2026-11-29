@@ -1,7 +1,9 @@
 # responsive-craft
 
 > Qoder 适配副本：上游 commit `4863701`（MIT，https://github.com/kylezantos/responsive-craft）。
-> 改动：description 压到 300 字符内；`scripts/preview.js` 在 Windows 用 `cmd /c start` 打开浏览器；`snapshot.js` 依赖 `dev-browser` CLI，本机未装，截图验收改用 browser-use。
+> 改动：Windows 浏览器启动不经过命令解释器；预览仅监听 `127.0.0.1`，不覆盖/删除项目 HTML；包含文件保留、畸形路径、越界链接及尺寸解析回归测试。自动化优先 `RESPONSIVE_PREVIEW_NO_OPEN=1` 和宿主内置浏览器。
+> `snapshot.js` 默认兼容 `dev-browser` CLI，也可通过 `--browser <Chrome/Edge可执行文件>`（或 `RESPONSIVE_BROWSER`）使用零额外依赖的 Node 原生 CDP；使用新 profile、随机回环端口和独立无头进程，结束后清理，不连接用户当前浏览器。iframe 预览不是物理设备、浏览器引擎或辅助技术测试。
+> 本地预览壳统一持有实时刷新连接；离开时关闭，恢复时重连。`--sizes 390x844,390x500,1366x768` 验证精确宽高，Scale 只改变显示比例。截图脚本通过 stdin 传递任务，兼容 Windows 命令入口；任一尺寸失败返回非零状态，并保留已成功的截图供诊断。
 
 A Claude Code skill for implementing responsive design across websites and web apps — from standard mobile-first layouts to complex patterns like sticky element coordination, independent scroll regions, responsive data tables, and dashboard layouts.
 
@@ -53,6 +55,7 @@ responsive-craft/
 │   ├── preview.js                       # Serves preview.html over HTTP, opens browser
 │   ├── preview.html                     # Multi-viewport iframe UI (dark theme, toolbar, scale toggle)
 │   ├── snapshot.js                      # Headless screenshots at every breakpoint
+│   ├── capture-chromium.js              # Isolated native Chromium capture, optional via --browser
 │   └── serve-static.js                  # Zero-dependency static server with live reload
 ├── references/
 │   ├── modern-css-patterns.md           # Container queries, clamp(), subgrid, :has(), viewport units, @layer
@@ -82,6 +85,32 @@ The preview tool:
 - Works with any dev server (Vite, Next.js, etc.) or static HTML files
 - Supports custom breakpoints via `--breakpoints` flag
 - Cleans up after itself on exit
+
+### Verified Snapshot Output
+
+Use Node.js 22.2+ (this repository tests Node.js 24) with an installed Chrome or Edge:
+
+```powershell
+node "skills/responsive-craft/scripts/snapshot.js" http://localhost:3000 --browser "C:/Program Files/Google/Chrome/Application/chrome.exe" --breakpoints 375,768 --height 900 --output "./snapshots"
+```
+
+Use the actual executable and installed skill paths. Add `--wait-for "[data-ready='true']"` only
+when the application supplies that visible readiness marker. Capture uses DOMContentLoaded rather
+than network idle; live SSE traffic is allowed. `--timeout` defaults to 30000 ms per capture
+(100–120000 ms, plus bounded cleanup). The fresh native profile has no existing login cookies.
+Without `--browser` or `RESPONSIVE_BROWSER`, the existing `dev-browser` provider is used.
+
+Images and reports are retained under `runs/<run-id>/`; the output root's `manifest.json` and
+HTML reports always describe the current run. Old reports are archived and old images preserved.
+PNG validation checks integrity and actual dimensions; a missing, malformed, wrong-size or failed
+capture returns nonzero, including partial runs. Native captures keep viewport width, capture full
+document height at scale 1, and record horizontal overflow in the manifest. Limits: 1–16 viewport
+widths and heights 1–8192 CSS px; full-page output at most 32000 px high, 64 megapixels and 128 MiB.
+
+For comparison, add `--before` to the first invocation and use the same target URL and capture
+settings for the second. A completed baseline manifest and matching PNG hashes are required;
+unrelated or unverifiable baselines return nonzero rather than producing a misleading comparison.
+Inspect the rendered screenshots and actual interactions; file validation is not visual acceptance.
 
 ## Install
 
