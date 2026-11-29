@@ -18,7 +18,8 @@
   the fractions given) and captures the viewport: <out>/<id>-<w>-<state>.png, a contact sheet per scene
   <out>/<id>-sheet.png (the 1440 row over the 390 row) and <out>/index.html. Chrome is launched with
   --headless=new --disable-gpu --use-angle=swiftshader --enable-unsafe-swiftshader, uses its own profile
-  under --profile (default: $TASTE_SKILL_TMP/chrome or the system temp dir) and is closed by its own PID.
+  in a fresh child under --profile (default: $TASTE_SKILL_TMP/chrome or the system temp dir), preserves that parent,
+  and removes only its own child after closing Chrome by its own PID.
 */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,6 +28,8 @@ import http from 'node:http';
 import zlib from 'node:zlib';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createStaticHandler } from '../../../scripts/local-static.mjs';
+import { createProfile, removeProfile } from '../../../scripts/chrome-profile.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DIR = path.resolve(HERE, '..');                   // assets/scenes
@@ -169,14 +172,7 @@ function sheet(rows, gap = 12, bg = [40, 40, 40]) {
 /* ------------------------------------------------------------------ server */
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.txt': 'text/plain' };
 function server(port, root = ROOT) {
-  const srv = http.createServer((req, res) => {
-    let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    if (p.endsWith('/')) p += 'index.html';
-    const file = path.join(root, p);
-    if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store' });
-    fs.createReadStream(file).pipe(res);
-  });
+  const srv = http.createServer(createStaticHandler(root, { mime: MIME }));
   return new Promise((resolve, reject) => { srv.on('error', reject); srv.listen(port, '127.0.0.1', () => resolve(srv)); });
 }
 
@@ -187,45 +183,69 @@ function findChrome() {
   if (!f) throw new Error('no Chrome found (set CHROME_PATH)');
   return f;
 }
-async function chrome(profile, W, H) {
-  fs.mkdirSync(profile, { recursive: true });
+async function chrome(parent, W, H) {
+  const profile = createProfile(parent);
   const portFile = path.join(profile, 'DevToolsActivePort');
-  try { fs.rmSync(portFile); } catch { /* none */ }
-  const child = spawn(findChrome(), ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
-    '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-    `--window-size=${W},${H}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
-  const kill = () => { if (child.exitCode != null) return; try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { try { child.kill(); } catch { /* gone */ } } };
-  let dport = null;
-  for (let i = 0; i < 150 && !dport; i++) { await sleep(100); try { dport = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
-  if (!dport) { kill(); throw new Error('Chrome did not start'); }
-  const ver = await (await fetch(`http://127.0.0.1:${dport}/json/version`)).json();
-  const ws = new WebSocket(ver.webSocketDebuggerUrl);
-  await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });
-  let id = 0; const pend = new Map(), subs = [];
-  ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } else subs.forEach(f => f(m)); });
-  const send = (method, params = {}, sessionId) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
-  const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
-  const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
-  const S = async (m, p) => { const r = await send(m, p, sessionId); if (r.error) throw new Error(`${m}: ${r.error.message}`); return r.result; };
-  const ev = async x => (await S('Runtime.evaluate', { expression: x, awaitPromise: true, returnByValue: true })).result.value;
-  const logs = [];
-  subs.push(m => {
-    if (m.sessionId !== sessionId) return;
-    if (m.method === 'Runtime.exceptionThrown') logs.push('exception: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0]);
-    if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) logs.push(`${m.params.type}: ${m.params.args.map(x => x.value ?? x.description ?? '').join(' ').slice(0, 220)}`);
-  });
-  await S('Page.enable'); await S('Runtime.enable');
-  let loaded = null;
-  subs.push(m => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired' && loaded) loaded(); });
-  const nav = async url => { const p = new Promise(r => { loaded = r; }); await S('Page.navigate', { url }); await Promise.race([p, sleep(20000)]); loaded = null; };
-  const close = async () => { try { await Promise.race([send('Browser.close'), sleep(3000)]); } catch { /* closing */ } await sleep(300); kill(); };
-  return { S, ev, nav, logs, close, kill };
+  let child, ws, launchError, cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return; cleaned = true;
+    try { ws?.close(); } catch { /* not connected */ }
+    if (child?.pid && child.exitCode === null) { try { if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); else process.kill(-child.pid, 'SIGKILL'); } catch { /* exited */ } }
+    try { removeProfile(profile); } catch (error) { console.error('shoot: profile cleanup:', error.message); process.exitCode = 1; }
+    process.removeListener('exit', cleanup);
+  };
+  process.once('exit', cleanup);
+  try {
+    child = spawn(findChrome(), ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
+      '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+      `--window-size=${W},${H}`, 'about:blank'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
+    child.once('error', error => { launchError = error; });
+    let dport = null;
+    for (let i = 0; i < 150 && !dport; i++) { await sleep(100); if (launchError) throw launchError; if (child.exitCode !== null) throw new Error('Chrome exited before startup'); try { dport = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
+    if (!dport) throw new Error('Chrome did not start');
+    const ver = await (await fetch(`http://127.0.0.1:${dport}/json/version`)).json();
+    ws = new WebSocket(ver.webSocketDebuggerUrl);
+    await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });
+    let id = 0; const pend = new Map(), subs = [];
+    ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } else subs.forEach(f => f(m)); });
+    const send = (method, params = {}, sessionId) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
+    const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
+    const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const S = async (m, p) => { const r = await send(m, p, sessionId); if (r.error) throw new Error(`${m}: ${r.error.message}`); return r.result; };
+    const ev = async x => { const r = await S('Runtime.evaluate', { expression: x, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
+    const logs = [];
+    subs.push(m => {
+      if (m.sessionId !== sessionId) return;
+      if (m.method === 'Runtime.exceptionThrown') logs.push('exception: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0]);
+      if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) logs.push(`${m.params.type}: ${m.params.args.map(x => x.value ?? x.description ?? '').join(' ').slice(0, 220)}`);
+    });
+    await S('Page.enable'); await S('Runtime.enable'); await S('Network.enable');
+    let loaded = null;
+    const documents = new Map();
+    subs.push(m => { if (m.sessionId === sessionId && m.method === 'Network.responseReceived' && m.params.type === 'Document') documents.set(m.params.loaderId, m.params); });
+    subs.push(m => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired' && loaded) loaded(); });
+    const nav = async url => {
+      let timer;
+      const complete = new Promise((resolve, reject) => { loaded = resolve; timer = setTimeout(() => reject(new Error('Page load timed out')), 20000); });
+      try {
+        const navigation = await S('Page.navigate', { url });
+        if (navigation.errorText) throw new Error(`Navigation failed: ${navigation.errorText}`);
+        await complete;
+        const frame = (await S('Page.getFrameTree')).frameTree.frame, response = documents.get(frame.loaderId);
+        if (!response || response.frameId !== frame.id) throw new Error('No main document HTTP response');
+        if (response.response.status >= 400) throw new Error(`HTTP ${response.response.status}: ${frame.url}`);
+      } finally { clearTimeout(timer); loaded = null; }
+    };
+    const close = async () => { try { await Promise.race([send('Browser.close'), sleep(3000)]); } catch { /* closing */ } await sleep(300); cleanup(); };
+    return { S, ev, nav, logs, close, kill: cleanup };
+  } catch (error) { cleanup(); throw error; }
 }
 
 /* ------------------------------------------------------------------ shoot */
 // default Chrome profile folder: --profile, else $TASTE_SKILL_TMP/chrome/<tool>-<pid>, else a fresh folder under the system temp dir
 const defaultProfile = () => process.env.TASTE_SKILL_TMP ? path.join(process.env.TASTE_SKILL_TMP, 'chrome', 'scenes-' + process.pid) : path.join(os.tmpdir(), 'taste-skill-scenes-' + process.pid);
 const profileOf = () => { const p = opt('profile'); return p && p !== true ? p : defaultProfile(); };
+const sceneReady = `new Promise(resolve => { const started = performance.now(); (function poll() { if (document.documentElement.dataset.scenesReady) resolve(true); else if (performance.now() - started > 8000) resolve(false); else setTimeout(poll, 50); })(); })`;
 async function cmdShoot() {
   const out = opt('out'); const profile = profileOf();
   if (!out || out === true) die('shoot: pass --out <dir>');
@@ -253,7 +273,7 @@ async function cmdShoot() {
           const url = page && page !== true ? page : `http://127.0.0.1:${port}/assets/scenes/${s.id}/demo.html`;
           c.logs.length = 0;
           await c.nav(url);
-          await c.ev(`new Promise(r => { const t = performance.now(); (function w() { if (document.documentElement.dataset.scenesReady || performance.now() - t > 8000) r(); else setTimeout(w, 50); })(); })`);
+          if (!await c.ev(sceneReady)) throw new Error('Scene readiness timed out');
           await c.ev('document.fonts ? document.fonts.ready.then(() => 1) : 1');
           await sleep(500);
           const geo = await c.ev(`(() => { const r = document.querySelector('[data-big-scene]'); if (!r) return null; const b = r.getBoundingClientRect(); return { top: b.top + scrollY, h: b.height, vh: innerHeight, live: r.classList.contains('is-live'), failed: r.dataset.bigSceneFailed || '' }; })()`);
@@ -299,8 +319,9 @@ async function cmdMake() {
   if (!html || html === true || !save || save === true) die('make: --html <path> --save <file.png> [--profile <dir>]');
   const port = +(opt('port', 5833));
   const srv = await server(port);
-  const c = await chrome(path.resolve(profile), 1200, 1200);
+  let c;
   try {
+    c = await chrome(path.resolve(profile), 1200, 1200);
     await c.nav(`http://127.0.0.1:${port}${html.startsWith('/') ? html : '/' + html}`);
     const data = await c.ev(`new Promise(r => { const t = performance.now(); (function w() { if (window.__out || window.__err) r(window.__out || null); else if (performance.now() - t > 240000) r(null); else setTimeout(w, 100); })(); })`);
     if (!data) {
@@ -311,7 +332,7 @@ async function cmdMake() {
       fs.writeFileSync(path.resolve(save), Buffer.from(data.split(',')[1], 'base64'));
       console.log(`saved ${save}` + (c.logs.length ? '\n' + c.logs.join('\n') : ''));
     }
-  } finally { await c.close(); srv.close(); }
+  } finally { await c?.close(); srv.close(); srv.closeAllConnections(); }
 }
 
 /* ------------------------------------------------------------------ probe (one scene, one progress, one expression) */
@@ -320,21 +341,25 @@ async function cmdProbe() {
   if (!only || only === true || !expr || expr === true) die('probe: --only <id> --p 0.5 --expr "<js>" [--profile <dir>] [--w 1440]');
   const port = +(opt('port', 5833)), w = +(opt('w', 1440)), H = w < 600 ? 844 : 900, p = +(opt('p', 0.5));
   const srv = await server(port);
-  const c = await chrome(path.resolve(profile), w, H);
+  let c;
   try {
+    c = await chrome(path.resolve(profile), w, H);
     await c.S('Emulation.setDeviceMetricsOverride', { width: w, height: H, deviceScaleFactor: 1, mobile: w < 600 });
     await c.nav(`http://127.0.0.1:${port}/assets/scenes/${only}/demo.html`);
-    await c.ev(`new Promise(r => { const t = performance.now(); (function w() { if (document.documentElement.dataset.scenesReady || performance.now() - t > 8000) r(); else setTimeout(w, 50); })(); })`);
+    if (!await c.ev(sceneReady)) throw new Error('Scene readiness timed out');
     await sleep(400);
     await c.ev(`(() => { const r = document.querySelector('[data-big-scene]'); const b = r.getBoundingClientRect(); scrollTo(0, Math.round(b.top + scrollY + ${p} * Math.max(0, b.height - innerHeight))); })()`);
     await sleep(700);
     console.log(JSON.stringify(await c.ev(`(() => { try { return (${expr}); } catch (e) { return 'error: ' + e.message; } })()`), null, 1));
     if (c.logs.length) console.log(c.logs.join('\n'));
-  } finally { await c.close(); srv.close(); }
+  } finally { await c?.close(); srv.close(); srv.closeAllConnections(); }
 }
 
-if (cmd === 'index') buildIndex();
-else if (cmd === 'shoot') cmdShoot();
-else if (cmd === 'make') cmdMake();
-else if (cmd === 'probe') cmdProbe();
-else die('usage: shoot.mjs index [--out <file|dir>] [--in-skill] | shoot --out <dir> [--profile <dir>] [--only ids] | probe --only <id> --p 0.5 --expr "<js>" --profile <dir> | make --html <path> --save <png> --profile <dir>');
+process.once('SIGINT', () => process.exit(130)); process.once('SIGTERM', () => process.exit(143));
+try {
+  if (cmd === 'index') buildIndex();
+  else if (cmd === 'shoot') await cmdShoot();
+  else if (cmd === 'make') await cmdMake();
+  else if (cmd === 'probe') await cmdProbe();
+  else die('usage: shoot.mjs index [--out <file|dir>] [--in-skill] | shoot --out <dir> [--profile <dir>] [--only ids] | probe --only <id> --p 0.5 --expr "<js>" --profile <dir> | make --html <path> --save <png> --profile <dir>');
+} catch (error) { console.error('shoot:', error.message); process.exitCode = 1; }

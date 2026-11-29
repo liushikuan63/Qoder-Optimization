@@ -15,7 +15,7 @@
   (Wochenendöffnungszeiten), which must break inside the column. --no-stress skips it.
   A file (or its folder, for index.html) is served from its folder over http on 127.0.0.1 (5770-5779),
   or from --root, a built site's folder, so its root-relative links (/style.css) resolve.
-  --profile: the Chrome profile, a folder of its own in the OS temp folder or the project's .taste-skill folder, never
+  --profile: a parent for a fresh temporary Chrome profile; existing files are preserved. Use the OS temp folder or the project's .taste-skill folder, never
   outside the project; a relative one that leads out of the current folder (../prof) is replaced, with a warning, by
   .taste-skill/chrome-layout-check.
   Exit code 1 when there is a finding.
@@ -26,6 +26,8 @@ import os from 'node:os';
 import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createStaticHandler } from '../../scripts/local-static.mjs';
+import { createProfile, removeProfile } from '../../scripts/chrome-profile.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -63,16 +65,7 @@ if (!/^https?:\/\//i.test(target)) {
   const MIME = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml',
     '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.gif': 'image/gif', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf',
     '.mp4': 'video/mp4', '.webm': 'video/webm', '.glb': 'model/gltf-binary', '.txt': 'text/plain', '.ico': 'image/x-icon' };
-  server = http.createServer((req, res) => {
-    try {
-      let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-      if (p.endsWith('/')) p += 'index.html';
-      const f = path.join(root, p);
-      if (!(f === root || f.startsWith(root + path.sep)) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end('not found'); return; }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-      res.end(fs.readFileSync(f));
-    } catch { res.writeHead(404); res.end('not found'); }
-  });
+  server = http.createServer(createStaticHandler(root, { mime: MIME }));
   let port = 0;
   for (let p = 5770; p <= 5779 && !port; p++) port = await new Promise(r => { server.once('error', () => r(0)); server.listen(p, '127.0.0.1', () => r(p)); });
   if (!port) { console.error('check: no free port in 5770-5779'); process.exit(2); }
@@ -105,42 +98,66 @@ const STRESS = String.raw`(async (maxChars) => {
   return { chars: len(), text: h1.textContent.replace(/\s+/g, ' ').trim() };
 })`;
 
-const profile = inProject(profileArg, 'layout-check');
-fs.mkdirSync(profile, { recursive: true });
+const profile = createProfile(inProject(profileArg, 'layout-check'));
 const portFile = path.join(profile, 'DevToolsActivePort');
-try { fs.rmSync(portFile); } catch { /* none */ }
 const [w0, h0] = sizes[0];
-const child = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
-  '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-  `--window-size=${w0},${h0}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
-const kill = () => { if (child.exitCode != null) return; try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { try { child.kill(); } catch { /* gone */ } } };
-const guard = setTimeout(() => { console.error('check: timed out'); kill(); process.exit(2); }, 240000);
+let child, ws, launchError, cleaned = false, closeBrowser = async () => {};
+const cleanup = () => {
+  if (cleaned) return; cleaned = true;
+  try { ws?.close(); } catch { /* not connected */ }
+  if (child?.pid && child.exitCode === null) { try { if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); else process.kill(-child.pid, 'SIGKILL'); } catch { /* exited */ } }
+  server?.close(); server?.closeAllConnections();
+  try { removeProfile(profile); } catch (error) { console.error('check: profile cleanup:', error.message); process.exitCode = 2; }
+};
+process.once('exit', cleanup);
+process.once('SIGINT', () => process.exit(130)); process.once('SIGTERM', () => process.exit(143));
+const guard = setTimeout(() => { console.error('check: timed out'); process.exit(2); }, 240000);
 
 let failed = false;
 const report = [];
 try {
+  child = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
+    '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    `--window-size=${w0},${h0}`, 'about:blank'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
+  child.once('error', error => { launchError = error; });
   let port = null;
-  for (let i = 0; i < 150 && !port; i++) { await sleep(100); try { port = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
+  for (let i = 0; i < 150 && !port; i++) { await sleep(100); if (launchError) throw launchError; if (child.exitCode !== null) throw new Error('Chrome exited before startup'); try { port = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
   if (!port) throw new Error('Chrome did not start');
   const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
-  const ws = new WebSocket(ver.webSocketDebuggerUrl);
+  ws = new WebSocket(ver.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });
   let id = 0; const pend = new Map(), subs = [];
   ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } else subs.forEach(f => f(m)); });
   const send = (method, params = {}, sessionId) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
+  closeBrowser = async () => {
+    try { await Promise.race([send('Browser.close'), sleep(1500)]); } catch { /* already closed */ }
+    for (let i = 0; i < 30 && child.exitCode === null; i++) await sleep(100);
+  };
   const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
   const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
   const S = async (m, p) => { const r = await send(m, p, sessionId); if (r.error) throw new Error(`${m}: ${r.error.message}`); return r.result; };
   const ev = async x => { const r = await S('Runtime.evaluate', { expression: x, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
   const errors = [];
   subs.push(m => { if (m.method === 'Runtime.exceptionThrown') errors.push((m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0]); });
-  await S('Page.enable'); await S('Runtime.enable');
+  await S('Page.enable'); await S('Runtime.enable'); await S('Network.enable');
+  const documents = new Map();
+  subs.push(m => { if (m.sessionId === sessionId && m.method === 'Network.responseReceived' && m.params.type === 'Document') documents.set(m.params.loaderId, m.params); });
   const snap = async file => { const { data } = await S('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(file, Buffer.from(data, 'base64')); };
   for (const [W, H] of sizes) {
     await S('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: W < 600 });
-    const loaded = new Promise(r => subs.push(m => { if (m.method === 'Page.loadEventFired') r(); }));
-    await S('Page.navigate', { url });
-    await Promise.race([loaded, sleep(20000)]);
+    let timer, listener;
+    const loaded = new Promise((resolve, reject) => {
+      listener = m => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired') resolve(); }; subs.push(listener);
+      timer = setTimeout(() => reject(new Error('Page load timed out')), 20000);
+    });
+    try {
+      const navigation = await S('Page.navigate', { url });
+      if (navigation.errorText) throw new Error(`Navigation failed: ${navigation.errorText}`);
+      await loaded;
+      const frame = (await S('Page.getFrameTree')).frameTree.frame, response = documents.get(frame.loaderId);
+      if (!response || response.frameId !== frame.id) throw new Error('No main document HTTP response');
+      if (response.response.status >= 400) throw new Error(`HTTP ${response.response.status}: ${frame.url}`);
+    } finally { clearTimeout(timer); subs.splice(subs.indexOf(listener), 1); }
     await ev(`new Promise(r => { const t = performance.now(); (function w() { if (document.documentElement.dataset.ready || performance.now() - t > 5000) r(); else setTimeout(w, 50); })(); })`);
     await ev('document.fonts ? document.fonts.ready.then(() => 1) : 1');
     await sleep(900);
@@ -174,14 +191,13 @@ try {
     }
     if (errors.length) { res.errors = [...errors]; errors.length = 0; }
   }
-  ws.close();
 } catch (e) {
   console.error('check:', e.message);
   failed = true;
 } finally {
   clearTimeout(guard);
-  kill();
-  server?.close();
+  await closeBrowser();
+  cleanup();
 }
 
 if (opt('json')) console.log(JSON.stringify(report, null, 1));
@@ -196,4 +212,4 @@ else for (const r of report) {
   if (r.errors) for (const e of r.errors) console.log(`  page error: ${e}`);
 }
 const n = report.reduce((a, r) => a + r.findings.length, 0);
-process.exit(failed ? 2 : n ? 1 : 0);
+process.exit(process.exitCode || (failed ? 2 : n ? 1 : 0));

@@ -2,6 +2,7 @@
 /*
   taste-skill backgrounds check.mjs - measures the contrast of the page ink (7:1) and the muted ink (4.5:1)
   on every ground, on every palette, from real pixels.
+  --profile selects a parent for a fresh temporary child; existing profiles and files are preserved.
 
     node assets/backgrounds/check.mjs --profile <profile-dir> [--palettes id,id] [--grounds mist,halo]
                                       [--lit sand,painting] [--json out.json] [--save dir] [--min-ink 7] [--min-muted 4.5] [--port 5967]
@@ -18,6 +19,8 @@ import zlib from 'node:zlib';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
+import { createStaticHandler } from '../../scripts/local-static.mjs';
+import { createProfile, removeProfile } from '../../scripts/chrome-profile.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.resolve(HERE, '..', '..');
@@ -37,7 +40,7 @@ const boxIds = Object.keys(zones);
 const wantGrounds = opt('grounds') ? String(opt('grounds')).split(',') : null;
 const lits = opt('lit') ? String(opt('lit')).split(',') : ['sand', 'painting'];
 const tokensOf = id => {
-  const css = execFileSync('node', [path.join(SKILL, 'scripts', 'start.mjs'), 'css', '--page', 'software', '--palette', id, '--type', 'hanken', '--radius', 'soft', '--history', path.join(path.resolve(profile), 'start-history.json')], { encoding: 'utf8' });   // the face does not matter here, only the --p-* colours; the history goes into the profile folder, not the page's .taste-skill
+  const css = execFileSync(process.execPath, [path.join(SKILL, 'scripts', 'start.mjs'), 'css', '--page', 'software', '--palette', id, '--type', 'hanken', '--radius', 'soft', '--history', path.join(prof, 'start-history.json')], { encoding: 'utf8', windowsHide: true });   // Only --p-* colours matter; history belongs to this run's child profile.
   const t = {};
   for (const m of css.matchAll(/--p-([a-z-]+):\s*(#[0-9a-fA-F]{3,8})/g)) t[m[1]] = m[2];
   return t;
@@ -73,45 +76,66 @@ const lum = (r, g, b) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 
 /* ---------------------------------------------------------------- Chrome */
-const findChrome = () => ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', process.env.CHROME_PATH, '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(p => p && fs.existsSync(p));
-const prof = path.resolve(profile); fs.mkdirSync(prof, { recursive: true });
-const portFile = path.join(prof, 'DevToolsActivePort'); try { fs.rmSync(portFile); } catch { /* none */ }
-const child = spawn(findChrome(), ['--headless=new', `--user-data-dir=${prof}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
-  '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=800,900', 'about:blank'], { stdio: 'ignore', windowsHide: true });
-const kill = () => { if (child.exitCode != null) return; try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { try { child.kill(); } catch { /* gone */ } } };
+const findChrome = () => [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(p => p && fs.existsSync(p));
 // the page is served over http on 127.0.0.1 (5965-5969, --port), never opened from file://
 const PORT = +opt('port', 5967);
-if (PORT < 5965 || PORT > 5969) { console.error('check: --port must be 5965-5969'); process.exit(1); }
+if (!Number.isInteger(PORT) || PORT < 5965 || PORT > 5969) { console.error('check: --port must be 5965-5969'); process.exit(1); }
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
-const srv = http.createServer((req, res) => {
-  const file = path.join(SKILL, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-  if (!file.startsWith(SKILL) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
-  res.writeHead(200, { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store' });
-  fs.createReadStream(file).pipe(res);
-});
-await new Promise((resolve, reject) => { srv.on('error', reject); srv.listen(PORT, '127.0.0.1', resolve); });
-const guard = setTimeout(() => { console.error('check: timed out'); kill(); process.exit(2); }, 25 * 60 * 1000);
+const srv = http.createServer(createStaticHandler(SKILL, { mime: MIME }));
+const prof = createProfile(path.resolve(profile)), portFile = path.join(prof, 'DevToolsActivePort');
+let child, ws, launchError, cleaned = false, closeBrowser = async () => {};
+const cleanup = () => {
+  if (cleaned) return; cleaned = true;
+  try { ws?.close(); } catch { /* not connected */ }
+  if (child?.pid && child.exitCode === null) { try { if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); else process.kill(-child.pid, 'SIGKILL'); } catch { /* exited */ } }
+  srv.close(); srv.closeAllConnections();
+  try { removeProfile(prof); } catch (error) { console.error('check: profile cleanup:', error.message); process.exitCode = 1; }
+};
+process.once('exit', cleanup);
+process.once('SIGINT', () => process.exit(130)); process.once('SIGTERM', () => process.exit(143));
+const guard = setTimeout(() => { console.error('check: timed out'); process.exit(2); }, 25 * 60 * 1000);
 
 const results = [];
 try {
+  await new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(PORT, '127.0.0.1', resolve); });
+  const executable = findChrome(); if (!executable) throw new Error('no Chrome found (set CHROME_PATH)');
+  child = spawn(executable, ['--headless=new', `--user-data-dir=${prof}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
+    '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=800,900', 'about:blank'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
+  child.once('error', error => { launchError = error; });
   let port = null;
-  for (let i = 0; i < 150 && !port; i++) { await sleep(100); try { port = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
+  for (let i = 0; i < 150 && !port; i++) { await sleep(100); if (launchError) throw launchError; if (child.exitCode !== null) throw new Error('Chrome exited before startup'); try { port = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
   if (!port) throw new Error('Chrome did not start');
   const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
-  const ws = new WebSocket(ver.webSocketDebuggerUrl);
+  ws = new WebSocket(ver.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });
   let id = 0; const pend = new Map(), subs = [];
   ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } else subs.forEach(f => f(m)); });
   const send = (method, params = {}, sessionId) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
+  closeBrowser = async () => {
+    try { await Promise.race([send('Browser.close'), sleep(1500)]); } catch { /* already closed */ }
+    for (let i = 0; i < 30 && child.exitCode === null; i++) await sleep(100);
+  };
   const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
   const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
   const S = async (m, p) => { const r = await send(m, p, sessionId); if (r.error) throw new Error(`${m}: ${r.error.message}`); return r.result; };
   const ev = async x => { const r = await S('Runtime.evaluate', { expression: x, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
-  await S('Page.enable'); await S('Runtime.enable');
+  await S('Page.enable'); await S('Runtime.enable'); await S('Network.enable');
+  const documents = new Map();
+  subs.push(m => { if (m.sessionId === sessionId && m.method === 'Network.responseReceived' && m.params.type === 'Document') documents.set(m.params.loaderId, m.params); });
   await S('Emulation.setDeviceMetricsOverride', { width: 800, height: 900, deviceScaleFactor: 1, mobile: false });
-  const loaded = new Promise(r => subs.push(m => { if (m.method === 'Page.loadEventFired') r(); }));
-  await S('Page.navigate', { url: `http://127.0.0.1:${PORT}/assets/backgrounds/check.html` });
-  await Promise.race([loaded, sleep(15000)]);
+  let loadTimer;
+  const loaded = new Promise((resolve, reject) => {
+    subs.push(m => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired') resolve(); });
+    loadTimer = setTimeout(() => reject(new Error('Page load timed out')), 15000);
+  });
+  try {
+    const navigation = await S('Page.navigate', { url: `http://127.0.0.1:${PORT}/assets/backgrounds/check.html` });
+    if (navigation.errorText) throw new Error(`Navigation failed: ${navigation.errorText}`);
+    await loaded;
+    const frame = (await S('Page.getFrameTree')).frameTree.frame, response = documents.get(frame.loaderId);
+    if (!response || response.frameId !== frame.id) throw new Error('No main document HTTP response');
+    if (response.response.status >= 400) throw new Error(`HTTP ${response.response.status}: ${frame.url}`);
+  } finally { clearTimeout(loadTimer); }
   await sleep(300);
 
   for (const pid of palIds) {
@@ -159,11 +183,10 @@ try {
     }
     process.stderr.write(`${pid} `);
   }
-  try { await Promise.race([send('Browser.close'), sleep(3000)]); } catch { /* closing */ }
 } catch (e) {
   console.error('check:', e.message); process.exitCode = 1;
 } finally {
-  clearTimeout(guard); await sleep(300); kill(); srv.close();
+  clearTimeout(guard); await closeBrowser(); cleanup();
 }
 
 /* ---------------------------------------------------------------- report */

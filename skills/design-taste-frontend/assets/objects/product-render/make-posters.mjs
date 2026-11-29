@@ -29,6 +29,7 @@
   A CPU renders a big product slowly: one to four minutes a variant for 60-90 parts. Each variant is
   written as soon as it is made, so a run cut short by --timeout (minutes, default 30) keeps the ones done.
   --quiet leaves out the file lines.
+  --profile is a parent for a temporary child profile; that parent and its existing files are preserved.
 */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,6 +38,8 @@ import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from './build.js';
+import { createStaticHandler } from '../../../scripts/local-static.mjs';
+import { createProfile, removeProfile } from '../../../scripts/chrome-profile.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');              // assets/objects: ../_print-core resolves
@@ -72,12 +75,7 @@ if (bad || opt('check')) process.exit(bad ? 1 : 0);
 
 // 2. the posters and stills, in a headless Chrome
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.css': 'text/css' };
-const server = http.createServer((req, res) => {
-  const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-  if (!p.startsWith(root) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
-  res.writeHead(200, { 'content-type': MIME[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' });
-  fs.createReadStream(p).pipe(res);
-});
+const server = http.createServer(createStaticHandler(root, { mime: MIME }));
 let port = +opt('port', 5905);
 for (let i = 0; ; i++) {
   if (port === 3000) port++;
@@ -96,31 +94,45 @@ function findChrome() {
 }
 // default Chrome profile folder: --profile, else $TASTE_SKILL_TMP/chrome/<tool>-<pid>, else a fresh folder under the system temp dir
 const defaultProfile = () => process.env.TASTE_SKILL_TMP ? path.join(process.env.TASTE_SKILL_TMP, 'chrome', 'posters-' + process.pid) : path.join(os.tmpdir(), 'taste-skill-posters-' + process.pid);
-const profile = path.resolve(opt('profile', defaultProfile()));
-fs.mkdirSync(profile, { recursive: true });
+const profile = createProfile(path.resolve(opt('profile', defaultProfile())));
 const portFile = path.join(profile, 'DevToolsActivePort');
-try { fs.rmSync(portFile); } catch { /* none */ }
-const child = spawn(findChrome(), ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
-  '--disable-extensions', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=900,900', 'about:blank'], { stdio: 'ignore', windowsHide: true });
-console.log(`chrome pid ${child.pid}, port ${port}`);
-const kill = () => { if (child.exitCode != null) return; try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { try { child.kill(); } catch { /* gone */ } } };
-process.on('SIGINT', () => { kill(); process.exit(130); });
-process.on('SIGTERM', () => { kill(); process.exit(143); });
-const guard = setTimeout(() => { console.error('make-posters: timed out'); kill(); process.exit(2); }, (+opt('timeout', 30) + 0.5) * 60 * 1000);
+let child, ws, launchError, cleaned = false, closeBrowser = async () => {};
+const cleanup = () => {
+  if (cleaned) return; cleaned = true;
+  try { ws?.close(); } catch { /* not connected */ }
+  if (child?.pid && child.exitCode === null) { try { if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); else process.kill(-child.pid, 'SIGKILL'); } catch { /* exited */ } }
+  server.close(); server.closeAllConnections();
+  try { removeProfile(profile); } catch (error) { console.error('make-posters: profile cleanup:', error.message); process.exitCode = 1; }
+};
+process.once('exit', cleanup);
+process.once('SIGINT', () => process.exit(130)); process.once('SIGTERM', () => process.exit(143));
+const guard = setTimeout(() => { console.error('make-posters: timed out'); process.exit(2); }, (+opt('timeout', 30) + 0.5) * 60 * 1000);
 let code = 0;
 try {
+  child = spawn(findChrome(), ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
+    '--disable-extensions', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=900,900', 'about:blank'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
+  child.once('error', error => { launchError = error; });
+  console.log(`chrome pid ${child.pid}, port ${port}`);
   let dp = null;
-  for (let i = 0; i < 150 && !dp; i++) { await sleep(100); try { dp = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
+  for (let i = 0; i < 150 && !dp; i++) { await sleep(100); if (launchError) throw launchError; if (child.exitCode !== null) throw new Error('Chrome exited before startup'); try { dp = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
   if (!dp) throw new Error('Chrome did not start');
   const ver = await (await fetch(`http://127.0.0.1:${dp}/json/version`)).json();
-  const ws = new WebSocket(ver.webSocketDebuggerUrl);
+  ws = new WebSocket(ver.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });
-  let id = 0; const pend = new Map();
-  ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } });
+  let id = 0; const pend = new Map(), subs = [];
+  ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } else subs.forEach(f => f(m)); });
   const send = (method, params = {}, sessionId) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
+  closeBrowser = async () => {
+    try { await Promise.race([send('Browser.close'), sleep(1500)]); } catch { /* already closed */ }
+    for (let i = 0; i < 30 && child.exitCode === null; i++) await sleep(100);
+  };
   const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
   const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
-  const ev = async x => { const r = await send('Runtime.evaluate', { expression: x, awaitPromise: true, returnByValue: true }, sessionId); return r.result?.result?.value; };
+  const S = async (method, params) => { const r = await send(method, params, sessionId); if (r.error) throw new Error(`${method}: ${r.error.message}`); return r.result; };
+  const ev = async x => { const r = await S('Runtime.evaluate', { expression: x, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result?.value; };
+  await S('Page.enable'); await S('Network.enable');
+  const documents = new Map();
+  subs.push(m => { if (m.sessionId === sessionId && m.method === 'Network.responseReceived' && m.params.type === 'Document') documents.set(m.params.loaderId, m.params); });
   for (const s of specs) {
     const rel = path.relative(root, path.resolve(s)).split(path.sep).join('/');
     const spec = JSON.parse(fs.readFileSync(s, 'utf8'));
@@ -133,7 +145,19 @@ try {
       if (opt('legacy') && bi === 0) qs.set('legacy', '1');
       qs.set('variants', batch.join(','));
       for (const k of ['grounds', 'px']) if (typeof opt(k) === 'string') qs.set(k, opt(k));
-      await send('Page.navigate', { url: `http://127.0.0.1:${port}/product-render/make-posters.html?${qs}` }, sessionId);
+      let loadTimer, listener;
+      const loaded = new Promise((resolve, reject) => {
+        listener = m => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired') resolve(); }; subs.push(listener);
+        loadTimer = setTimeout(() => reject(new Error('Page load timed out')), 20000);
+      });
+      try {
+        const navigation = await S('Page.navigate', { url: `http://127.0.0.1:${port}/product-render/make-posters.html?${qs}` });
+        if (navigation.errorText) throw new Error(`Navigation failed: ${navigation.errorText}`);
+        await loaded;
+        const frame = (await S('Page.getFrameTree')).frameTree.frame, response = documents.get(frame.loaderId);
+        if (!response || response.frameId !== frame.id) throw new Error('No main document HTTP response');
+        if (response.response.status >= 400) throw new Error(`HTTP ${response.response.status}: ${frame.url}`);
+      } finally { clearTimeout(loadTimer); subs.splice(subs.indexOf(listener), 1); }
       let state = null;
       while (Date.now() - t0 < +opt('timeout', 30) * 60 * 1000) { await sleep(500); state = await ev('document.documentElement.dataset.ready || ""'); if (state) break; }
       if (state !== '1') { code = 1; console.log(`${s} ${batch.join(',') || 'legacy'}: nothing made (${state ? await ev('window.__posterError') : 'timed out'})`); break; }
@@ -164,6 +188,6 @@ try {
   }
 } catch (e) { code = 1; console.error(e.message); }
 clearTimeout(guard);
-kill();
-server.close();
-process.exit(code);
+await closeBrowser();
+cleanup();
+process.exit(process.exitCode || code);
