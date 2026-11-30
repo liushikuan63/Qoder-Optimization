@@ -3,7 +3,7 @@
 **An opt-in toolkit for making Qoder workflows more repeatable and verifiable.** It adds rules, on-demand skills, hooks, commands, scripts, and MCP templates through Qoder's extension points; it does not modify Qoder itself.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.3.0-blue.svg)](VERSION)
+[![Version](https://img.shields.io/badge/version-0.3.1-blue.svg)](VERSION)
 [![Node](https://img.shields.io/badge/node-24-brightgreen.svg)](https://nodejs.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20(primary)-lightgrey.svg)](#requirements-and-limits)
 
@@ -24,6 +24,7 @@ Starting with v0.2.9, frontend design materials are in an optional `*-design-ass
 
 | Version | Released | Highlights | Download |
 |---|---|---|---|
+| 0.3.1 | 2026-11-30 | 66 general-purpose skills added (verification, browser forensics, deployment and legacy Java, data routing); sanitized descriptions and unique triggers; catalog grows to 411 entries | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.1/Qoder-Optimization-0.3.1.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.1) |
 | 0.3.0 | 2026-11-30 | Frontend design guidance and tooling overhaul; safer preview/screenshot CLIs, audited assets and Windows launcher; license provenance and release checks | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.0/Qoder-Optimization-0.3.0.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.0) |
 | 0.2.9 | 2026-11-29 | Slim core with optional same-version frontend design assets; three-way archive and evidence checks, merge-before-install and baseline-safe add-on updates | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.2.9/Qoder-Optimization-0.2.9.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.9) |
 | 0.2.8 | 2026-11-29 | Windows ACL subprocess isolation and safe failure diagnostics; includes the trigger, hook-upgrade and transactional MCP safeguards from 0.2.7 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.2.8/Qoder-Optimization-0.2.8.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.8) |
@@ -232,6 +233,7 @@ MIT; see [LICENSE](LICENSE). This is an unofficial community project and is not 
 
 | 版本 | 发布日期 | 主要内容 | 下载 |
 |---|---|---|---|
+| 0.3.1 | 2026-11-30 | 纳入 66 个跨域通用技能（验证/证据、浏览器取证、部署与遗留 Java、数据路由）；脱敏描述与触发短语去重；catalog 增至 411 条目 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.1/Qoder-Optimization-0.3.1.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.1) |
 | 0.3.0 | 2026-11-30 | 全面完善前端设计指南与素材工具；加固预览、截图及浏览器生命周期；补齐许可证溯源和发布校验 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.0/Qoder-Optimization-0.3.0.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.0) |
 | 0.2.9 | 2026-11-29 | 设计素材独立可选包，核心保留规则与脚本；补齐三分区证据校验、同版本合并与安全补装 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.2.9/Qoder-Optimization-0.2.9.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.9) |
 | 0.2.8 | 2026-11-29 | 隔离 Windows ACL 子进程并补齐安全失败诊断，包含 0.2.7 的触发稳定性、hook 升级与 MCP 事务保护 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.2.8/Qoder-Optimization-0.2.8.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.8) |
@@ -446,7 +448,7 @@ These repositories target different clients; their rules, skills, hooks and inst
 <!-- offline-bundle:start -->
 ### Optional offline bundle / 可选离线附件
 
-The core ZIP excludes MCP offline binaries. Download the [offline bundle](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.0/Qoder-Optimization-0.3.0-offline.zip) only when needed; verify its separate .sha256 and extract both ZIPs into the same directory. Links become available when that version is published.
+The core ZIP excludes MCP offline binaries. Download the [offline bundle](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.1/Qoder-Optimization-0.3.1-offline.zip) only when needed; verify its separate .sha256 and extract both ZIPs into the same directory. Links become available when that version is published.
 
 核心包不含 MCP 离线二进制；需要时单独下载离线附件，核对各自的 .sha256 后解压到同一目录。无需离线组件时只取核心包；链接仅在对应版本发布后可用。
 <!-- offline-bundle:end -->
@@ -454,7 +456,7 @@ The core ZIP excludes MCP offline binaries. Download the [offline bundle](https:
 <!-- design-assets:start -->
 ### Optional frontend design assets / 可选前端设计素材
 
-Split builds keep the design skill rules, references and scripts in the core ZIP; photos, icons, demos, system.css, system.js and starter.html are in [design assets](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.0/Qoder-Optimization-0.3.0-design-assets.zip). Verify its separate .sha256, then extract it beside the same-version core ZIP so both merge into one package directory. Install the skill from that merged directory. Without this attachment, use the design guidance only, not bundled templates or asset-copying commands.
+Split builds keep the design skill rules, references and scripts in the core ZIP; photos, icons, demos, system.css, system.js and starter.html are in [design assets](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.1/Qoder-Optimization-0.3.1-design-assets.zip). Verify its separate .sha256, then extract it beside the same-version core ZIP so both merge into one package directory. Install the skill from that merged directory. Without this attachment, use the design guidance only, not bundled templates or asset-copying commands.
 
 拆包版本另行提供素材附件；v0.2.8 及以前的已发布核心包仍内置素材，没有独立素材附件。拆包版本需要素材时，下载同版本 `*-design-assets.zip` 及 `.sha256`，校验后与核心包解压到同一父目录，合并到 `skills/design-taste-frontend/assets/`，再按安装说明安装或补装。只需规则时不必下载；源码仓库仍保留完整素材。
 <!-- design-assets:end -->

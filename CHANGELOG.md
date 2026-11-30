@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 During the 0.x line, minor versions may contain breaking changes.
 
-## [Unreleased]
+## [0.3.1] - 2026-11-30
 
 ### 中文摘要
 - 纳入 66 个跨域通用技能：验证/证据方法论、前端浏览器取证、部署与遗留 Java 验收、数据路由与接口文档、写作与工具链；随包技能数 145 → 211。
@@ -725,7 +725,8 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.2.9...v0.3.0
 [0.2.9]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.9
 [0.2.7]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.7
