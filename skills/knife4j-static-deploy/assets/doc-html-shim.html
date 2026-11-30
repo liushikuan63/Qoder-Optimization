@@ -1,0 +1,29 @@
+<!-- knife4j-static-shim:start -->
+<script>
+(function () {
+  function fix(u) {
+    return (typeof u === "string"
+      && u.indexOf("/v3/api-docs/swagger-config") >= 0
+      && u.indexOf(".json") < 0) ? u + ".json" : u;
+  }
+  var open = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function () {
+    if (arguments.length > 1) arguments[1] = fix(arguments[1]);
+    return open.apply(this, arguments);
+  };
+  if (window.fetch) {
+    var origFetch = window.fetch;
+    window.fetch = function (input, init) {
+      try {
+        if (typeof input === "string") input = fix(input);
+        else if (input && input.url) {
+          var fixed = fix(input.url);
+          if (fixed !== input.url) input = new Request(fixed, input);
+        }
+      } catch (e) {}
+      return origFetch.call(this, input, init);
+    };
+  }
+})();
+</script>
+<!-- knife4j-static-shim:end -->

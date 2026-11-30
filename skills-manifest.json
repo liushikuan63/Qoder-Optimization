@@ -9,6 +9,21 @@
    "files": 2
   },
   {
+   "name": "api-doc-from-code-evidence",
+   "tier": "library",
+   "files": 3
+  },
+  {
+   "name": "api-i18n-audit",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "api-i18n-three-locale-delivery",
+   "tier": "library",
+   "files": 5
+  },
+  {
    "name": "architecture-designer",
    "tier": "library",
    "files": 6
@@ -44,6 +59,11 @@
    "files": 3
   },
   {
+   "name": "chat-session-evidence-extraction",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "cloudbase-wechat-integration",
    "tier": "library",
    "files": 8
@@ -54,6 +74,11 @@
    "files": 1
   },
   {
+   "name": "context-continuity-verification",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "continuation-state-audit",
    "tier": "library",
    "files": 2
@@ -62,6 +87,21 @@
    "name": "counterexample-driven-plan-review",
    "tier": "library",
    "files": 1
+  },
+  {
+   "name": "cross-frame-drag-drop-verification",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "css-design-system",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "db-credential-auth-lock-safety",
+   "tier": "library",
+   "files": 3
   },
   {
    "name": "deliver-prd",
@@ -130,12 +170,72 @@
    "files": 7
   },
   {
+   "name": "evidence-first-skill-redesign",
+   "tier": "library",
+   "files": 1
+  },
+  {
+   "name": "excel-export",
+   "tier": "library",
+   "files": 4
+  },
+  {
+   "name": "falsifiable-partition-assertions",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "falsifiable-secret-scan-closure",
+   "tier": "library",
+   "files": 5
+  },
+  {
+   "name": "fastapi-templates",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "fatjar-redeploy-verification",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "foreign-subsystem-reuse-probe",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "frontend-count-mismatch-triage",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "frontend-deploy-base-assert-and-verify",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "frontend-design-ui-ux",
    "tier": "library",
    "files": 9
   },
   {
    "name": "frontend-development",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "frontend-hash-deploy-verify",
+   "tier": "library",
+   "files": 1
+  },
+  {
+   "name": "frontend-i18n-completeness-audit",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "frontend-request-interceptor-isolation",
    "tier": "library",
    "files": 2
   },
@@ -148,6 +248,11 @@
    "name": "game-numeric-design",
    "tier": "library",
    "files": 2
+  },
+  {
+   "name": "generated-artifact-content-audit",
+   "tier": "library",
+   "files": 1
   },
   {
    "name": "github-accelerator",
@@ -165,9 +270,19 @@
    "files": 1
   },
   {
+   "name": "headless-spa-screenshot",
+   "tier": "library",
+   "files": 4
+  },
+  {
    "name": "hid-device-protocol-probe",
    "tier": "library",
    "files": 1
+  },
+  {
+   "name": "humanizer-zh",
+   "tier": "library",
+   "files": 3
   },
   {
    "name": "i-have-adhd",
@@ -180,9 +295,19 @@
    "files": 6
   },
   {
+   "name": "image-result-visual-verify",
+   "tier": "library",
+   "files": 1
+  },
+  {
    "name": "impeccable",
    "tier": "library",
    "files": 67
+  },
+  {
+   "name": "in-process-full-chain-verification",
+   "tier": "library",
+   "files": 1
   },
   {
    "name": "injected-context-slimming",
@@ -190,9 +315,19 @@
    "files": 1
   },
   {
+   "name": "intermittent-hang-ab-triage",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "intermittent-test-red-triage",
    "tier": "library",
    "files": 2
+  },
+  {
+   "name": "interrupted-test-repair",
+   "tier": "library",
+   "files": 1
   },
   {
    "name": "java-architect",
@@ -205,14 +340,44 @@
    "files": 1
   },
   {
+   "name": "jfinal-patch-deploy-verify",
+   "tier": "library",
+   "files": 1
+  },
+  {
    "name": "kafka-best-practices",
    "tier": "library",
    "files": 1
   },
   {
+   "name": "knife4j-static-deploy",
+   "tier": "library",
+   "files": 8
+  },
+  {
+   "name": "kvm-windows-vm-admin",
+   "tier": "library",
+   "files": 3
+  },
+  {
    "name": "large-sqlite-text-extraction",
    "tier": "library",
    "files": 4
+  },
+  {
+   "name": "legacy-endpoint-route-regression",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "legacy-entry-compat-regression",
+   "tier": "library",
+   "files": 1
+  },
+  {
+   "name": "legacy-java-webapp-boot-verification",
+   "tier": "library",
+   "files": 1
   },
   {
    "name": "local-api-contracts",
@@ -260,6 +425,11 @@
    "files": 3
   },
   {
+   "name": "mapper-sql-live-dry-run",
+   "tier": "library",
+   "files": 1
+  },
+  {
    "name": "mechanize-rule-into-hook-guard",
    "tier": "library",
    "files": 7
@@ -273,6 +443,11 @@
    "name": "memory-entry-update",
    "tier": "library",
    "files": 1
+  },
+  {
+   "name": "memory-link-and-credential-audit",
+   "tier": "library",
+   "files": 2
   },
   {
    "name": "merge-inbound-qoder-package",
@@ -325,6 +500,21 @@
    "files": 6
   },
   {
+   "name": "mq-delivery-truth-verification",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "multischema-data-routing-recovery",
+   "tier": "library",
+   "files": 3
+  },
+  {
+   "name": "mutation-control-verification",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "mysql",
    "tier": "library",
    "files": 19
@@ -340,9 +530,19 @@
    "files": 1
   },
   {
+   "name": "node-repl-subprocess-harness",
+   "tier": "library",
+   "files": 4
+  },
+  {
    "name": "nodejs-backend-patterns",
    "tier": "library",
    "files": 3
+  },
+  {
+   "name": "npm-lock-registry-repair",
+   "tier": "library",
+   "files": 2
   },
   {
    "name": "oauth-login-failure-triage",
@@ -355,6 +555,11 @@
    "files": 8
   },
   {
+   "name": "offline-install-kit",
+   "tier": "library",
+   "files": 1
+  },
+  {
    "name": "open-code-review-delegate",
    "tier": "library",
    "files": 1
@@ -365,6 +570,11 @@
    "files": 1
   },
   {
+   "name": "package-identity-migration",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "parallel-orchestration",
    "tier": "library",
    "files": 8
@@ -373,6 +583,11 @@
    "name": "pause-writer-before-shared-file-edit",
    "tier": "library",
    "files": 1
+  },
+  {
+   "name": "postgresql",
+   "tier": "library",
+   "files": 5
   },
   {
    "name": "postgresql-optimization",
@@ -400,6 +615,11 @@
    "files": 2
   },
   {
+   "name": "public-document-fetch-fallback",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "python-anti-patterns",
    "tier": "library",
    "files": 1
@@ -413,6 +633,11 @@
    "name": "python-dataviz",
    "tier": "library",
    "files": 14
+  },
+  {
+   "name": "python-design-patterns",
+   "tier": "library",
+   "files": 2
   },
   {
    "name": "python-error-handling",
@@ -455,6 +680,11 @@
    "files": 2
   },
   {
+   "name": "realtime-channel-delivery-triage",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "redis-clustering",
    "tier": "library",
    "files": 3
@@ -490,9 +720,39 @@
    "files": 3
   },
   {
+   "name": "reference-contract-to-domain-migration",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "release-asset-resumable-verify",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "remote-control-plane-review",
+   "tier": "library",
+   "files": 4
+  },
+  {
+   "name": "remote-readonly-forensics",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "report-demo-data-seeding",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "responsive-craft",
    "tier": "library",
    "files": 18
+  },
+  {
+   "name": "rule-enforcement-effectiveness-audit",
+   "tier": "library",
+   "files": 2
   },
   {
    "name": "rules-conflict-audit",
@@ -520,6 +780,11 @@
    "files": 1
   },
   {
+   "name": "share-package-rebuild-triage",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "share-package-release",
    "tier": "library",
    "files": 2
@@ -535,9 +800,24 @@
    "files": 1
   },
   {
+   "name": "silent-failure-bisect",
+   "tier": "library",
+   "files": 1
+  },
+  {
+   "name": "single-client-config-root",
+   "tier": "library",
+   "files": 1
+  },
+  {
    "name": "skill-authoring-closure",
    "tier": "library",
    "files": 3
+  },
+  {
+   "name": "skill-bundled-script-falsifiable-fix",
+   "tier": "library",
+   "files": 2
   },
   {
    "name": "skill-description-route-cue-rewrite",
@@ -590,6 +870,11 @@
    "files": 11
   },
   {
+   "name": "spring-boot-openapi-documentation",
+   "tier": "library",
+   "files": 14
+  },
+  {
    "name": "spring-boot-resilience4j",
    "tier": "library",
    "files": 4
@@ -610,6 +895,11 @@
    "files": 3
   },
   {
+   "name": "springboot-jar-deploy-and-probe",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "springboot-patterns",
    "tier": "library",
    "files": 1
@@ -618,6 +908,11 @@
    "name": "springboot-verification",
    "tier": "library",
    "files": 1
+  },
+  {
+   "name": "static-asset-breakage-triage",
+   "tier": "library",
+   "files": 2
   },
   {
    "name": "structured-edit-safety",
@@ -635,9 +930,24 @@
    "files": 1
   },
   {
+   "name": "table-data-source-trace",
+   "tier": "library",
+   "files": 1
+  },
+  {
    "name": "tailwindcss-animations",
    "tier": "library",
    "files": 2
+  },
+  {
+   "name": "target-host-verification",
+   "tier": "library",
+   "files": 1
+  },
+  {
+   "name": "testing-strategy",
+   "tier": "library",
+   "files": 1
   },
   {
    "name": "typescript-pro",
@@ -670,6 +980,11 @@
    "files": 1
   },
   {
+   "name": "versioned-workspace-freshness-audit",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "vibe-coding-workflow",
    "tier": "library",
    "files": 4
@@ -678,6 +993,11 @@
    "name": "vibecoding-batch-append",
    "tier": "library",
    "files": 2
+  },
+  {
+   "name": "vibecoding-batch-execution",
+   "tier": "library",
+   "files": 1
   },
   {
    "name": "vibecoding-doc",
@@ -710,6 +1030,11 @@
    "files": 1
   },
   {
+   "name": "windows-hidden-autostart-daemon",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "windows-powershell-from-gitbash",
    "tier": "library",
    "files": 2
@@ -721,6 +1046,11 @@
   },
   {
    "name": "windows-ui-forensics-powershell",
+   "tier": "library",
+   "files": 1
+  },
+  {
+   "name": "windows-user-path-edit-safe",
    "tier": "library",
    "files": 1
   },

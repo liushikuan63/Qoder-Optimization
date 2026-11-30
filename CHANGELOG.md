@@ -6,6 +6,18 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### 中文摘要
+- 纳入 66 个跨域通用技能：验证/证据方法论、前端浏览器取证、部署与遗留 Java 验收、数据路由与接口文档、写作与工具链；随包技能数 145 → 211。
+- 追加 `kvm-windows-vm-admin`（离线 KVM Windows 虚拟机部署与 RDP 命令桥）与 `npm-lock-registry-repair`（内网源锁文件改写、安装后还原与字节校验）；主机、端口与仓库前缀均用占位符。
+- 新入包技能按分享包合约处理：脱敏内网项目名、服务器地址与机器路径（示例改用 RFC5737 地址与占位符），超 300 字符的 description 改写并保留触发词路由，触发短语去重，目录引用与手写清单同步。
+- 重建 catalog / skills-manifest / INDEX / 技能清单与 README 计数；契约门与敏感扫描全绿。
+
+### English Summary
+- Ship 66 general-purpose skills: verification/evidence methodology, frontend browser forensics, deployment and legacy Java verification, data routing and API documentation, writing and tooling; bundled skills 145 -> 211.
+- Add `kvm-windows-vm-admin` (offline KVM Windows VM deployment and RDP command bridge) and `npm-lock-registry-repair` (rewrite lockfile registry prefixes, restore after install, byte-compare); hosts, ports and registry prefixes are placeholders.
+- Apply share-package contracts to new skills: sanitize internal project names, server hosts and machine paths (RFC5737 example addresses and placeholders), rewrite descriptions over 300 chars while keeping route cues, dedupe trigger phrases, sync directory references and the handwritten inventory.
+- Regenerate catalog / skills-manifest / INDEX / skill inventory and README counts; carrier contract gate and secret scan green.
+
 ## [0.3.0] - 2026-11-30
 
 ### 中文摘要
