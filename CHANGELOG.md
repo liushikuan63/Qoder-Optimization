@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 During the 0.x line, minor versions may contain breaking changes.
 
+## [0.3.2] - 2026-11-30
+
+### 中文摘要
+- `pkg-catalog drift` 增强：文本文件先做行尾归一再比较（本机 CRLF 与包内 LF 的差异不再报为内容不同），二进制仍按原始字节。
+- 新增本机预期差异登记：`drift` 读取 `<客户端根>/package-local-drift.json`，已登记条目归为 `DRIFT_EXPECTED`（不作为行动项），未登记差异仍按 `DRIFT` 走逐条询问；登记清单每台机器单独生成、不入包，避免真实项目名或机器路径泄漏给其他使用者。
+
+### English Summary
+- `pkg-catalog drift` now normalizes line endings for text files before comparing (CRLF/LF-only differences stop appearing as content drift); binaries still compare by raw bytes.
+- Add a machine-local expected-drift registry: `drift` reads `<client-root>/package-local-drift.json` and reports registered entries as `DRIFT_EXPECTED` (not action items), while unregistered differences keep the per-item ASK_UPDATE flow. The registry is generated per machine and never shipped, so project names and machine paths are not leaked.
+
 ## [0.3.1] - 2026-11-30
 
 ### 中文摘要
@@ -725,7 +735,8 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.2.9...v0.3.0
 [0.2.9]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.9
