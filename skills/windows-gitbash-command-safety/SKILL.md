@@ -39,3 +39,15 @@ CN、自定义客户端和迁移库均使用当前已绑定客户端的绝对 sc
 同时核对子程序、包装器的实际退出码和业务结果。明确 `exit 7` 应真实传回7，参数/解析失败也必须非零；打印 `EXIT=7`、空stderr或找不到Error关键词均不是进程成功证据。
 
 PowerShell脚本的编码和非终止错误另按 `windows-powershell-from-gitbash` 的已安装入口处理；未装时先检索或按当前安装选择处理，不假定那个入口已存在。本技能不再宣称随包提供未分发的 `winrun.cjs`、强制解码器或任意命令包装器。
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `windows-desktop-keyboard-automation` → [references/windows-desktop-keyboard-automation/SKILL.md](references/windows-desktop-keyboard-automation/SKILL.md)
+- `windows-elevated-changes-from-git-bash` → [references/windows-elevated-changes-from-git-bash/SKILL.md](references/windows-elevated-changes-from-git-bash/SKILL.md)
+- `windows-hidden-autostart-daemon` → [references/windows-hidden-autostart-daemon/SKILL.md](references/windows-hidden-autostart-daemon/SKILL.md)
+- `windows-powershell-from-gitbash` → [references/windows-powershell-from-gitbash/SKILL.md](references/windows-powershell-from-gitbash/SKILL.md)
+- `windows-relocated-install-path-repair` → [references/windows-relocated-install-path-repair/SKILL.md](references/windows-relocated-install-path-repair/SKILL.md)
+- `windows-ui-forensics-powershell` → [references/windows-ui-forensics-powershell/SKILL.md](references/windows-ui-forensics-powershell/SKILL.md)
+- `windows-user-path-edit-safe` → [references/windows-user-path-edit-safe/SKILL.md](references/windows-user-path-edit-safe/SKILL.md)

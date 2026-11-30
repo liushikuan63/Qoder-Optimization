@@ -118,3 +118,10 @@ node ~/.qoder/skills-library/api-doc-from-code-evidence/scripts/check-api-doc.cj
 ## Resources
 
 - `scripts/check-api-doc.cjs` — 落盘后的断言器。已实测：正向夹具判绿（退出码 0），10 类负对照全部判红且归因正确（条目数不符 / 内网 IP / 凭据赋值 / Bearer 明文 / 占位符 / 缺章节 / 无总览表 / 外部服务未标注 / 空文件 / 路径不存在 / 缺参数退出码 2）。
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `api-i18n-audit` → [references/api-i18n-audit/SKILL.md](references/api-i18n-audit/SKILL.md)
+- `api-i18n-three-locale-delivery` → [references/api-i18n-three-locale-delivery/SKILL.md](references/api-i18n-three-locale-delivery/SKILL.md)

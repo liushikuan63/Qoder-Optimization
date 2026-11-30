@@ -12,7 +12,7 @@ const profile = require('../scripts/workflow-profile.cjs');
 const catalogEntries = JSON.parse(fs.readFileSync(path.join(root, 'catalog.json'), 'utf8')).entries;
 const manifestSkills = JSON.parse(fs.readFileSync(path.join(root, 'skills-manifest.json'), 'utf8')).skills;
 // 落位由 install-package.cjs 的 targetFor 按 tier 决定：core → skills/，library → skills-library/。
-// 两份随包载体互校，常驻数量不写死（README「不写死常驻数量」），只要求 12 条工作流技能各就其位。
+// 两份随包载体互校，常驻数量不写死（README「不写死常驻数量」），只要求常驻清单各就其位。
 function coreSkillTier(name) {
   const entry = catalogEntries.find(item => item.id === 'skill:' + name);
   assert.ok(entry, 'catalog 缺少 skill:' + name);
@@ -45,13 +45,15 @@ function fixture(t) {
   };
   return { home, client, env, install, hooks, run };
 }
-test('clean complete installation owns 18 exec hooks, 12 usable core entries and portable rules', t => {
+test('clean complete installation owns 18 exec hooks, deduplicated routable core entries and portable rules', t => {
   const f = fixture(t), result = f.install();
   assert.equal(result.ready, true);
   assert.equal(result.receipt.profile, 'complete');
   assert.equal(f.hooks().length, 18);
   assert.ok(f.hooks().every(({ hook }) => hook.command === process.execPath && Array.isArray(hook.args)));
-  assert.equal(profile.CORE_SKILLS.length, 12);
+  // 常驻数量不钉死（2026-11-30 用户口径：可继续下降，稳定召出即可）：只验去重、检索入口在内、逐项装对层。
+  assert.ok(profile.CORE_SKILLS.length > 0 && profile.CORE_SKILLS.includes('skills-router'));
+  assert.equal(profile.CORE_SKILLS.length, new Set(profile.CORE_SKILLS).size);
   for (const name of profile.CORE_SKILLS) {
     const tier = coreSkillTier(name), other = tier === 'skills' ? 'skills-library' : 'skills';
     assert.ok(fs.existsSync(path.join(f.client, tier, name, 'SKILL.md')), tier + '/' + name);
@@ -452,12 +454,19 @@ test('concurrent managed rule edits after publication refuse ready and retain th
   assert.equal(fs.existsSync(path.join(f.client, 'package-activation.json')), false);
   assert.equal(fs.existsSync(path.join(f.client, 'share-package.json')), false);
 });
-test('health reports a missing workflow skill in either tier and recovers after restore', t => {
+test('health reports a missing required skill in every tier actually monitored and recovers after restore', t => {
   const f = fixture(t); f.install();
+  // health 只监控 receipt.requiredFiles（base 依赖闭包 + 常驻清单），可选按需技能不进监控。
+  // 负对照按实际监控的层取样：常驻最小集全在 skills/ 时就不会有 skills-library 样本；
+  // 将来把按需技能纳入常驻清单时，这里会自动把该层加入负对照。
+  const receipt = JSON.parse(fs.readFileSync(path.join(f.client, 'package-activation.json'), 'utf8'));
   const sample = new Map();
   for (const name of profile.CORE_SKILLS) { const tier = coreSkillTier(name); if (!sample.has(tier)) sample.set(tier, name); }
-  // 负对照必须两层各取一个样本：只测常驻层会让「按需层漏登记」这种缺陷永远绿。
-  assert.deepEqual([...sample.keys()].sort(), ['skills', 'skills-library']);
+  for (const rel of receipt.requiredFiles || []) {
+    const tier = rel.split('/')[0];
+    if ((tier === 'skills' || tier === 'skills-library') && rel.endsWith('/SKILL.md') && !sample.has(tier)) sample.set(tier, rel.split('/')[1]);
+  }
+  assert.ok(sample.size >= 1, '至少应有一个被监控的技能层样本');
   for (const [tier, name] of sample) {
     const rel = tier + '/' + name + '/SKILL.md', file = path.join(f.client, ...rel.split('/'));
     const bytes = fs.readFileSync(file);

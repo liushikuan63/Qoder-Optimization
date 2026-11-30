@@ -7,7 +7,7 @@ const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const probe = path.join(root, 'scripts/shell-boundary-probe.cjs');
-const audit = path.join(root, 'skills/skill-reference-integrity-audit/scripts/audit-references.cjs');
+const audit = path.join(root, 'skills/skill-authoring-closure/references/skill-reference-integrity-audit/scripts/audit-references.cjs');
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-feedback-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

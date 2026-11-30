@@ -4,7 +4,7 @@
 未安装时 `imgdetail.py ocr` 以 exit 5 退出并提示降级，不静默失败。
 
 下文 `<PY>`＝你本机装了 Pillow 的 Python，`<OCR_LIB>`＝你选定的 OCR 库目录（示例 `D:/tools/image-detail-libs`），
-`<TMP>`＝一个非系统盘临时目录（示例 `D:/tmp`）。按本机习惯替换，避免写满系统盘。
+`<TMP>`＝一个非系统盘临时目录（示例 `<临时目录>`）。按本机习惯替换，避免写满系统盘。
 
 ## 安装（官方 PyPI，装到指定目录）
 

@@ -6,10 +6,10 @@ const { spawnSync } = require('child_process');
 const { createHash } = require('crypto');
 const { clientRoot } = require('./client-root.js');
 
+// 常驻层与 catalog 的 core 定义同源（2026-11-30 用户定：常驻降到最小集，
+// 其余靠 advisor 路由 + skill-load 按需召回；这里只保护"不能被降层"的常驻入口）。
 const CORE = [
-  'skills-router', 'verify-before-claim', 'verify-ui-in-browser', 'goal-driven-execution',
-  'ship-clean-pr', 'self-evolution', 'safe-text-editing', 'structured-edit-safety',
-  'continuation-state-audit', 'concurrent-edit-attribution-check', 'vibecoding-doc', 'vibe-coding-workflow',
+  'skills-router', 'verify-before-claim', 'verify-ui-in-browser', 'ship-clean-pr', 'vibecoding-doc',
 ];
 // 分层检索入口本身不能被降层，否则"按需技能仍可被找出"的前提失效。
 const LOADER_ENTRY = 'skills-router';

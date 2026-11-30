@@ -99,3 +99,10 @@ description: 分享包/配置包从组装、改名、发版门禁到发布后远
 - 通用交付与 PR 纪律：`ship-clean-pr`。
 - 证据纪律与判据可失败性：`verify-before-claim`。
 - 入站包并入本机：`merge-inbound-qoder-package`。
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `package-identity-migration` → [references/package-identity-migration/SKILL.md](references/package-identity-migration/SKILL.md)
+- `share-package-rebuild-triage` → [references/share-package-rebuild-triage/SKILL.md](references/share-package-rebuild-triage/SKILL.md)

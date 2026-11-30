@@ -11,7 +11,6 @@ function dependenciesFor(root, entry) {
     'skill:production-readiness-audit': ['script:readiness-report-check.cjs'],
     'skill:self-evolution': ['script:carrier-preflight.cjs'],
     'skill:skills-router': ['script:skill-load.cjs'],
-    'skill:windows-powershell-from-gitbash': ['script:shell-boundary-probe.cjs'],
     'skill:windows-gitbash-command-safety': ['script:shell-boundary-probe.cjs'],
   };
   const commandRuntime = {

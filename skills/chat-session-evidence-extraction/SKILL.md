@@ -28,16 +28,16 @@ description: "从 Qoder 会话归档提取可验证证据：read_chat_session �
 
 会话归档路径模式：
 ```
-D:\qoder-data\qoder\projects\<project-hash>\<sessionId>.jsonl
+<数据根>\qoder\projects\<project-hash>\<sessionId>.jsonl
 ```
 
 项目哈希从当前工作目录推导：
 - 工作目录 `D:\project` → 哈希目录 `D--project`
-- 完整路径：`D:\qoder-data\qoder\projects\D--project\<sessionId>.jsonl`
+- 完整路径：`<数据根>\qoder\projects\D--project\<sessionId>.jsonl`
 
 用 Glob 搜索：
 ```
-Glob: D:\qoder-data\qoder\projects\**\<sessionId>.jsonl
+Glob: <数据根>\qoder\projects\**\<sessionId>.jsonl
 ```
 
 ### 2. Filter and Extract Evidence
@@ -46,7 +46,7 @@ JSONL 文件可能很大（10MB+ / 3000+ 行），不能直接 Read。用 Node �
 
 ```bash
 node ~/.qoder/skills/chat-session-evidence-extraction/scripts/filter-session-evidence.cjs \
-  "D:\qoder-data\qoder\projects\D--project\<sessionId>.jsonl" \
+  "<数据根>\qoder\projects\D--project\<sessionId>.jsonl" \
   --human-only \
   --keywords "纠正,失败,验证,不对,错了"
 ```

@@ -117,7 +117,7 @@ if($do.GetDataPresent("Art::GVML ClipFormat")){
 
 - GVML 里的 `clipboard/media/image1.png` 是**原始媒体**（分辨率可能高于形状渲染尺寸），带 alpha。
 - 替换已有图片：`put_image` 带 `elementId` 可保持 frame、层序、效果；只传 `frame` 是新增（追加到顶）。
-- `imagePath` 必须在**会话授权目录**内（放 `work/assets/`），`D:\tmp` 会 `RESOURCE_DENIED`。
+- `imagePath` 必须在**会话授权目录**内（放 `work/assets/`），`<临时目录>` 会 `RESOURCE_DENIED`。
 
 ## 7. 自由曲线（custGeom，几百个顶点）
 

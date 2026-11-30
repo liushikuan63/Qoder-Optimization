@@ -188,3 +188,17 @@ When reviewing Python code, return a structured report containing:
   - Missing caching for expensive pure logic
 
 Return actionable suggestions with examples.
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `python-anti-patterns` → [references/python-anti-patterns/SKILL.md](references/python-anti-patterns/SKILL.md)
+- `python-backend-guidelines` → [references/python-backend-guidelines/SKILL.md](references/python-backend-guidelines/SKILL.md)
+- `python-dataviz` → [references/python-dataviz/SKILL.md](references/python-dataviz/SKILL.md)
+- `python-design-patterns` → [references/python-design-patterns/SKILL.md](references/python-design-patterns/SKILL.md)
+- `python-error-handling` → [references/python-error-handling/SKILL.md](references/python-error-handling/SKILL.md)
+- `python-performance-optimization` → [references/python-performance-optimization/SKILL.md](references/python-performance-optimization/SKILL.md)
+- `python-project-structure` → [references/python-project-structure/SKILL.md](references/python-project-structure/SKILL.md)
+- `python-testing-patterns` → [references/python-testing-patterns/SKILL.md](references/python-testing-patterns/SKILL.md)
+- `python-type-safety` → [references/python-type-safety/SKILL.md](references/python-type-safety/SKILL.md)

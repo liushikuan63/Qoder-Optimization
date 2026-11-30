@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TEMP = process.env.MINIGAME_TEST_ROOT
-  || (process.platform === 'win32' && fs.existsSync('D:/tmp') ? 'D:/tmp' : os.tmpdir());
+  || (process.platform === 'win32' && fs.existsSync('<临时目录>') ? '<临时目录>' : os.tmpdir());
 const ROOT = path.join(TEMP, `mg-gate-check-${process.pid}-${Date.now()}`);
 
 function fixture(name, files = {}) {

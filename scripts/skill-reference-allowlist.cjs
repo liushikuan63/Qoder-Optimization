@@ -5,11 +5,6 @@ module.exports = {
   schema: 1,
   entries: [
     {
-      skill: 'skill-trim-with-capability-transfer',
-      ref: 'scripts/docx-surgery.js',
-      reason: 'cross-skill reference to skills/office-docs/scripts/docx-surgery.js; the validator resolves only within the current skill and the repo root',
-    },
-    {
       skill: 'skill-authoring-closure',
       ref: 'scripts/evolution.js',
       reason: 'cross-skill reference to skills/self-evolution/scripts/evolution.js',
@@ -43,11 +38,6 @@ module.exports = {
       skill: 'frontend-development',
       ref: '../../vite.config.ts',
       reason: 'illustrative path in the user project being described (import-alias example), not a file in this repository',
-    },
-    {
-      skill: 'memory-entry-update',
-      ref: 'file.md',
-      reason: 'generic placeholder filename used in a prose example, not a real reference',
     },
     {
       skill: 'office-docs',

@@ -65,3 +65,14 @@ See [references/key-naming.md](references/key-naming.md) for cleanup examples an
 
 - [Redis: Choosing the right data type](https://redis.io/docs/latest/develop/data-types/compare-data-types/)
 - [Redis: Keys](https://redis.io/docs/latest/develop/use/keyspace/)
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `redis-clustering` → [references/redis-clustering/SKILL.md](references/redis-clustering/SKILL.md)
+- `redis-connections` → [references/redis-connections/SKILL.md](references/redis-connections/SKILL.md)
+- `redis-observability` → [references/redis-observability/SKILL.md](references/redis-observability/SKILL.md)
+- `redis-search` → [references/redis-search/SKILL.md](references/redis-search/SKILL.md)
+- `redis-security` → [references/redis-security/SKILL.md](references/redis-security/SKILL.md)
+- `redis-semantic-cache` → [references/redis-semantic-cache/SKILL.md](references/redis-semantic-cache/SKILL.md)

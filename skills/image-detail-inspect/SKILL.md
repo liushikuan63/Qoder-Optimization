@@ -36,7 +36,7 @@ description: "图像细节增强读取：大图先被降采样导致小字/小�
 profile，改用其绝对路径。核心只依赖 Pillow（实测 12.x）。
 
 产物目录由 `--out` 或环境变量 `IMGDETAIL_OUT` 指定，默认 `<系统临时目录>/imgdetail`；
-按本机习惯可固定到非系统盘（例如 `IMGDETAIL_OUT=D:/tmp/imgdetail`），避免写满系统盘。
+按本机习惯可固定到非系统盘（例如 `IMGDETAIL_OUT=<临时目录>/imgdetail`），避免写满系统盘。
 **模型自身视觉是主读者**（允许调用模型能力）：裁剪放大后由模型直接 Read 逐块读，这是效果的主要来源；
 OCR 仅作可选的第二读者交叉核对。**离线/内网无 OCR 时，纯模型视觉流程完整可用**，不降级核心能力。
 OCR 为可选增强，见 §7 与 `references/ocr.md`（含离线 bundle 方案）；未装时核心命令完全不受影响。

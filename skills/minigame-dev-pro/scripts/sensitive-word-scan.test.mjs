@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TEMP = process.env.MINIGAME_TEST_ROOT
-  || (process.platform === 'win32' && fs.existsSync('D:/tmp') ? 'D:/tmp' : os.tmpdir());
+  || (process.platform === 'win32' && fs.existsSync('<临时目录>') ? '<临时目录>' : os.tmpdir());
 const ROOT = path.join(TEMP, `mg-sensitive-${process.pid}-${Date.now()}`);
 const BANK = path.join(HERE, '..', 'references', 'data', 'sensitive-words.json');
 // 词库是单一真源：用例动态取词，不把敏感词抄进测试源码。

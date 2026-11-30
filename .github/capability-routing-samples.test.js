@@ -15,8 +15,8 @@ const MISSING = ['write-repowiki'];
 const WANTED = [
   'verify-before-claim', 'verify-ui-in-browser', 'parallel-orchestration', 'share-package-release',
   'ship-clean-pr', 'self-evolution', 'continuation-state-audit', 'vibecoding-doc', 'office-docs',
-  'vibe-coding-workflow', 'frontend-development', 'local-db-migrations', 'local-performance-evidence',
-  'mysql', 'redis-connections', 'redis-observability', 'redis-core', 'architecture-designer',
+  'frontend-development', 'local-db-migrations', 'local-performance-evidence',
+  'mysql', 'redis-core', 'architecture-designer',
   'clarify', 'clean-temp', 'edge-net-check', 'update-share-package',
 ];
 
@@ -78,14 +78,14 @@ const samples = [
   { prompt: '继续上次的任务', expect: ['continuation-state-audit'] },
   { prompt: '帮我澄清一下需求，现在说不清', expect: ['clarify'] },
   { prompt: '写一份需求文档', expect: ['vibecoding-doc'] },
-  { prompt: '用 redis 排查连接超时', expect: ['redis-connections', 'redis-observability', 'redis-core'] },
+  { prompt: '用 redis 排查连接超时', expect: ['redis-core'] },
   { prompt: '优化 MySQL 慢查询', expect: ['mysql'] },
   { prompt: '用 kafka 排查消费延迟', expect: ['kafka-development'] },
   { prompt: '表结构要迁移，加一个字段', expect: ['local-db-migrations'] },
   { prompt: '帮我做性能优化，先建基线', expect: ['local-performance-evidence'] },
   { prompt: '前端页面样式错乱，帮我修', expect: ['frontend-development', 'verify-ui-in-browser'] },
   { prompt: '梳理这个项目的架构', expect: ['architecture-designer', 'parallel-orchestration'] },
-  { prompt: '帮我实现一个登录功能', expect: ['vibe-coding-workflow'] },
+  { prompt: '帮我实现一个登录功能', expect: ['vibecoding-doc'] },
   { prompt: '临时文件太乱了，清理一下', expect: ['clean-temp'] },
   { prompt: '网络打不开网页了，帮我查一下', expect: ['edge-net-check'] },
 ];

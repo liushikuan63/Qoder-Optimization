@@ -23,10 +23,16 @@ function fixture(body) {
   try { body({ base, root, home, put, env, run }); } finally { fs.rmSync(base, { recursive: true, force: true }); }
 }
 
-test('approved resident policy contains exactly twelve distinct entries', () => {
-  assert.equal(CORE.length, 12);
-  assert.equal(new Set(CORE).size, 12);
-  assert.ok(CORE.includes('skills-router') && !CORE.includes('office-docs'));
+test('resident policy is deduplicated, keeps the loader, and every entry stays routable from the package', () => {
+  // 断言不再钉死数量（2026-11-30 用户口径：常驻可继续下降，能稳定召出即可）：
+  // 只要求与 catalog 的 core 定义同源、去重、检索入口在内、每项都能被分享包召回。
+  assert.ok(CORE.includes('skills-router'));
+  assert.equal(CORE.length, new Set(CORE).size);
+  const catalog = JSON.parse(fs.readFileSync(path.join(source, 'catalog.json'), 'utf8'));
+  const shipped = new Set(catalog.entries.filter(entry => entry.category === 'skill').map(entry => entry.name));
+  const catalogCore = catalog.entries.filter(entry => entry.category === 'skill' && entry.tier === 'core').map(entry => entry.name);
+  assert.deepEqual([...CORE].sort(), [...catalogCore].sort(), '常驻保护清单必须与 catalog core 同源');
+  for (const name of CORE) assert.ok(shipped.has(name), name + ' 必须能被分享包召回');
 });
 
 test('tiering preview performs zero directory or index writes', () => fixture(f => {

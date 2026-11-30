@@ -1,6 +1,6 @@
 ---
 name: update-share-package
-description: 更新分享包 Qoder-Optimization（0.0.x）：先同步远端，从公开仓库重建索引、同步版本与双语文档，隔离测试、固定提交打包及 Release 下载复验；私有配置与通用记忆导出单独按白名单处理。失败分诊 → share-package-rebuild-triage。触发词：更新分享包、发布分享包、分享包发版、打包发布、分享包升级
+description: 更新分享包 Qoder-Optimization（0.0.x）：先同步远端，从公开仓库重建索引、同步版本与双语文档，隔离测试、固定提交打包及 Release 下载复验；私有配置与通用记忆导出单独按白名单处理。失败分诊见 share-package-release 的 references/share-package-rebuild-triage。触发词：更新分享包、发布分享包、分享包发版、打包发布、分享包升级
 ---
 
 # 更新分享包（升版 → 同步 → 重建 → 打包 → 验证）

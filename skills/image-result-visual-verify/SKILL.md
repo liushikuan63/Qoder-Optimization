@@ -27,7 +27,7 @@ $bmp.Save('<临时目录>\gen-preview.jpg', $enc, $ep)
 $g.Dispose(); $bmp.Dispose(); $src.Dispose()
 ```
 
-- 预览图统一落 `D:\tmp`，验收完删除，不留临时文件。
+- 预览图统一落 `<临时目录>`，验收完删除，不留临时文件。
 - **必须 JPEG**：星空/噪点类画面 PNG 压不小（实测 700px 仍有 1.8MB）；JPEG q≈82 在 620px 宽下稳定低于阈值。
 
 ## §2 逐句映射验收

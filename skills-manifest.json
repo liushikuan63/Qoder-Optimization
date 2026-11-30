@@ -11,17 +11,7 @@
   {
    "name": "api-doc-from-code-evidence",
    "tier": "library",
-   "files": 3
-  },
-  {
-   "name": "api-i18n-audit",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "api-i18n-three-locale-delivery",
-   "tier": "library",
-   "files": 5
+   "files": 10
   },
   {
    "name": "architecture-designer",
@@ -152,17 +142,7 @@
   {
    "name": "electron-app-stuck-spinner-triage",
    "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "electron-asar-code-forensics",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "electron-tray-icon-diagnosis",
-   "tier": "library",
-   "files": 4
+   "files": 7
   },
   {
    "name": "encrypted-office-visual-inspection",
@@ -205,16 +185,6 @@
    "files": 2
   },
   {
-   "name": "frontend-count-mismatch-triage",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "frontend-deploy-base-assert-and-verify",
-   "tier": "library",
-   "files": 2
-  },
-  {
    "name": "frontend-design-ui-ux",
    "tier": "library",
    "files": 9
@@ -222,22 +192,7 @@
   {
    "name": "frontend-development",
    "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "frontend-hash-deploy-verify",
-   "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "frontend-i18n-completeness-audit",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "frontend-request-interceptor-isolation",
-   "tier": "library",
-   "files": 2
+   "files": 11
   },
   {
    "name": "game-designer-toolkit",
@@ -340,11 +295,6 @@
    "files": 1
   },
   {
-   "name": "jfinal-patch-deploy-verify",
-   "tier": "library",
-   "files": 1
-  },
-  {
    "name": "kafka-best-practices",
    "tier": "library",
    "files": 1
@@ -365,19 +315,9 @@
    "files": 4
   },
   {
-   "name": "legacy-endpoint-route-regression",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "legacy-entry-compat-regression",
-   "tier": "library",
-   "files": 1
-  },
-  {
    "name": "legacy-java-webapp-boot-verification",
    "tier": "library",
-   "files": 1
+   "files": 5
   },
   {
    "name": "local-api-contracts",
@@ -435,19 +375,9 @@
    "files": 7
   },
   {
-   "name": "memory-bank-divergence-repair",
-   "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "memory-entry-update",
-   "tier": "library",
-   "files": 1
-  },
-  {
    "name": "memory-link-and-credential-audit",
    "tier": "library",
-   "files": 2
+   "files": 4
   },
   {
    "name": "merge-inbound-qoder-package",
@@ -465,39 +395,9 @@
    "files": 10
   },
   {
-   "name": "mongodb-atlas-stream-processing",
-   "tier": "library",
-   "files": 7
-  },
-  {
    "name": "mongodb-connection",
    "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "mongodb-mcp-setup",
-   "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "mongodb-natural-language-querying",
-   "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "mongodb-query-optimizer",
-   "tier": "library",
-   "files": 5
-  },
-  {
-   "name": "mongodb-schema-design",
-   "tier": "library",
-   "files": 21
-  },
-  {
-   "name": "mongodb-search-and-ai",
-   "tier": "library",
-   "files": 6
+   "files": 43
   },
   {
    "name": "mq-delivery-truth-verification",
@@ -570,11 +470,6 @@
    "files": 1
   },
   {
-   "name": "package-identity-migration",
-   "tier": "library",
-   "files": 2
-  },
-  {
    "name": "parallel-orchestration",
    "tier": "library",
    "files": 8
@@ -587,17 +482,7 @@
   {
    "name": "postgresql",
    "tier": "library",
-   "files": 5
-  },
-  {
-   "name": "postgresql-optimization",
-   "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "postgresql-table-design",
-   "tier": "library",
-   "files": 2
+   "files": 8
   },
   {
    "name": "powershell-windows-display-interop",
@@ -620,54 +505,9 @@
    "files": 2
   },
   {
-   "name": "python-anti-patterns",
-   "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "python-backend-guidelines",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "python-dataviz",
-   "tier": "library",
-   "files": 14
-  },
-  {
-   "name": "python-design-patterns",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "python-error-handling",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "python-performance-optimization",
-   "tier": "library",
-   "files": 3
-  },
-  {
    "name": "python-programmer",
    "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "python-project-structure",
-   "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "python-testing-patterns",
-   "tier": "library",
-   "files": 3
-  },
-  {
-   "name": "python-type-safety",
-   "tier": "library",
-   "files": 2
+   "files": 32
   },
   {
    "name": "rabbitmq-expert",
@@ -685,39 +525,9 @@
    "files": 2
   },
   {
-   "name": "redis-clustering",
-   "tier": "library",
-   "files": 3
-  },
-  {
-   "name": "redis-connections",
-   "tier": "library",
-   "files": 6
-  },
-  {
    "name": "redis-core",
    "tier": "library",
-   "files": 3
-  },
-  {
-   "name": "redis-observability",
-   "tier": "library",
-   "files": 3
-  },
-  {
-   "name": "redis-search",
-   "tier": "library",
-   "files": 23
-  },
-  {
-   "name": "redis-security",
-   "tier": "library",
-   "files": 4
-  },
-  {
-   "name": "redis-semantic-cache",
-   "tier": "library",
-   "files": 3
+   "files": 45
   },
   {
    "name": "reference-contract-to-domain-migration",
@@ -780,14 +590,9 @@
    "files": 1
   },
   {
-   "name": "share-package-rebuild-triage",
-   "tier": "library",
-   "files": 2
-  },
-  {
    "name": "share-package-release",
    "tier": "library",
-   "files": 2
+   "files": 6
   },
   {
    "name": "ship-clean-pr",
@@ -812,32 +617,7 @@
   {
    "name": "skill-authoring-closure",
    "tier": "library",
-   "files": 3
-  },
-  {
-   "name": "skill-bundled-script-falsifiable-fix",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "skill-description-route-cue-rewrite",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "skill-reference-integrity-audit",
-   "tier": "library",
-   "files": 3
-  },
-  {
-   "name": "skill-tiering-lazy-load",
-   "tier": "library",
-   "files": 3
-  },
-  {
-   "name": "skill-trim-with-capability-transfer",
-   "tier": "library",
-   "files": 2
+   "files": 15
   },
   {
    "name": "skills-router",
@@ -850,64 +630,9 @@
    "files": 2
   },
   {
-   "name": "spring-aop",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "spring-boot-actuator",
-   "tier": "library",
-   "files": 15
-  },
-  {
-   "name": "spring-boot-cache",
-   "tier": "library",
-   "files": 5
-  },
-  {
-   "name": "spring-boot-event-driven-patterns",
-   "tier": "library",
-   "files": 11
-  },
-  {
-   "name": "spring-boot-openapi-documentation",
-   "tier": "library",
-   "files": 14
-  },
-  {
-   "name": "spring-boot-resilience4j",
-   "tier": "library",
-   "files": 4
-  },
-  {
-   "name": "spring-boot-rest-api-standards",
-   "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "spring-boot-test-patterns",
-   "tier": "library",
-   "files": 9
-  },
-  {
-   "name": "spring-events",
-   "tier": "library",
-   "files": 3
-  },
-  {
-   "name": "springboot-jar-deploy-and-probe",
-   "tier": "library",
-   "files": 2
-  },
-  {
    "name": "springboot-patterns",
    "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "springboot-verification",
-   "tier": "library",
-   "files": 1
+   "files": 68
   },
   {
    "name": "static-asset-breakage-triage",
@@ -985,24 +710,9 @@
    "files": 2
   },
   {
-   "name": "vibe-coding-workflow",
-   "tier": "library",
-   "files": 4
-  },
-  {
-   "name": "vibecoding-batch-append",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "vibecoding-batch-execution",
-   "tier": "library",
-   "files": 1
-  },
-  {
    "name": "vibecoding-doc",
    "tier": "core",
-   "files": 3
+   "files": 10
   },
   {
    "name": "vue-expert",
@@ -1015,44 +725,9 @@
    "files": 2
   },
   {
-   "name": "windows-desktop-keyboard-automation",
-   "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "windows-elevated-changes-from-git-bash",
-   "tier": "library",
-   "files": 1
-  },
-  {
    "name": "windows-gitbash-command-safety",
    "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "windows-hidden-autostart-daemon",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "windows-powershell-from-gitbash",
-   "tier": "library",
-   "files": 2
-  },
-  {
-   "name": "windows-relocated-install-path-repair",
-   "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "windows-ui-forensics-powershell",
-   "tier": "library",
-   "files": 1
-  },
-  {
-   "name": "windows-user-path-edit-safe",
-   "tier": "library",
-   "files": 1
+   "files": 10
   },
   {
    "name": "write-repowiki",

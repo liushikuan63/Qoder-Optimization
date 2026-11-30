@@ -464,3 +464,10 @@ WHERE idx_scan = 0;  -- 未使用索引
 - `references/table-design-details.md`：完整数据类型目录、工作负载模式、扩展
 - `references/diagnostic-and-migration-sql.md`：多 schema 诊断 SQL 与迁移模板
 - `references/migration-template.cjs`：Node pg 迁移脚本模板
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `postgresql-optimization` → [references/postgresql-optimization/SKILL.md](references/postgresql-optimization/SKILL.md)
+- `postgresql-table-design` → [references/postgresql-table-design/SKILL.md](references/postgresql-table-design/SKILL.md)

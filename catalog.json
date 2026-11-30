@@ -7,8 +7,8 @@
  "generated": "2026-11-30",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
-  "skill": 211,
-  "script": 184,
+  "skill": 146,
+  "script": 187,
   "command": 14,
   "agent": 2
  },
@@ -35,34 +35,6 @@
    "tier": "library",
    "description": "从前后端代码取证生成可交付接口文档并自带落盘验收：前端 service 枚举 URL+方法→调用点交叉核对→Controller/DTO/ServiceImpl 取参数与校验真源→mapper XML 取过滤/软删/排序→请求封装取鉴权与统一响应语义→proxy/nginx 定前缀归属；源码不在本仓的标「未验证」；成文后跑 check-api-doc.cjs 可失败断言（条目数=取证数、内网 IP/凭据/占位符命中 0）。触发词：接口文档生成、接口清单、前后端取证、给测试或客户出文档。",
    "source": "skills/api-doc-from-code-evidence",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
-   "id": "skill:api-i18n-audit",
-   "category": "skill",
-   "name": "api-i18n-audit",
-   "status": "shipped",
-   "tier": "library",
-   "description": "审计 Java/Spring Boot 接口是否真正支持国际化（i18n），按「静态基础设施扫描 → 运行时语言变体实测 → 响应字段三分法 → 方案推荐」四步输出结论，先建议后实施。当用户问某个接口/模块是否完成国际化、如何传参切换语言、为什么 Accept-Language 或 ?lang= 不生效、业务消息仍为硬编码中文、状态码/枚举/名称字段是否多语言时使用。不适用于前端 UI 国际化（走 design-system 类技能）、纯资源文件翻译（走文档类技能）、或非 Spring 技术栈。",
-   "source": "skills/api-i18n-audit",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
-   "id": "skill:api-i18n-three-locale-delivery",
-   "category": "skill",
-   "name": "api-i18n-three-locale-delivery",
-   "status": "shipped",
-   "tier": "library",
-   "description": "既有 API 三语国际化落地：?lang= 与 Accept-Language 双通道、LocaleResolver/Interceptor、Shiro 过滤器层 401 语言、MessageUtils 重载、messages_*.properties 的 \\uXXXX 转义；字典表多语言列补齐→批量 CASE UPDATE→COALESCE 回退链→验证矩阵（语言×接口 + 回退可失败验证）。触发词：三语国际化、?lang=、COALESCE 回退、英文保底、locale 切换、401 语言不对、i18n 落地。纯审计→api-i18n-audit。",
-   "source": "skills/api-i18n-three-locale-delivery",
    "install": {
     "mode": "copy-skill",
     "tier": "library"
@@ -436,34 +408,6 @@
    "dependencies": []
   },
   {
-   "id": "skill:electron-asar-code-forensics",
-   "category": "skill",
-   "name": "electron-asar-code-forensics",
-   "status": "shipped",
-   "tier": "library",
-   "description": "不解包读取并执行已打包 Electron app.asar 或任何压缩近二进制包里的代码。用于报错串似乎只在 app.asar 里、grep -aoP 带上下文窗口的写法打不出而 grep -ao 加 wc -l 证明字面量在、必须看出厂校验逻辑对候选输入真做了什么而不是从压缩文本推断、要把函数从包里切出来跑。子命令 find 给字节偏移加可读上下文窗口、fn 用括号配对切整函数、exec 连依赖真跑出厂代码、--selftest。改 JS、备份、证明 live 文件是否原版走 shipped-app-js-patch-hygiene。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/electron-asar-code-forensics",
-   "dependencies": []
-  },
-  {
-   "id": "skill:electron-tray-icon-diagnosis",
-   "category": "skill",
-   "name": "electron-tray-icon-diagnosis",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Windows 上 Electron 或 Chromium 应用托盘图标不显示、只在溢出面板出现、或图标在但 tooltip 丢失时的定位阶梯。用 Shell_NotifyIconGetRect 逐 uID 判定注册是否真的到达 shell，用同一张图标做对照注册证明 shell 通道与位图资源正常，再比对 explorer 与应用的完整性级别（UIPI 会静默丢弃低完整性进程发出的 Shell_NotifyIcon），把问题归因到资源、Shell、实例三类。用于托盘图标没了、通知区域看不到某软件、重装或重启后图标消失。网页打不开走 /edge-net-check。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/electron-tray-icon-diagnosis",
-   "dependencies": []
-  },
-  {
    "id": "skill:encrypted-office-visual-inspection",
    "category": "skill",
    "name": "encrypted-office-visual-inspection",
@@ -576,34 +520,6 @@
    "dependencies": []
   },
   {
-   "id": "skill:frontend-count-mismatch-triage",
-   "category": "skill",
-   "name": "frontend-count-mismatch-triage",
-   "status": "shipped",
-   "tier": "library",
-   "description": "前端面板「统计数字 / 图表 / 详情列表」互相对不上时的排查 playbook：先只读取到每个数据源的原始计数与分页边界，再定位前端取数/过滤/聚合逻辑，优先验证分页默认 size 截断与客户端时间解析失败两类高频根因，统一时间口径并用可失败断言验收。触发词：数字对不上、统计和列表不一致、趋势图全 0、详情有数据图表没有、计数不对、分页截断、默认 20 条、Invalid Date、客户端聚合、总数偏少。",
-   "source": "skills/frontend-count-mismatch-triage",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
-   "id": "skill:frontend-deploy-base-assert-and-verify",
-   "category": "skill",
-   "name": "frontend-deploy-base-assert-and-verify",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Vite 静态 SPA 部署到 nginx 的 base 决策与验收：按挂载路径定 VITE_BASE、构建后断言 index.html 的 assets 前缀与文件存在、规避 Git Bash 路径改写与 tar 盘符问题、staging+dist-backup 原子切换、?t=<ts> 穿透缓存验收。触发词：VITE_BASE、base 路径、前端部署 404、assets 404、/software/Git、--force-local、dist-backup、部署后仍是旧页面、0×0 截图。hash 清单/md5 取证→frontend-hash-deploy-verify。",
-   "source": "skills/frontend-deploy-base-assert-and-verify",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
    "id": "skill:frontend-design-ui-ux",
    "category": "skill",
    "name": "frontend-design-ui-ux",
@@ -629,48 +545,6 @@
     "tier": "library"
    },
    "source": "skills/frontend-development",
-   "dependencies": []
-  },
-  {
-   "id": "skill:frontend-hash-deploy-verify",
-   "category": "skill",
-   "name": "frontend-hash-deploy-verify",
-   "status": "shipped",
-   "tier": "library",
-   "description": "hash 文件名前端包（webpack/umi/vite）的部署-取证-回滚闭环：静态门禁（构建不跑类型检查会假绿）、name-set diff 显式上传清单与 md5 双端核验、版本化备份链与分钟级回滚、nginx access.log 水位差取证、时间钟口径、删遗留前引用链核验；部署后线上 chunk 标记串 grep、受保护文件 md5/文件数对账、SPA fallback 200 负对照。触发词：前端部署、部署验证、浏览器没加载新版、文件在页面没生效、CDP 卡死、首屏空白、上传清单、md5 核验、部署回滚、SPA fallback、受保护文件。仅适用带 hash 的 SPA。",
-   "source": "skills/frontend-hash-deploy-verify",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
-   "id": "skill:frontend-i18n-completeness-audit",
-   "category": "skill",
-   "name": "frontend-i18n-completeness-audit",
-   "status": "shipped",
-   "tier": "library",
-   "description": "前端国际化完整性审计：真实调用键与每种 locale 逐键核对、全语缺键静默回退、原生 title 提示、动态文案与状态映射、最长语言布局和实际切换截图。用于前端国际化、antd/umi 文案审计、多语言按钮裁切；API 响应文案走 api-i18n-audit，不自动翻译、改数据或部署。",
-   "source": "skills/frontend-i18n-completeness-audit",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
-   "id": "skill:frontend-request-interceptor-isolation",
-   "category": "skill",
-   "name": "frontend-request-interceptor-isolation",
-   "status": "shipped",
-   "tier": "library",
-   "description": "多请求实例互相污染致上传/鉴权异常（不是 multipart、鉴权头丢失、Content-Type 被覆盖）的诊断与隔离修复：先证全局拦截器共用（如 umi-request Core.requestInterceptors），改实例级 global:false 并保留调用方 header，FormData 删 Content-Type；用项目依赖+本地 HTTP 服务起契约脚本，按加载顺序断言 boundary/头/token。触发词：拦截器污染、umi-request、实例隔离、global:false。",
-   "source": "skills/frontend-request-interceptor-isolation",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
    "dependencies": []
   },
   {
@@ -954,20 +828,6 @@
    "dependencies": []
   },
   {
-   "id": "skill:jfinal-patch-deploy-verify",
-   "category": "skill",
-   "name": "jfinal-patch-deploy-verify",
-   "status": "shipped",
-   "tier": "library",
-   "description": "JFinal 遗留 Java Web（无 Maven / 纯 class 补丁）的远端发布与三态验收：javac 固定 classpath 编译 → pscp 逐类上传 WEB-INF/classes → restart 后按 `Server startup in` marker 判就绪（不看端口/脚本回显）→ 正向业务 JSON + 不存在路径 404 负对照 + 跨接口回归；只读 MCP 不能写库时改用应用同款 JDBC 执行 SQL。触发词：JFinal 补丁发布、class 上传、pscp、restart-tle、Server startup marker、三态验收、dbhub 只读。",
-   "source": "skills/jfinal-patch-deploy-verify",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
    "id": "skill:kafka-best-practices",
    "category": "skill",
    "name": "kafka-best-practices",
@@ -1021,34 +881,6 @@
     "tier": "library"
    },
    "source": "skills/large-sqlite-text-extraction",
-   "dependencies": []
-  },
-  {
-   "id": "skill:legacy-endpoint-route-regression",
-   "category": "skill",
-   "name": "legacy-endpoint-route-regression",
-   "status": "shipped",
-   "tier": "library",
-   "description": "存量系统（Java 遗留 Spring MVC/JFinal、无单测）改后端后的低成本路由级回归：旧写入口列清单→每个入口打空/最简报文断言「非 404」→必须配不存在路径 404 负对照（含 SPA 回退、200+body code 两个假绿陷阱）→用未改动的同类入口做 A/B 区分回归与报文缺字段→关键入口功能抽样；含写入口无副作用约束。触发词：旧接口回归、旧路由回归、非404、空报文、A/B 归因、删接口回归、改路由前缀。",
-   "source": "skills/legacy-endpoint-route-regression",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
-   "id": "skill:legacy-entry-compat-regression",
-   "category": "skill",
-   "name": "legacy-entry-compat-regression",
-   "status": "shipped",
-   "tier": "library",
-   "description": "存量模块新增入口、新菜单、新自动化任务或流程拆分时的兼容回归 playbook：先盘点旧菜单路由、列表列与按钮、旧表单页、旧工作流动作、导出与状态机形成兼容矩阵，再按「只增不减、后端兜底、独立回归批次」落地，覆盖三类高频坑——子页菜单不高亮、终态记录经旧入口仍可编辑、旧人工动作与新自动任务重复下发。触发词：原有功能不能缺失、旧功能别丢、原有列表、旧菜单、旧入口、兼容回归、兼容矩阵、归档锁定、菜单高亮、重复下发、只增不减。不用于全新模块开发、一般 UI 验收（→verify-ui-in-browser）、证据纪律（→verify-before-claim）。",
-   "source": "skills/legacy-entry-compat-regression",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
    "dependencies": []
   },
   {
@@ -1220,34 +1052,6 @@
    "dependencies": []
   },
   {
-   "id": "skill:memory-bank-divergence-repair",
-   "category": "skill",
-   "name": "memory-bank-divergence-repair",
-   "status": "shipped",
-   "tier": "library",
-   "description": "双侧记忆分叉修复：先核对共同基线与删除意图，再三方合并；无可信基线时只报告差异，不用行集大小判新旧。触发词：记忆分叉、sync-memory 报分叉、两侧记忆不一致、memory drift、索引不自洽。不用于：单条记忆更新、注入文件瘦身（→injected-context-slimming）、分享包并入（→merge-inbound-qoder-package）。",
-   "source": "skills/memory-bank-divergence-repair",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
-   "id": "skill:memory-entry-update",
-   "category": "skill",
-   "name": "memory-entry-update",
-   "status": "shipped",
-   "tier": "library",
-   "description": "在用户明确要求更新特定长期信息时，同步已有记忆正文、frontmatter description 与 MEMORY.md 索引，备份后定点编辑并验证。触发：更新记忆、记忆索引同步、记忆维护、记忆条目、周检0告警。只读审阅仅给差异；不用于新增条目、临时进度、排错配方、代码结构或凭据审计。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/memory-entry-update",
-   "dependencies": []
-  },
-  {
    "id": "skill:memory-link-and-credential-audit",
    "category": "skill",
    "name": "memory-link-and-credential-audit",
@@ -1304,20 +1108,6 @@
    "dependencies": []
   },
   {
-   "id": "skill:mongodb-atlas-stream-processing",
-   "category": "skill",
-   "name": "mongodb-atlas-stream-processing",
-   "status": "shipped",
-   "tier": "library",
-   "description": "MongoDB Atlas Stream Processing（ASP）：流处理器、窗口、$source/$emit 管道与 Atlas 集群管理。触发词：Atlas Stream Processing、ASP、流式处理、$source、$emit、实时管道。不用于：普通查询 → mongodb-natural-language-querying；集群管理 → Atlas 控制台。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/mongodb-atlas-stream-processing",
-   "dependencies": []
-  },
-  {
    "id": "skill:mongodb-connection",
    "category": "skill",
    "name": "mongodb-connection",
@@ -1329,76 +1119,6 @@
     "tier": "library"
    },
    "source": "skills/mongodb-connection",
-   "dependencies": []
-  },
-  {
-   "id": "skill:mongodb-mcp-setup",
-   "category": "skill",
-   "name": "mongodb-mcp-setup",
-   "status": "shipped",
-   "tier": "library",
-   "description": "配置 MongoDB MCP Server：环境变量、Atlas/本地连接串、只读模式与工具白名单。触发词：MongoDB MCP、MCP 配置、Atlas 连接串、MDB_MCP_CONNECTION_STRING、MCP 环境变量、MCP 只读。不用于：应用侧驱动连接池 → mongodb-connection。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/mongodb-mcp-setup",
-   "dependencies": []
-  },
-  {
-   "id": "skill:mongodb-natural-language-querying",
-   "category": "skill",
-   "name": "mongodb-natural-language-querying",
-   "status": "shipped",
-   "tier": "library",
-   "description": "把自然语言转成只读 MongoDB find 或聚合管道，带集合 schema 与样本文档上下文。触发词：自然语言查 MongoDB、生成 find、聚合管道、aggregate、只读查询。不用于：慢查询与索引 → mongodb-query-optimizer；全文/向量检索 → mongodb-search-and-ai。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/mongodb-natural-language-querying",
-   "dependencies": []
-  },
-  {
-   "id": "skill:mongodb-query-optimizer",
-   "category": "skill",
-   "name": "mongodb-query-optimizer",
-   "status": "shipped",
-   "tier": "library",
-   "description": "MongoDB 查询优化与索引：explain 分析、索引选择、慢查询定位。触发词：MongoDB 慢查询、explain、索引建议、查询优化、profiling。不用于：文档建模 → mongodb-schema-design；全文/向量检索 → mongodb-search-and-ai。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/mongodb-query-optimizer",
-   "dependencies": []
-  },
-  {
-   "id": "skill:mongodb-schema-design",
-   "category": "skill",
-   "name": "mongodb-schema-design",
-   "status": "shipped",
-   "tier": "library",
-   "description": "MongoDB 文档建模：内嵌 vs 引用、数组与桶模式、schema 反模式。触发词：MongoDB 建模、集合结构、内嵌文档、引用关联、schema 反模式、文档设计。不用于：索引与慢查询 → mongodb-query-optimizer。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/mongodb-schema-design",
-   "dependencies": []
-  },
-  {
-   "id": "skill:mongodb-search-and-ai",
-   "category": "skill",
-   "name": "mongodb-search-and-ai",
-   "status": "shipped",
-   "tier": "library",
-   "description": "MongoDB Atlas Search / Vector Search / Hybrid Search：全文、语义向量与混合检索的实现与调优。触发词：Atlas Search、全文检索、Atlas 向量检索、Vector Search、RAG、Atlas 混合检索、Atlas HNSW。不用于：普通查询与索引 → mongodb-query-optimizer。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/mongodb-search-and-ai",
    "dependencies": []
   },
   {
@@ -1598,20 +1318,6 @@
    "dependencies": []
   },
   {
-   "id": "skill:package-identity-migration",
-   "category": "skill",
-   "name": "package-identity-migration",
-   "status": "shipped",
-   "tier": "library",
-   "description": "分发包/工具包改名或版本线重置的迁移 playbook：实测新包清单三处同口径（目录名/zip 名/包内 VERSION）→ grep 全仓旧名与旧版本口径并预览 → 备份 → 打包链双名兼容 → 清理规则按版本线分组 → 文档正文与脱敏源串同批改 → 可失败验证（新包 exit 0、旧名预览命中数=预期、旧版本未误删）。触发词：包改名、版本线重置、双名兼容、旧包名残留、VERSION 三处同批改。",
-   "source": "skills/package-identity-migration",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
    "id": "skill:parallel-orchestration",
    "category": "skill",
    "name": "parallel-orchestration",
@@ -1655,34 +1361,6 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
-  },
-  {
-   "id": "skill:postgresql-optimization",
-   "category": "skill",
-   "name": "postgresql-optimization",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Expert in PostgreSQL performance tuning, query optimization, and database administration. Specializes in EXPLAIN analysis, indexing strategies, connection pooling, partitioning, and production-grade PostgreSQL operations.",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/postgresql-optimization",
-   "dependencies": []
-  },
-  {
-   "id": "skill:postgresql-table-design",
-   "category": "skill",
-   "name": "postgresql-table-design",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Design a PostgreSQL-specific schema. Covers best-practices, data types, indexing, constraints, performance patterns, and advanced features",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/postgresql-table-design",
    "dependencies": []
   },
   {
@@ -1744,90 +1422,6 @@
    "dependencies": []
   },
   {
-   "id": "skill:python-anti-patterns",
-   "category": "skill",
-   "name": "python-anti-patterns",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Use this skill when reviewing Python code for common anti-patterns to avoid。中文触发：Python 脚本 FastAPI 异步 类型注解 模式规范 评审",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/python-anti-patterns",
-   "dependencies": []
-  },
-  {
-   "id": "skill:python-backend-guidelines",
-   "category": "skill",
-   "name": "python-backend-guidelines",
-   "status": "shipped",
-   "tier": "library",
-   "description": "FastAPI/Django backend patterns and best practices",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/python-backend-guidelines",
-   "dependencies": []
-  },
-  {
-   "id": "skill:python-dataviz",
-   "category": "skill",
-   "name": "python-dataviz",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Professional data visualization in Python (matplotlib, seaborn, plotly)：publication-quality static charts, statistical visualizations, interactive plots, infographics; PNG/SVG/HTML export。中文触发：Python 图表、数据可视化、matplotlib、seaborn、plotly。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/python-dataviz",
-   "dependencies": []
-  },
-  {
-   "id": "skill:python-design-patterns",
-   "category": "skill",
-   "name": "python-design-patterns",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Python design patterns: KISS, separation of concerns, single responsibility, composition over inheritance. Use for service design, God-class refactors, abstraction-vs-duplication decisions, coupling review, and disentangling I/O from business logic.",
-   "source": "skills/python-design-patterns",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
-   "id": "skill:python-error-handling",
-   "category": "skill",
-   "name": "python-error-handling",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Python error handling patterns including input validation, exception hierarchies, and partial failure handling. Use when implementing validation logic, designing exception strategies, handling batch processing failures, or building robust APIs.",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/python-error-handling",
-   "dependencies": []
-  },
-  {
-   "id": "skill:python-performance-optimization",
-   "category": "skill",
-   "name": "python-performance-optimization",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Profile and optimize Python code using cProfile, memory profilers, and performance best practices. Use when debugging slow Python code, optimizing bottlenecks, or improving application performance.",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/python-performance-optimization",
-   "dependencies": []
-  },
-  {
    "id": "skill:python-programmer",
    "category": "skill",
    "name": "python-programmer",
@@ -1839,48 +1433,6 @@
     "tier": "library"
    },
    "source": "skills/python-programmer",
-   "dependencies": []
-  },
-  {
-   "id": "skill:python-project-structure",
-   "category": "skill",
-   "name": "python-project-structure",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Python project organization, module architecture, and public API design. Use when setting up new projects, organizing modules, defining public interfaces with __all__, or planning directory layouts.",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/python-project-structure",
-   "dependencies": []
-  },
-  {
-   "id": "skill:python-testing-patterns",
-   "category": "skill",
-   "name": "python-testing-patterns",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Implement comprehensive testing strategies with pytest, fixtures, mocking, and test-driven development. Use when writing Python tests, setting up test suites, or implementing testing best practices.",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/python-testing-patterns",
-   "dependencies": []
-  },
-  {
-   "id": "skill:python-type-safety",
-   "category": "skill",
-   "name": "python-type-safety",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Python type safety with type hints, generics, protocols, and strict type checking. Use when adding type annotations, implementing generic classes, defining structural interfaces, or configuring mypy/pyright.",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/python-type-safety",
    "dependencies": []
   },
   {
@@ -1926,34 +1478,6 @@
    "dependencies": []
   },
   {
-   "id": "skill:redis-clustering",
-   "category": "skill",
-   "name": "redis-clustering",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Redis Cluster 与复制：hash tag、CROSSSLOT 规避、从副本读扩展。触发词：Redis Cluster、分片、hash tag、CROSSSLOT、主从复制、读写分离。不用于：监控指标 → redis-observability；安全加固 → redis-security。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/redis-clustering",
-   "dependencies": []
-  },
-  {
-   "id": "skill:redis-connections",
-   "category": "skill",
-   "name": "redis-connections",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Redis client/connection guidance：pooling, multiplexing, pipelining, client-side caching (RESP3), avoiding slow commands (KEYS, SMEMBERS, HGETALL), socket timeouts. Use when configuring redis-py / Jedis / Lettuce / NRedisStack, batching commands, using SCAN, or tuning connect/read timeouts.",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/redis-connections",
-   "dependencies": []
-  },
-  {
    "id": "skill:redis-core",
    "category": "skill",
    "name": "redis-core",
@@ -1965,62 +1489,6 @@
     "tier": "library"
    },
    "source": "skills/redis-core",
-   "dependencies": []
-  },
-  {
-   "id": "skill:redis-observability",
-   "category": "skill",
-   "name": "redis-observability",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Redis 可观测性：监控指标（内存、连接数、命中率、ops/sec、拒绝连接）、slowlog、INFO、MEMORY DOCTOR、CLIENT LIST 与告警。触发词：Redis 监控、内存、连接数、命中率、慢日志、slowlog、延迟、告警。不用于：集群拓扑与分片 → redis-clustering。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/redis-observability",
-   "dependencies": []
-  },
-  {
-   "id": "skill:redis-search",
-   "category": "skill",
-   "name": "redis-search",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Redis Search：FT.CREATE schema、字段类型（TEXT/TAG/NUMERIC/GEO/VECTOR/JSON）、DIALECT 2、FT.SEARCH/AGGREGATE/HYBRID、HNSW/FLAT 向量与混合检索。触发词：RediSearch、FT.CREATE、FT.SEARCH、Redis 向量检索、Redis HNSW、Redis 混合检索。不用于：LLM 语义缓存 → redis-semantic-cache。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/redis-search",
-   "dependencies": []
-  },
-  {
-   "id": "skill:redis-security",
-   "category": "skill",
-   "name": "redis-security",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Redis 安全：requirepass、ACL 用户与最小权限、TLS、bind/protected-mode、防火墙与危险命令禁用。触发词：Redis ACL、requirepass、TLS、权限加固、protected-mode、危险命令。不用于：监控与告警 → redis-observability。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/redis-security",
-   "dependencies": []
-  },
-  {
-   "id": "skill:redis-semantic-cache",
-   "category": "skill",
-   "name": "redis-semantic-cache",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Redis LangCache 语义缓存：LLM 响应缓存、相似度阈值、按任务分缓存与自定义属性过滤。触发词：LangCache、语义缓存、LLM 缓存、相似度阈值、Redis Cloud。不用于：RediSearch 全文/向量检索 → redis-search。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/redis-semantic-cache",
    "dependencies": []
   },
   {
@@ -2194,20 +1662,6 @@
    "dependencies": []
   },
   {
-   "id": "skill:share-package-rebuild-triage",
-   "category": "skill",
-   "name": "share-package-rebuild-triage",
-   "status": "shipped",
-   "tier": "library",
-   "description": "分享包重打的 6 类异常分诊：版本号被并行会话占用需顺延、cp -r 后 zip 条目翻倍（嵌套目录）、check-share-docs 文档计数与磁盘不一致、pack-share-extras 敏感词命中内网绑定技能（应入 NO_SHIP_SELF_BUILT）、verify 暂存目录误选（按 MEMORY.md 标志定位）、最终产物回环（解包逐文件 SHA-256 + 旧包必判红）。触发词：分享包重打失败、版本号冲突、zip 条目翻倍、文档计数不一致、敏感词误报、暂存目录 EACCES、产物回环、成品复验。happy-path→/update-share-package。",
-   "source": "skills/share-package-rebuild-triage",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
    "id": "skill:share-package-release",
    "category": "skill",
    "name": "share-package-release",
@@ -2292,76 +1746,6 @@
    "dependencies": []
   },
   {
-   "id": "skill:skill-bundled-script-falsifiable-fix",
-   "category": "skill",
-   "name": "skill-bundled-script-falsifiable-fix",
-   "status": "shipped",
-   "tier": "library",
-   "description": "修已存在技能自带脚本缺陷并同步 SKILL.md 口径的取证式闭环：备份后最小 diff，只动授权范围；逐格可失败验收（夹具必红、干净对照必绿、回归不变、摘断言变异不再红、node --check 与 frontmatter 合规）实跑记退出码；并行会话改动必须并入；只改 description 时用 diff 锁定正文零变更；.bak 迁出包外。触发词：更新技能脚本、判据升级、变异验证、恒绿、备份落包内、并发改动。",
-   "source": "skills/skill-bundled-script-falsifiable-fix",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
-   "id": "skill:skill-description-route-cue-rewrite",
-   "category": "skill",
-   "name": "skill-description-route-cue-rewrite",
-   "status": "shipped",
-   "tier": "library",
-   "description": "改写或瘦身其他技能 description 的保护性流程：动笔前重新 Read 并与上一轮比对（防并行会话改短）；按七组路由线索盘点去向——反直觉结论、已发生状态的禁止动作、人工解除/回退入口、守卫覆盖面边界、零风险探针、完整触发词、不用于→指向；写入后用 check-description.cjs 验收（逐组短语断言 + 残缺版负对照必须判红 + 单行/无 CRLF/长度明显低于原版）。触发词：description 瘦身、压短描述、路由线索丢失、补回触发词。整技能降量→skill-trim-with-capability-transfer。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/skill-description-route-cue-rewrite",
-   "dependencies": []
-  },
-  {
-   "id": "skill:skill-reference-integrity-audit",
-   "category": "skill",
-   "name": "skill-reference-integrity-audit",
-   "status": "shipped",
-   "tier": "library",
-   "description": "技能引用完整性审计：递归Markdown、中文/嵌套scripts、references与assets、多扩展名引用和循环终止；区分缺失、读取失败及未核验范围。修复先核对真实来源与并发归属，保留独有能力。不代替代码import或完整Markdown语法检查。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/skill-reference-integrity-audit",
-   "dependencies": []
-  },
-  {
-   "id": "skill:skill-tiering-lazy-load",
-   "category": "skill",
-   "name": "skill-tiering-lazy-load",
-   "status": "shipped",
-   "tier": "library",
-   "description": "技能分层懒加载 playbook：注入过大时，把 ~/.qoder/skills 拆成「常驻元/高频 + skills-library 按需库」，用 tier-skills 迁移、build-skills-index 重建索引、skill-load 检索；含常驻集拍板、library 回退修补、注入降幅测量、可失败验收、回滚与分享包复现。触发词：技能分层、按需库、skills-library、skill-load 检索。不用于停用合并（skill-trim-with-capability-transfer）、描述瘦身（skill-description-route-cue-rewrite）。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/skill-tiering-lazy-load",
-   "dependencies": []
-  },
-  {
-   "id": "skill:skill-trim-with-capability-transfer",
-   "category": "skill",
-   "name": "skill-trim-with-capability-transfer",
-   "status": "shipped",
-   "tier": "library",
-   "description": "技能降量的可执行 playbook（停入口、不丢能力）。当用户说「技能太多要精简」「降量 / 停用技能」「同域不装第二个」「几个技能抢同一个触发」「停掉的技能能力不能丢」「skills-disabled 怎么回退」「降量后周检 / 全局体检判红」时使用。按引用关系分档决定谁能停，把只此一家的能力用真代码或规则条目搬进留存内容，同步会被钉死的机械判据，再用周检加提及扫描收口。不用于外部分享包并入（走 merge-inbound-qoder-package）、C 盘腾空间（走 disk-junction-migration）、本机出包发给别人（走 update-share-package）。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/skill-trim-with-capability-transfer",
-   "dependencies": []
-  },
-  {
    "id": "skill:skills-router",
    "category": "skill",
    "name": "skills-router",
@@ -2392,146 +1776,6 @@
    "dependencies": []
   },
   {
-   "id": "skill:spring-aop",
-   "category": "skill",
-   "name": "spring-aop",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Spring AOP：切面、通知、切点、代理与事务/日志横切。触发词：Spring AOP、切面、@Aspect、通知、切点、代理。不用于：通用 Spring Boot 实现 → spring-boot；Spring 事件 → spring-boot §4。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/spring-aop",
-   "dependencies": []
-  },
-  {
-   "id": "skill:spring-boot-actuator",
-   "category": "skill",
-   "name": "spring-boot-actuator",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Provides patterns to configure Spring Boot Actuator for production-grade monitoring, health probes, secured management endpoints, and Micrometer metrics across JVM services. Use when setting up monitoring, health checks, or metrics for Spring Boot applications.",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/spring-boot-actuator",
-   "dependencies": []
-  },
-  {
-   "id": "skill:spring-boot-cache",
-   "category": "skill",
-   "name": "spring-boot-cache",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Provides patterns for implementing Spring Boot caching - configures Redis/Caffeine/EhCache providers with TTL and eviction policies, applies @Cacheable/@CacheEvict/@CachePut annotations, validates cache hit/miss behavior, and exposes metrics via Actuator。中文触发：Redis 缓存 键值 TTL 集群 Spring Boot Java 后端",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/spring-boot-cache",
-   "dependencies": []
-  },
-  {
-   "id": "skill:spring-boot-event-driven-patterns",
-   "category": "skill",
-   "name": "spring-boot-event-driven-patterns",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Spring Boot 事件驱动架构模式——领域事件、ApplicationEvent 与 @TransactionalEventListener、Kafka 生产者与消费者、事务性 outbox 可靠分发。中文触发：事件驱动 EDA outbox 领域事件 Kafka 消息队列。只管跨进程事件架构（outbox、Kafka 生产消费）；进程内事件用 spring-events。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/spring-boot-event-driven-patterns",
-   "dependencies": []
-  },
-  {
-   "id": "skill:spring-boot-openapi-documentation",
-   "category": "skill",
-   "name": "spring-boot-openapi-documentation",
-   "status": "shipped",
-   "tier": "library",
-   "description": "SpringDoc OpenAPI 3 接口文档：注解、分组、鉴权 scheme、示例与 Swagger UI。触发词：OpenAPI、Swagger、SpringDoc、接口文档、api-docs、knife4j。不用于：REST 契约规范 → spring-boot §2；静态文档部署 → knife4j-static-deploy。",
-   "source": "skills/spring-boot-openapi-documentation",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
-   "id": "skill:spring-boot-resilience4j",
-   "category": "skill",
-   "name": "spring-boot-resilience4j",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Provides fault tolerance patterns for Spring Boot 3.x using Resilience4j。中文触发：Resilience4j、熔断、限流、重试、舱壁、超时",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/spring-boot-resilience4j",
-   "dependencies": []
-  },
-  {
-   "id": "skill:spring-boot-rest-api-standards",
-   "category": "skill",
-   "name": "spring-boot-rest-api-standards",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Provides REST API design standards and best practices for Spring Boot projects. Use when creating or reviewing REST endpoints, DTOs, error handling, pagination, security headers, HATEOAS and architecture patterns.",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/spring-boot-rest-api-standards",
-   "dependencies": []
-  },
-  {
-   "id": "skill:spring-boot-test-patterns",
-   "category": "skill",
-   "name": "spring-boot-test-patterns",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Provides comprehensive testing patterns for Spring Boot applications covering unit, integration, slice, and container-based testing with JUnit 5, Mockito, Testcontainers, and performance optimization。中文触发：Spring Boot 测试、JUnit 5、Mockito、Testcontainers、切片测试",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/spring-boot-test-patterns",
-   "dependencies": []
-  },
-  {
-   "id": "skill:spring-events",
-   "category": "skill",
-   "name": "spring-events",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Spring Application Events for Spring Boot 3.x。中文触发：Spring 事件、ApplicationEvent、事务事件、事件监听。只管进程内 ApplicationEvent；跨进程消息与 outbox 架构用 spring-boot-event-driven-patterns。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/spring-events",
-   "dependencies": []
-  },
-  {
-   "id": "skill:springboot-jar-deploy-and-probe",
-   "category": "skill",
-   "name": "springboot-jar-deploy-and-probe",
-   "status": "shipped",
-   "tier": "library",
-   "description": "内网 Spring Boot 单体服务「本机启动验证→真机换 jar→探针验收→回滚收敛」：Unable to find a suitable main class、BindException/端口占用/双进程、手算 SQL 对照、无 token 401 对照、不存在路径 404 对照、中文探针 unicode 转义、以 Started 日志判就绪、换 jar 后仍跑旧代码。触发词：部署/换 jar、重启服务、探针验收、有效配置真源、fat jar 内容核对。",
-   "source": "skills/springboot-jar-deploy-and-probe",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
    "id": "skill:springboot-patterns",
    "category": "skill",
    "name": "springboot-patterns",
@@ -2543,20 +1787,6 @@
     "tier": "library"
    },
    "source": "skills/springboot-patterns",
-   "dependencies": []
-  },
-  {
-   "id": "skill:springboot-verification",
-   "category": "skill",
-   "name": "springboot-verification",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Verification loop for Spring Boot projects - build, static analysis, tests with coverage, security scans, and diff review before release or PR。中文触发：Spring Boot 验证、构建检查、测试覆盖率、安全扫描、发布前检查",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/springboot-verification",
    "dependencies": []
   },
   {
@@ -2770,48 +2000,6 @@
    "dependencies": []
   },
   {
-   "id": "skill:vibe-coding-workflow",
-   "category": "skill",
-   "name": "vibe-coding-workflow",
-   "status": "shipped",
-   "tier": "library",
-   "description": "大需求五阶段流程：需求澄清→架构→逐模块生成→调试→迭代；每阶段检查准入，已授权连续实施时不逐阶段重问；含 spec/plan/tasks 四层载体与 route-phase.js 阶段判定。触发词：五阶段、需求阶段、架构阶段、模块开发、调试、迭代、阶段准入。不用于：单点小改（直接做）、成套任务包→vibecoding-doc、纯文档分层→vibecoding-doc。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/vibe-coding-workflow",
-   "dependencies": []
-  },
-  {
-   "id": "skill:vibecoding-batch-append",
-   "category": "skill",
-   "name": "vibecoding-batch-append",
-   "status": "shipped",
-   "tier": "library",
-   "description": "向既有 Vibecoding 多文件任务包追加新批次卡（B0x）：先读包内 _AUTHORING 与 scripts/validate.mjs 硬规则，现读核对每条源码行号引用，按八章节模板写卡，同步总发起指令索引与批次表、_FACTS、台账与接续载体，双命令跑校验器，最后一次编辑后刷新校验存档并只加明确路径提交，立卡后停等评审。触发：追加批次、立卡、新增 B0x、批次编号连续性。不用于：从零建包（→vibecoding-doc）、按卡实施（→vibe-coding-workflow）。",
-   "source": "skills/vibecoding-batch-append",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
-   "id": "skill:vibecoding-batch-execution",
-   "category": "skill",
-   "name": "vibecoding-batch-execution",
-   "status": "shipped",
-   "tier": "library",
-   "description": "执行既有 vibecoding 任务包中单个批次的闭环：先跑卡内基线复核（卡内数字常错，实测为准并回写台账「口径修正」）→ 只改卡内产出清单 → 三条可失败验收线（静态计数、编译门禁、运行期探针含 404 对照）→ 收口四件套（台账行、wiki 回写并过引用校验、队列四要素过 work-queue-check、按批提交只列具体路径）→ 换下一批。触发：执行批次卡、按任务包推进、B0x 开工/收口、口径修正、验收留证。不用于：建包、立卡、五阶段整体流程。",
-   "source": "skills/vibecoding-batch-execution",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
    "id": "skill:vibecoding-doc",
    "category": "skill",
    "name": "vibecoding-doc",
@@ -2854,34 +2042,6 @@
    "dependencies": []
   },
   {
-   "id": "skill:windows-desktop-keyboard-automation",
-   "category": "skill",
-   "name": "windows-desktop-keyboard-automation",
-   "status": "shipped",
-   "tier": "library",
-   "description": "往真实 Windows 桌面应用注入按键并证明实际到达了什么，且不碰用户自己的窗口。用于代理必须向原生应用按键或热键、验证 IME 转换、回读应用的文本缓冲、SendInput 返回 0、注入键落在错误窗口。覆盖 x64 INPUT 布局、前台与焦点断言、剪贴板哨兵回读、Windows 11 记事本双进程与会话恢复陷阱、IME 组字缓冲、无损码点重建。只要截图取证用 capture-window.ps1。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/windows-desktop-keyboard-automation",
-   "dependencies": []
-  },
-  {
-   "id": "skill:windows-elevated-changes-from-git-bash",
-   "category": "skill",
-   "name": "windows-elevated-changes-from-git-bash",
-   "status": "shipped",
-   "tier": "library",
-   "description": "从未提权的 Git Bash 或 MSYS 会话执行需要管理员权限的 Windows 改动——HKLM 注册表写、服务 ImagePath 与配置、计划任务、ACL 受限路径、服务重启。固定双文件模式：纯 ASCII 的提权 payload .ps1 把带时间戳结果追加进日志，启动器用 Start-Process -Verb RunAs -PassThru -File 再回读日志，因为提权子进程写不到调用方 stdout。用于需要 UAC、reg.exe add /d 吞引号造成无引号服务路径、HKLM 写了但值没变、exitcode=0 不可信。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/windows-elevated-changes-from-git-bash",
-   "dependencies": []
-  },
-  {
    "id": "skill:windows-gitbash-command-safety",
    "category": "skill",
    "name": "windows-gitbash-command-safety",
@@ -2896,78 +2056,6 @@
    "dependencies": [
     "script:shell-boundary-probe.cjs"
    ]
-  },
-  {
-   "id": "skill:windows-hidden-autostart-daemon",
-   "category": "skill",
-   "name": "windows-hidden-autostart-daemon",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Windows 上把本地 Node 小程序常驻为「隐藏窗口+退出后自动重拉」的四步流水线：只读取真实 node 路径与端口占用，生成 CRLF 的 VBS（反斜杠与引号由脚本负责），临时件写非系统盘、经批准复制进 Startup，wscript 拉起并 kill 子进程验证重拉；含 bash 引号吃反斜杠、EBUSY、EADDRINUSE 三坑与端口+请求双重验收、停用回退。触发词：Windows 隐藏自启、Startup 常驻、崩溃重拉、wscript 拉起、重复守护抢端口。",
-   "source": "skills/windows-hidden-autostart-daemon",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
-  },
-  {
-   "id": "skill:windows-powershell-from-gitbash",
-   "category": "skill",
-   "name": "windows-powershell-from-gitbash",
-   "status": "shipped",
-   "tier": "library",
-   "description": "定位 PowerShell 5.1/7 与 Git Bash/MSYS 之间的参数展开、脚本和输出编码及退出码问题。先核对实际解释器，用自有 argv、明确非零退出和解析失败样例验证边界。不用于提权、服务变更或修改全局环境。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/windows-powershell-from-gitbash",
-   "dependencies": [
-    "script:shell-boundary-probe.cjs"
-   ]
-  },
-  {
-   "id": "skill:windows-relocated-install-path-repair",
-   "category": "skill",
-   "name": "windows-relocated-install-path-repair",
-   "status": "shipped",
-   "tier": "library",
-   "description": "诊断并修复 Windows 应用被手工从 C 盘搬到 D 盘之后出现的能启动但核心功能失效。形态——输入法能切中文却不出候选只吐英文字母；软件能开但后台服务、渲染进程、更新或卸载失效；日志出现 Service Control Manager 7000 系统找不到指定的文件；注册表 InstallPath 或服务 ImagePath 仍指向已删除的旧 C 盘目录。 触发词：7000、ImagePath、InstallLocation。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/windows-relocated-install-path-repair",
-   "dependencies": []
-  },
-  {
-   "id": "skill:windows-ui-forensics-powershell",
-   "category": "skill",
-   "name": "windows-ui-forensics-powershell",
-   "status": "shipped",
-   "tier": "library",
-   "description": "从 Git Bash 驱动的 Windows 桌面取证手册——截图、UIA 枚举、托盘与飞窗检查、P-Invoke 常量，以及会让探针说谎的编码陷阱。用于 PowerShell 探针报 0 项或无匹配却要分清空窗口与缺句柄、UIA Name 为空要靠 AutomationId 或 ClassName、Add-Type 前找不到类型、0x80000000 变负 Int32 破坏 uint 参数、无 BOM 的中文被当 cp936 而静默不匹配，以及点击-截图-枚举易失界面之前。订正见 windows-powershell-from-gitbash《订正与增量》。",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "source": "skills/windows-ui-forensics-powershell",
-   "dependencies": []
-  },
-  {
-   "id": "skill:windows-user-path-edit-safe",
-   "category": "skill",
-   "name": "windows-user-path-edit-safe",
-   "status": "shipped",
-   "tier": "library",
-   "description": "Windows 用户级 PATH 安全修改：pwsh7 读 HKCU\\Environment 原值与值类型→整段落盘备份并核对段数/字符数→幂等追加（已存在即跳过）→SetEnvironmentVariable 广播并保持 ExpandString→断言原有段全在→新进程解析与程序自报版本复验→可回滚。禁用 setx（1024 截断）；含 Git Bash MSYS 参数转换与 GBK 输出假阴性坑。触发词：用户 PATH、环境变量、追加 PATH、注册表 Path、setx 截断、WM_SETTINGCHANGE、新进程复验。",
-   "source": "skills/windows-user-path-edit-safe",
-   "install": {
-    "mode": "copy-skill",
-    "tier": "library"
-   },
-   "dependencies": []
   },
   {
    "id": "skill:write-repowiki",
@@ -4162,6 +3250,7 @@
     "script:pack-share-extras.cjs",
     "script:package-dependencies.cjs",
     "script:pkg-catalog.cjs",
+    "script:prune-merged-skills.cjs",
     "script:tier-skills.cjs",
     "script:workflow-profile.cjs"
    ]
@@ -4242,6 +3331,17 @@
    "dependencies": [
     "script:mcp-toggle.cjs"
    ]
+  },
+  {
+   "id": "script:merged-skills.json",
+   "category": "script",
+   "name": "merged-skills.json",
+   "status": "shipped",
+   "source": "scripts/merged-skills.json",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": []
   },
   {
    "id": "script:migrate-data-to-disk.sh",
@@ -4534,6 +3634,32 @@
     "script:huge-output-guard.js",
     "script:risky-match-guard.js",
     "script:win-path-guard.js"
+   ]
+  },
+  {
+   "id": "script:prune-merged-skills.cjs",
+   "category": "script",
+   "name": "prune-merged-skills.cjs",
+   "status": "shipped",
+   "source": "scripts/prune-merged-skills.cjs",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:client-root.js"
+   ]
+  },
+  {
+   "id": "script:prune-merged-skills.test.js",
+   "category": "script",
+   "name": "prune-merged-skills.test.js",
+   "status": "shipped",
+   "source": "scripts/prune-merged-skills.test.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:prune-merged-skills.cjs"
    ]
   },
   {

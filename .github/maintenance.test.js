@@ -93,7 +93,7 @@ test('weekly read-only mode propagates to child checks and does not write histor
 }));
 
 test('memory merge guidance retains deletion conflicts and rejects size-based winners', () => {
-  const text = fs.readFileSync(path.join(source, 'skills/memory-bank-divergence-repair/SKILL.md'), 'utf8');
+  const text = fs.readFileSync(path.join(source, 'skills/memory-link-and-credential-audit/references/memory-bank-divergence-repair/SKILL.md'), 'utf8');
   for (const required of ['共同基线', '主动删除', '删除/修改冲突', '无基线', 'mtime']) assert.ok(text.includes(required));
   assert.equal(text.includes('直接 `cp` 超集'), false);
   const slim = fs.readFileSync(path.join(source, 'skills/injected-context-slimming/SKILL.md'), 'utf8');
@@ -148,7 +148,7 @@ for (const side of ['.qoder', '.qoder-cn']) {
   }
 }
 
-for (const name of ['byok-model-retry', 'dsh-session-format-debug', 'redis-observability', 'setup-windows-selfhosted-runner']) {
+for (const name of ['byok-model-retry', 'dsh-session-format-debug', 'redis-core', 'setup-windows-selfhosted-runner']) {
   test('quoted skill description is a valid scalar: ' + name, () => {
     const text = fs.readFileSync(path.join(source, 'skills', name, 'SKILL.md'), 'utf8');
     const value = text.match(/^description: (.+)$/m)?.[1];
@@ -506,7 +506,7 @@ for (const config of [null, { threshold: 99 }, { disabled: 'false' }, { dims: ['
 }
 
 test('memory update guidance requires explicit authorization before backups', () => {
-  const text = fs.readFileSync(path.join(source, 'skills/memory-entry-update/SKILL.md'), 'utf8');
+  const text = fs.readFileSync(path.join(source, 'skills/memory-link-and-credential-audit/references/memory-entry-update/SKILL.md'), 'utf8');
   const gate = text.indexOf('用户明确要求新增、更新或删除');
   assert.ok(gate >= 0 && gate < text.indexOf('**备份两个载体**'));
   assert.ok(text.includes('只读审阅不备份、不编辑'));
@@ -524,7 +524,7 @@ test('inbound package guidance preserves review and package-only scope', () => {
 });
 
 test('scoped guidance is searchable after isolated installation without query writes', () => fixture(f => {
-  for (const name of ['memory-entry-update', 'merge-inbound-qoder-package']) {
+  for (const name of ['memory-link-and-credential-audit', 'merge-inbound-qoder-package']) {
     const r = f.run('pkg-catalog.cjs', ['install', 'skill:' + name, '--catalog', path.join(source, 'catalog.json'), '--apply']);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const installed = path.join(f.client, 'skills-library', name, 'SKILL.md');
@@ -534,7 +534,7 @@ test('scoped guidance is searchable after isolated installation without query wr
   assert.equal(built.status, 0, built.stdout + built.stderr);
   const index = path.join(f.client, 'skills-index.json');
   const before = fs.readFileSync(index);
-  for (const [query, name] of [['更新记忆', 'memory-entry-update'], ['只改包内', 'merge-inbound-qoder-package']]) {
+  for (const [query, name] of [['记忆审计', 'memory-link-and-credential-audit'], ['只改包内', 'merge-inbound-qoder-package']]) {
     const r = f.run('skill-load.cjs', [query]);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(r.stdout.includes(name), r.stdout);
@@ -1034,7 +1034,7 @@ test('migration undo covers every allowed drive and has no nonexistent option', 
 });
 
 test('skill safety guidance keeps approval and TLS boundaries', () => {
-  const elevated = fs.readFileSync(path.join(source, 'skills/windows-elevated-changes-from-git-bash/SKILL.md'), 'utf8');
+  const elevated = fs.readFileSync(path.join(source, 'skills/windows-gitbash-command-safety/references/windows-elevated-changes-from-git-bash/SKILL.md'), 'utf8');
   assert.equal(elevated.includes("Stop-Service -Name '<Service Name>' -Force"), false);
   assert.ok(elevated.includes('不得自动再弹 UAC'));
   assert.ok(elevated.includes('不要用 `-Force` 停服务'));
@@ -1058,7 +1058,7 @@ test('skill guidance avoids unsupported forensic and scope claims', () => {
   const spinner = read('skills/electron-app-stuck-spinner-triage/SKILL.md');
   assert.equal(spinner.includes('方向全部作废'), false);
   assert.ok(spinner.includes('不能排除'));
-  const asar = read('skills/electron-asar-code-forensics/SKILL.md');
+  const asar = read('skills/electron-app-stuck-spinner-triage/references/electron-asar-code-forensics/SKILL.md');
   assert.equal(asar.includes('出厂二进制未被改动，缺陷不在'), false);
   assert.ok(asar.includes('不能单独证明出厂原版'));
   const shipped = read('skills/shipped-app-js-patch-hygiene/SKILL.md');
@@ -1070,7 +1070,7 @@ test('skill guidance avoids unsupported forensic and scope claims', () => {
   const oracle = read('skills/oracledb/SKILL.md');
   assert.ok(oracle.includes('## Prerequisites'));
   assert.ok(oracle.includes('Never print passwords'));
-  const dataviz = read('skills/python-dataviz/SKILL.md');
+  const dataviz = read('skills/python-programmer/references/python-dataviz/SKILL.md');
   assert.equal(dataviz.includes('FastAPI'), false);
   assert.ok(dataviz.includes('数据可视化'));
   const closure = read('skills/skill-authoring-closure/references/qoder-evolution-panel.md');

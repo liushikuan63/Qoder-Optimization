@@ -63,7 +63,7 @@ function scriptDirectoryFiles(root, rel) {
 
 function descriptionOf(file) {
   // 唯一解析真源；此前只取首行，多行 description 被静默截断
-  // （实测 postgresql-optimization 丢了续行 "PostgreSQL operations."）。
+  // （实测 postgresql 系技能丢了续行 "PostgreSQL operations."）。
   return require('./skill-description.cjs').descriptionOfFile(file);
 }
 

@@ -1,0 +1,142 @@
+{
+  "schema": 1,
+  "since": "0.3.2",
+  "note": "0.3.2 起 65 个同域技能合并进主技能的 references/。安装新包后，旧独立技能目录可由 scripts/prune-merged-skills.cjs 归档清理。",
+  "clusters": [
+    {
+      "primary": "api-doc-from-code-evidence",
+      "members": [
+        "api-i18n-audit",
+        "api-i18n-three-locale-delivery"
+      ]
+    },
+    {
+      "primary": "electron-app-stuck-spinner-triage",
+      "members": [
+        "electron-asar-code-forensics",
+        "electron-tray-icon-diagnosis"
+      ]
+    },
+    {
+      "primary": "frontend-development",
+      "members": [
+        "frontend-count-mismatch-triage",
+        "frontend-deploy-base-assert-and-verify",
+        "frontend-hash-deploy-verify",
+        "frontend-i18n-completeness-audit",
+        "frontend-request-interceptor-isolation"
+      ]
+    },
+    {
+      "primary": "legacy-java-webapp-boot-verification",
+      "members": [
+        "jfinal-patch-deploy-verify",
+        "legacy-endpoint-route-regression",
+        "legacy-entry-compat-regression"
+      ]
+    },
+    {
+      "primary": "memory-link-and-credential-audit",
+      "members": [
+        "memory-bank-divergence-repair",
+        "memory-entry-update"
+      ]
+    },
+    {
+      "primary": "mongodb-connection",
+      "members": [
+        "mongodb-atlas-stream-processing",
+        "mongodb-mcp-setup",
+        "mongodb-natural-language-querying",
+        "mongodb-query-optimizer",
+        "mongodb-schema-design",
+        "mongodb-search-and-ai"
+      ]
+    },
+    {
+      "primary": "postgresql",
+      "members": [
+        "postgresql-optimization",
+        "postgresql-table-design"
+      ]
+    },
+    {
+      "primary": "python-programmer",
+      "members": [
+        "python-anti-patterns",
+        "python-backend-guidelines",
+        "python-dataviz",
+        "python-design-patterns",
+        "python-error-handling",
+        "python-performance-optimization",
+        "python-project-structure",
+        "python-testing-patterns",
+        "python-type-safety"
+      ]
+    },
+    {
+      "primary": "redis-core",
+      "members": [
+        "redis-clustering",
+        "redis-connections",
+        "redis-observability",
+        "redis-search",
+        "redis-security",
+        "redis-semantic-cache"
+      ]
+    },
+    {
+      "primary": "share-package-release",
+      "members": [
+        "package-identity-migration",
+        "share-package-rebuild-triage"
+      ]
+    },
+    {
+      "primary": "skill-authoring-closure",
+      "members": [
+        "skill-bundled-script-falsifiable-fix",
+        "skill-description-route-cue-rewrite",
+        "skill-reference-integrity-audit",
+        "skill-tiering-lazy-load",
+        "skill-trim-with-capability-transfer"
+      ]
+    },
+    {
+      "primary": "springboot-patterns",
+      "members": [
+        "spring-aop",
+        "spring-boot-actuator",
+        "spring-boot-cache",
+        "spring-boot-event-driven-patterns",
+        "spring-boot-openapi-documentation",
+        "spring-boot-resilience4j",
+        "spring-boot-rest-api-standards",
+        "spring-boot-test-patterns",
+        "spring-events",
+        "springboot-jar-deploy-and-probe",
+        "springboot-verification"
+      ]
+    },
+    {
+      "primary": "vibecoding-doc",
+      "members": [
+        "vibe-coding-workflow",
+        "vibecoding-batch-append",
+        "vibecoding-batch-execution"
+      ]
+    },
+    {
+      "primary": "windows-gitbash-command-safety",
+      "members": [
+        "windows-desktop-keyboard-automation",
+        "windows-elevated-changes-from-git-bash",
+        "windows-hidden-autostart-daemon",
+        "windows-powershell-from-gitbash",
+        "windows-relocated-install-path-repair",
+        "windows-ui-forensics-powershell",
+        "windows-user-path-edit-safe"
+      ]
+    }
+  ]
+}

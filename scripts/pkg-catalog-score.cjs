@@ -3,7 +3,7 @@
 const norm = (s) => String(s || '').toLowerCase();
 // 类别中文名也进检索面：搜「插件」「技能」「脚本」应能列出对应类别
 const CAT_LABEL = { skill: '技能', plugin: '插件', mcp: 'MCP 连接', script: '脚本', command: '命令', agent: '子智能体' };
-const hay = (e) => e.name + ' ' + (e.description || '') + ' ' + (CAT_LABEL[e.category] || '');
+const hay = (e) => e.name + ' ' + (e.description || '') + ' ' + (CAT_LABEL[e.category] || '') + (Array.isArray(e.aliases) ? ' ' + e.aliases.join(' ') : '');
 
 function scoreEntry(e, query, tokens) {
   const name = norm(e.name);

@@ -7,10 +7,18 @@ During the 0.x line, minor versions may contain breaking changes.
 ## [0.3.2] - 2026-11-30
 
 ### 中文摘要
+- 同域技能合并：14 个主技能吸收 65 个成员技能（Spring、Python、Redis、MongoDB、前端、Windows 命令、技能治理、发布与文档等），成员内容整体平移到主技能的 `references/<成员>/`，旧技能名保留为触发词索引；随包技能 211 → 146。
+- 新增 `scripts/merged-skills.json`（旧技能 → 主技能映射）与 `scripts/prune-merged-skills.cjs`：安装 0.3.2 后自动把旧独立技能目录归档到 `<客户端根>/.backups/merged-skills-<时间戳>/`；主技能或 references 副本未就位时跳过并保留旧目录（可能是唯一副本），归档可整目录还原。
+- 合并后修复跨成员引用路径、把正文里的本机路径与本机临时根替换为占位符，并同步手写技能清单计数。
+- 常驻默认最小集下调为 5 个（与 catalog core 同源：ship-clean-pr / skills-router / verify-before-claim / verify-ui-in-browser / vibecoding-doc），其余技能由能力路由与 `skill-load` 按需召回；技能索引为主技能附带"合并别名"，旧技能名仍可检索命中。
 - `pkg-catalog drift` 增强：文本文件先做行尾归一再比较（本机 CRLF 与包内 LF 的差异不再报为内容不同），二进制仍按原始字节。
 - 新增本机预期差异登记：`drift` 读取 `<客户端根>/package-local-drift.json`，已登记条目归为 `DRIFT_EXPECTED`（不作为行动项），未登记差异仍按 `DRIFT` 走逐条询问；登记清单每台机器单独生成、不入包，避免真实项目名或机器路径泄漏给其他使用者。
 
 ### English Summary
+- Merge same-domain skills: 14 primary skills absorb 65 member skills (Spring, Python, Redis, MongoDB, frontend, Windows command safety, skill governance, release/docs and more). Member content moves into the primary skill's `references/<member>/`, old names stay as trigger cues; bundled skills 211 -> 146.
+- Add `scripts/merged-skills.json` (old-to-primary mapping) and `scripts/prune-merged-skills.cjs`: after installing 0.3.2, superseded standalone skill directories are archived to `<client-root>/.backups/merged-skills-<timestamp>/`; when the primary skill or merged reference copy is missing, the old directory is kept (it may be the only copy) and the whole archive can be restored.
+- Fix cross-member reference paths after the merge, replace machine paths and machine temp roots with placeholders, and sync the handwritten skill inventory counts.
+- Cut the default resident set to 5 skills (same source as the catalog `core` tier: ship-clean-pr / skills-router / verify-before-claim / verify-ui-in-browser / vibecoding-doc); everything else is recalled on demand by capability routing and `skill-load`. The skills index carries merge aliases so old skill names still resolve to their primary skill.
 - `pkg-catalog drift` now normalizes line endings for text files before comparing (CRLF/LF-only differences stop appearing as content drift); binaries still compare by raw bytes.
 - Add a machine-local expected-drift registry: `drift` reads `<client-root>/package-local-drift.json` and reports registered entries as `DRIFT_EXPECTED` (not action items), while unregistered differences keep the per-item ASK_UPDATE flow. The registry is generated per machine and never shipped, so project names and machine paths are not leaked.
 

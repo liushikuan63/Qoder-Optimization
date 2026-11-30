@@ -240,3 +240,10 @@ node ~/.qoder/scripts/pack-share-extras.js
 ## 资源
 
 - `scripts/repair-memory-links.cjs`：核心修复脚本，支持 `--scan` / `--candidates` / `--fix` 三种模式
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `memory-bank-divergence-repair` → [references/memory-bank-divergence-repair/SKILL.md](references/memory-bank-divergence-repair/SKILL.md)
+- `memory-entry-update` → [references/memory-entry-update/SKILL.md](references/memory-entry-update/SKILL.md)

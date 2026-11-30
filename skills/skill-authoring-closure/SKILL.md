@@ -188,3 +188,13 @@ node "$S" --db "$DB" --names "建议A,建议B" --reason "..." --apply           
 ## 定期处理建议
 
 需要周期性扫描「自进化建议」面板时，用定时任务而不是手动轮询。每轮固定顺序：枚举新建议 → 取全文 → 同域合并 → 落库与验收（第 3–8 步）→ **标记 evolved + 汇报**（第 11 步）。用状态文件 `~/.qoder/evolution/suggestion-scan-state.json` 记录已处理的建议名，避免重复生成；状态文件与 DB 的 `evolved` 要保持一致。产品侧的面板入口见 `references/qoder-evolution-panel.md`。
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `skill-bundled-script-falsifiable-fix` → [references/skill-bundled-script-falsifiable-fix/SKILL.md](references/skill-bundled-script-falsifiable-fix/SKILL.md)
+- `skill-description-route-cue-rewrite` → [references/skill-description-route-cue-rewrite/SKILL.md](references/skill-description-route-cue-rewrite/SKILL.md)
+- `skill-reference-integrity-audit` → [references/skill-reference-integrity-audit/SKILL.md](references/skill-reference-integrity-audit/SKILL.md)
+- `skill-tiering-lazy-load` → [references/skill-tiering-lazy-load/SKILL.md](references/skill-tiering-lazy-load/SKILL.md)
+- `skill-trim-with-capability-transfer` → [references/skill-trim-with-capability-transfer/SKILL.md](references/skill-trim-with-capability-transfer/SKILL.md)

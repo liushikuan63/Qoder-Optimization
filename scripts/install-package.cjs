@@ -789,6 +789,16 @@ async function main(argv) {
     } finally { rl.close(); }
   }
   const result = apply(plan, options);
+  // 0.3.2 同域合并：旧独立技能目录归档（仅当新主技能与 references 副本都已就位；归档可还原）
+  if (options.yes && !options.dryRun) {
+    const prune = require('./prune-merged-skills.cjs');
+    const stale = prune.plan(plan.client);
+    if (stale.candidates.length) {
+      const moved = prune.apply(plan.client, stale);
+      result.mergedCleanup = { archived: moved.archived.map(a => a.tier + '/' + a.member), archive: moved.archive };
+      if (!options.json) console.log('0.3.2 合并清理：已归档 ' + moved.archived.length + ' 个旧技能目录 → ' + moved.archive + '（需要还原时整目录移回原位置）');
+    }
+  }
   if (options.yes && options.kickoffResident === undefined && !options.dryRun && !options.json) {
     console.log('开工提示卡：沿用现状（' + (plan.kickoffResident ? '常驻' : '已关闭') + '）；变更用 --kickoff-resident yes|no。');
   }

@@ -74,4 +74,4 @@ powershell -NoProfile -Command "Start-Process -FilePath '<已校验的 system �
 
 ## 现状（2026-10-23）
 
-两客户端均为 0.4.9，`qoder-updater` / `qoder-cn-updater` 已是 C 盘真实目录，`stage=idle`、`lastError=null`、`pinnedAssignment=hold`（服务端暂缓）。`%APPDATA%\com.qoder.app.stable` 与 `com.qodercn.app.stable` 是到 `D:\qoder-data\...` 的 junction（允许；只禁止更新缓存成链接）。
+两客户端均为 0.4.9，`qoder-updater` / `qoder-cn-updater` 已是 C 盘真实目录，`stage=idle`、`lastError=null`、`pinnedAssignment=hold`（服务端暂缓）。`%APPDATA%\com.qoder.app.stable` 与 `com.qodercn.app.stable` 是到 `<数据根>\...` 的 junction（允许；只禁止更新缓存成链接）。

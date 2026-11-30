@@ -441,3 +441,11 @@ node ~/.qoder/skills/vibecoding-doc/scripts/check-vibecoding-doc.js <AGENTS.md |
 ## 参考
 
 - 四层产物与提示词示例：[references/spec-example.md](references/spec-example.md)
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `vibe-coding-workflow` → [references/vibe-coding-workflow/SKILL.md](references/vibe-coding-workflow/SKILL.md)
+- `vibecoding-batch-append` → [references/vibecoding-batch-append/SKILL.md](references/vibecoding-batch-append/SKILL.md)
+- `vibecoding-batch-execution` → [references/vibecoding-batch-execution/SKILL.md](references/vibecoding-batch-execution/SKILL.md)

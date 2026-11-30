@@ -34,7 +34,9 @@ const HOOKS = [
   // 此前该脚本只随包复制、未进接线表 ⇒ 装了也不会触发，属"能力在包里但机制没接上"的缺口。
   ['PostToolUse', 'image-detail-trigger.js', 10, '^Read$'],
 ];
-const CORE_SKILLS = ['concurrent-edit-attribution-check', 'continuation-state-audit', 'goal-driven-execution', 'safe-text-editing', 'self-evolution', 'ship-clean-pr', 'skills-router', 'structured-edit-safety', 'verify-before-claim', 'verify-ui-in-browser', 'vibe-coding-workflow', 'vibecoding-doc'];
+// 常驻最小集，与 catalog 的 core 定义一致（2026-11-30 用户定：无需更多常驻，
+// 其余技能由 advisor 路由与 skill-load 按需召出）。
+const CORE_SKILLS = ['skills-router', 'verify-before-claim', 'verify-ui-in-browser', 'ship-clean-pr', 'vibecoding-doc'];
 const COMPLETE_IDS = [...new Set(['script:run-package-hook.cjs', 'script:workflow-profile.cjs', 'script:work-queue-check.js', 'script:mcp-toggle.cjs', 'command:checkpoint', 'command:fact', 'command:mcp-toggle', ...HOOKS.map(hook => 'script:' + hook[1]), ...CORE_SKILLS.map(name => 'skill:' + name)])];
 const RULES = {
   'AGENTS.md': `# 分享包通用工作流

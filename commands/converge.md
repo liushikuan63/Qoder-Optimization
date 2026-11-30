@@ -34,7 +34,7 @@ node ~/.qoder/scripts/carrier-preflight.cjs --type skill --name <拟新增名称
 
 ## 第 3 步 · 同域技能合并
 
-用技能 `skill-trim-with-capability-transfer` 的流程：**停入口、不丢能力**。
+用技能 `skill-authoring-closure`（内含 skill-trim-with-capability-transfer）的流程：**停入口、不丢能力**。
 
 1. 先看 `skill-collisions.cjs` 的「未互相指认」重叠对——这类才是真正会抢触发的
 2. 两条路：① 在 description 里互相指认（分工写清）；② 真正合并——把被停技能里「只此一家」的能力搬进留存技能（真代码或规则条目）

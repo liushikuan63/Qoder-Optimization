@@ -58,6 +58,7 @@ if (hits.length) {
     console.log(`${i + 1}. ${e.name}   [${e.tier}]  score=${s}`);
     console.log(`   ${e.path}`);
     console.log(`   ${(e.description || '').slice(0, 110)}`);
+    if (e.aliases?.length) console.log(`   已合并技能（旧名仍可触发）：${e.aliases.join('、')}`);
   });
   const updates = packageUpdatesFor(hits);
   if (updates.length) {

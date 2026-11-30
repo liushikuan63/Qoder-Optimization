@@ -60,10 +60,10 @@ cat > /d/tmp/extract-runner.ps1 <<'PS1'
 $ErrorActionPreference = 'Stop'
 $d = 'D:\actions-runner\<repo>'
 New-Item -ItemType Directory -Force -Path $d | Out-Null
-Expand-Archive -Path 'D:\tmp\actions-runner-win-x64.zip' -DestinationPath $d -Force
+Expand-Archive -Path '<临时目录>\actions-runner-win-x64.zip' -DestinationPath $d -Force
 Write-Output ('files=' + (Get-ChildItem $d -File | Measure-Object).Count)
 PS1
-powershell -NoProfile -ExecutionPolicy Bypass -File 'D:\tmp\extract-runner.ps1'
+powershell -NoProfile -ExecutionPolicy Bypass -File '<临时目录>\extract-runner.ps1'
 ```
 
 判据：目录里能看到 `run.cmd`、`config.cmd`、`bin\`，且 `files=` 是实数不是 0（拿不到数字就是没解成，别往下走）。

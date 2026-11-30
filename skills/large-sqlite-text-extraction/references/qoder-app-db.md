@@ -2,7 +2,7 @@
 
 ## 文件位置
 
-- 真实数据目录由 `~/.qoder/desktop/storage/stable/location.v1.json` 指定；本机为 `D:\qoder-data\appdata-roaming\com.qoder.app.stable`（`%APPDATA%\com.qoder.app.stable` 是指向它的 junction）。
+- 真实数据目录由 `~/.qoder/desktop/storage/stable/location.v1.json` 指定；本机为 `<数据根>\appdata-roaming\com.qoder.app.stable`（`%APPDATA%\com.qoder.app.stable` 是指向它的 junction）。
 - 主库：`<数据目录>\main.sqlite`（本机 2026-10-23 约 811MB）；同目录还有 `main.sqlite-wal`，最新写入常先在 WAL 里。
 - 自进化建议的**完整描述**存在 `main.sqlite`，不在 `~/.qoder/evolution/`（那是本地自进化台账，只存精简摘要）。
 

@@ -19,6 +19,19 @@ function desc(p, root, bindings) {
   return d ? d[1].trim().replace(/^\|\s*/, '').replace(/\s+/g, ' ').replace(/^"|"$/g, '') : '';
 }
 
+// 0.3.2 起同域合并：主技能的 references/<成员>/SKILL.md 是旧独立技能的正文。
+// 把这些成员名收为别名，skill-load 检索旧名时仍能命中主技能（旧名保留为触发词）。
+function mergedAliases(skillFile) {
+  const refs = path.join(path.dirname(skillFile), 'references');
+  let names = [];
+  try { names = fs.readdirSync(refs); } catch { return []; }
+  return names.filter((d) => {
+    try {
+      return fs.lstatSync(path.join(refs, d)).isDirectory() && fs.lstatSync(path.join(refs, d, 'SKILL.md')).isFile();
+    } catch { return false; }
+  }).sort();
+}
+
 // root 可显式指定：检索与每轮发现必须查询调用方绑定的客户端，不能落到默认一侧。
 function collectSkills(root = Q, options = {}) {
   const entries = [];
@@ -48,7 +61,7 @@ function collectSkills(root = Q, options = {}) {
   }
   // Quarantine both ambiguous copies before reading either description. A
   // migrated library must not hide unrelated skills or silently select a tier.
-  for (const item of candidates) if (!ambiguous.has(item.name.toLowerCase())) { if (roots && !roots.ordinaryWithin(root, item.path, false, bindings)) continue; entries.push({ ...item, description: desc(item.path, root, bindings) }); }
+  for (const item of candidates) if (!ambiguous.has(item.name.toLowerCase())) { if (roots && !roots.ordinaryWithin(root, item.path, false, bindings)) continue; const aliases = mergedAliases(item.path); entries.push({ ...item, description: desc(item.path, root, bindings), ...(aliases.length ? { aliases } : {}) }); }
   Object.defineProperty(entries, 'diagnostics', { value: [...ambiguous].sort().map(name => ({ code: 'AMBIGUOUS_SKILL_QUARANTINED', name })), enumerable: false });
   return entries.sort((a, b) => a.tier.localeCompare(b.tier) || a.name.localeCompare(b.name));
 }

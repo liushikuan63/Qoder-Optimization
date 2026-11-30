@@ -97,7 +97,7 @@ RegisterAlterDev(VID, DONGLE_PID)  // 备用：2.4G 接收器 0x5130
 
 ## Windows 执行注意
 
-探针脚本一律落 `.ps1` 文件跑，**正文不写中文**（PS 5.1 按 GBK 读无 BOM 脚本会把中文字面量炸成「字符串缺少终止符」）；其余 Git Bash 驱动 PowerShell 的转义坑见技能 `windows-powershell-from-gitbash`。产物集中放 `D:/tmp/` 或项目 `.diag/`，解包的大文件不要留在盘上。
+探针脚本一律落 `.ps1` 文件跑，**正文不写中文**（PS 5.1 按 GBK 读无 BOM 脚本会把中文字面量炸成「字符串缺少终止符」）；其余 Git Bash 驱动 PowerShell 的转义坑见技能 `windows-powershell-from-gitbash`。产物集中放 `<临时目录>/` 或项目 `.diag/`，解包的大文件不要留在盘上。
 
 ## Resources
 
@@ -107,3 +107,10 @@ RegisterAlterDev(VID, DONGLE_PID)  // 备用：2.4G 接收器 0x5130
 
 已实测（2026-10-07 本机）：`asar-inspect.cjs` 在两个真包（177MB / 211MB）上 `maxEnd == dataLen` 全等；两个一字之差的中文变体各自命中；`\uXXXX` 转义形态命中主进程脚本；非 asar 文件退 3/1、`extract .` 被拒。HID 侧的判读口径来自同源的一次真实排查（`err=123` / `err=87` / `err=995`、同步帧计数 0→正 均由命令读出）。
 **未做**：未在第二个 Electron 客户端上整跑本管线；设备在线时的收发形态本轮未复测（当日外设关机）。这两条要真机复跑才能销账。
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `electron-asar-code-forensics` → [references/electron-asar-code-forensics/SKILL.md](references/electron-asar-code-forensics/SKILL.md)
+- `electron-tray-icon-diagnosis` → [references/electron-tray-icon-diagnosis/SKILL.md](references/electron-tray-icon-diagnosis/SKILL.md)

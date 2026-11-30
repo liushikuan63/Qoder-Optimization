@@ -312,3 +312,19 @@ Use Spring’s `@Scheduled` or integrate with queues (e.g., Kafka, SQS, RabbitMQ
 - Enforce null-safety via `@NonNull` and `Optional` where appropriate
 
 **Remember**: Keep controllers thin, services focused, repositories simple, and errors handled centrally. Optimize for maintainability and testability.
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `spring-aop` → [references/spring-aop/SKILL.md](references/spring-aop/SKILL.md)
+- `spring-boot-actuator` → [references/spring-boot-actuator/SKILL.md](references/spring-boot-actuator/SKILL.md)
+- `spring-boot-cache` → [references/spring-boot-cache/SKILL.md](references/spring-boot-cache/SKILL.md)
+- `spring-boot-event-driven-patterns` → [references/spring-boot-event-driven-patterns/SKILL.md](references/spring-boot-event-driven-patterns/SKILL.md)
+- `spring-boot-openapi-documentation` → [references/spring-boot-openapi-documentation/SKILL.md](references/spring-boot-openapi-documentation/SKILL.md)
+- `spring-boot-resilience4j` → [references/spring-boot-resilience4j/SKILL.md](references/spring-boot-resilience4j/SKILL.md)
+- `spring-boot-rest-api-standards` → [references/spring-boot-rest-api-standards/SKILL.md](references/spring-boot-rest-api-standards/SKILL.md)
+- `spring-boot-test-patterns` → [references/spring-boot-test-patterns/SKILL.md](references/spring-boot-test-patterns/SKILL.md)
+- `spring-events` → [references/spring-events/SKILL.md](references/spring-events/SKILL.md)
+- `springboot-jar-deploy-and-probe` → [references/springboot-jar-deploy-and-probe/SKILL.md](references/springboot-jar-deploy-and-probe/SKILL.md)
+- `springboot-verification` → [references/springboot-verification/SKILL.md](references/springboot-verification/SKILL.md)

@@ -1,7 +1,7 @@
 #requires -Version 7.0
 #requires -PSEdition Core
 param(
-  [string]$WorkDir = 'D:\tmp\dlp-fixture-selftest',
+  [string]$WorkDir = '<临时目录>\dlp-fixture-selftest',
   [switch]$WithWord
 )
 $ErrorActionPreference = 'Stop'

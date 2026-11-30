@@ -7,14 +7,14 @@ description: "模型/BYOK 请求失败诊断与验收：401/403/429、空响应�
 
 ## 通用诊断入口（先读）
 
-先读取 [通用流程](D:/qoder-data/qoder/tools/model-access-check/workflow.md)，按配置、网络/TLS、HTTP/API、协议、流式终包、代理/客户端分层取证，再判断修复边界。
+先读取 [通用流程]（<数据根>/qoder/tools/model-access-check/workflow.md），按配置、网络/TLS、HTTP/API、协议、流式终包、代理/客户端分层取证，再判断修复边界。
 
 本地检查器与自测：
 
 ```bash
-node D:/qoder-data/qoder/tools/model-access-check/model-access-check.cjs --config <已知配置文件>
-node D:/qoder-data/qoder/tools/model-access-check/model-access-check.cjs --help
-node D:/qoder-data/qoder/tools/model-access-check/model-access-check.test.cjs
+node <数据根>/qoder/tools/model-access-check/model-access-check.cjs --config <已知配置文件>
+node <数据根>/qoder/tools/model-access-check/model-access-check.cjs --help
+node <数据根>/qoder/tools/model-access-check/model-access-check.test.cjs
 ```
 
 默认只读配置。访问上游必须明确启用 `--network`，一次可能计费的生成必须明确启用 `--generate`；多 provider 用 `--provider` 选定，不猜 Key、站点、UA 或模型。
@@ -29,7 +29,7 @@ node D:/qoder-data/qoder/tools/model-access-check/model-access-check.test.cjs
 
 将 401、HTTP 200 内错误、空响应、HTML、缺终包、断流分别分类；本地 `/_health` 或文件已修改不证明上游/生成/客户端成功。对照成功只能缩小边界，不证明连接池等具体根因。
 
-[Qoder 现场与历史版本参考](D:/qoder-data/qoder/tools/model-access-check/qoder-runtime-reference.md) 保留重试机制、outerProvider/customModels 等专用能力。下方历史内容与并行会话补充原样保留，但旧版本样本、提前响应头、心跳和“已修”字样不能代替本轮真实验收；执行授权与诊断口径以通用流程为准。
+[Qoder 现场与历史版本参考]（<数据根>/qoder/tools/model-access-check/qoder-runtime-reference.md） 保留重试机制、outerProvider/customModels 等专用能力。下方历史内容与并行会话补充原样保留，但旧版本样本、提前响应头、心跳和“已修”字样不能代替本轮真实验收；执行授权与诊断口径以通用流程为准。
 
 新增/编辑 Qoder CN 自定义模型、判断“校验通过”是否有区分力，或接入需要改写 UA/header 的本地中转时，先读 [Qoder CN 自定义模型接入与保存验收](references/qoder-cn-custom-model-onboarding.md)。
 

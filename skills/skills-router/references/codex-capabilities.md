@@ -26,7 +26,7 @@
 | `local-rust-engineering` | [同名技能](../../local-rust-engineering/SKILL.md) | 正文已覆盖；沿项目锁定工具链与运行边界 |
 | `local-spring-mybatis` | [同名技能](../../local-spring-mybatis/SKILL.md) | 正文已覆盖；不以通用建议覆盖仓库 JDK/Spring 版本 |
 | `local-parallel-write` | [parallel-orchestration](../../parallel-orchestration/SKILL.md) 及包内计划、上下文和写入工具 | 已有可执行承接；基线/ownedPaths/依赖、共享 Git 配置、逐提交范围和真实集成验收都须保留；worktree 不是安全沙箱 |
-| `local-skill-quality` | [引用审计](../../skill-reference-integrity-audit/SKILL.md)、[描述路由](../../skill-description-route-cue-rewrite/SKILL.md)、[能力让渡](../../skill-trim-with-capability-transfer/SKILL.md)及落地闭环 | 方法已有分工；已增强引用覆盖及错误分类，保留嵌套/中文/多扩展名、递归终止和读取失败边界 |
+| `local-skill-quality` | [引用审计](../../skill-authoring-closure/references/skill-reference-integrity-audit/SKILL.md)、[描述路由](../../skill-authoring-closure/references/skill-description-route-cue-rewrite/SKILL.md)、[能力让渡](../../skill-authoring-closure/references/skill-trim-with-capability-transfer/SKILL.md)及落地闭环 | 方法已有分工；已增强引用覆盖及错误分类，保留嵌套/中文/多扩展名、递归终止和读取失败边界 |
 | `windows-project-workflow` | 现有 Windows Shell 技能、完整工作流规则 | 已补入实际 argv 对照、解释器/编码/退出码诊断；多栈预检方法由完整工作流与现有专项技能承接。不得统一全机工具链或执行 setup/build 猜版本 |
 | `local-development-delivery` | [verify-before-claim](../../verify-before-claim/SKILL.md)、[分享包发布](../../share-package-release/SKILL.md)、[仓库文档](../../write-repowiki/SKILL.md) | 已补入通用开发交付参考：行为→可分享实现→依赖→接线→真实触发→结果，以及干净安装/旧环境增量与独立实装 |
 | `github-ci-evidence` | [CI 定性](../../diagnose-github-actions-quota/SKILL.md)、[成本审计](../../audit-ci-cost-levers/SKILL.md) | 已有同域入口；零步骤/404/短运行时间只作线索，必须核对真实 job/step/annotations 与可比成功 run；费率和额度现查 |

@@ -9,7 +9,7 @@ import { runReleaseGate } from './release-gate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TEMP = process.env.MINIGAME_TEST_ROOT
-  || (process.platform === 'win32' && fs.existsSync('D:/tmp') ? 'D:/tmp' : os.tmpdir());
+  || (process.platform === 'win32' && fs.existsSync('<临时目录>') ? '<临时目录>' : os.tmpdir());
 const ROOT = path.join(TEMP, `mg-release-gate-${process.pid}-${Date.now()}`);
 const SECTIONS = ['上线前检查', '热更预案', '社区与合规沟通', 'Post-Mortem 复盘'];
 

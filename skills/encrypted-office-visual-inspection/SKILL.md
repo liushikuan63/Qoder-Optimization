@@ -236,7 +236,7 @@ od -A n -t x1 -N 4 "<原文件>"
 
 1. **复制原文档到授权目录**（S2 步骤）
 2. **`read_slide` 取基础规格**（坐标/填充/描边/文字/字号/表格内容）
-3. **解包原文件补全 `read_slide` 拿不到的字段**（未加密时）：把 `.pptx` 当 zip 解到 `D:\tmp`，读 `ppt/slides/slideN.xml` + `_rels` + `ppt/theme/theme1.xml` + `ppt/media/*`
+3. **解包原文件补全 `read_slide` 拿不到的字段**（未加密时）：把 `.pptx` 当 zip 解到 `<临时目录>`，读 `ppt/slides/slideN.xml` + `_rels` + `ppt/theme/theme1.xml` + `ppt/media/*`
 4. **记录锁定元素**：`read_slide` 返回 `locked:true` 的元素（版式背景图）→ 从 `ppt/slideLayouts/slideLayout1.xml` 的 `<p:pic>` 取 rId，再到 rels 找 media 文件，直接用真实图片回填
 
 **必须逐形状记录的字段（缺一项就会复刻走形）**：
@@ -583,7 +583,7 @@ od -A n -t x1 -N 4 "<原文件>"
 ```powershell
 $Pwsh = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
 $Test = Join-Path $HOME '.qoder/skills-library/encrypted-office-visual-inspection/scripts/fixture-selftest.ps1'
-& $Pwsh -NoProfile -File $Test -WithWord -WorkDir 'D:\tmp\dlp-fixture-selftest'
+& $Pwsh -NoProfile -File $Test -WithWord -WorkDir '<临时目录>\dlp-fixture-selftest'
 ```
 
 - 默认保留 Excel 4 项；`-WithWord` 共 9 项，Word 在**同一个进程**里完成打开 → SaveAs2 → PDF 导出 → 重开 → 全文对比 → 退出检查，不再拆成多个会话。
@@ -611,7 +611,7 @@ $Test = Join-Path $HOME '.qoder/skills-library/encrypted-office-visual-inspectio
 | 自带 `.ps1` 报"字符串缺少终止符" | PS 5.1 把无 BOM 的 UTF-8 按 ANSI 读，中文注释/串吞掉引号 | 技能内 `.ps1` 一律 ASCII；中文断言改成两份文本 `-ceq` 比较 |
 | PS 里 `Contains('中文')` 恒为 False | 同上（编码失真，不是内容不对） | 同上 |
 | Word COM 打开 PDF 返回 `$null` | PDF 需转换确认，无头模式被取消 | 用真实 PDF 阅读器（Acrobat/Edge）打开 + CUA 截图验证 |
-| 夹具用完留在磁盘 | 测试文件可能含业务词 | 内容用中性文本，放 `D:\tmp\`，验证完删除 |
+| 夹具用完留在磁盘 | 测试文件可能含业务词 | 内容用中性文本，放 `<临时目录>\`，验证完删除 |
 
 > 官方口径（2026-10-23 查证）：无人值守的 Office COM 自动化不是受支持场景；静默卡住的两类通因是「没有用户可点的对话框」与「COM 对象未释放留下占资源的隐藏进程」；调用被 callee 拒绝（`0x80010001 RPC_E_CALL_REJECTED`）时标准做法是 IOleMessageFilter 或退避重试，而不是改脚本结构绕。
 

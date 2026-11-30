@@ -24,7 +24,7 @@ Starting with v0.2.9, frontend design materials are in an optional `*-design-ass
 
 | Version | Released | Highlights | Download |
 |---|---|---|---|
-| 0.3.2 | 2026-11-30 | `pkg-catalog drift` normalizes line endings and honors a machine-local expected-drift registry (kept out of the package); unregistered differences still ask per item | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.2/Qoder-Optimization-0.3.2.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.2) |
+| 0.3.2 | 2026-11-30 | Same-domain merge: 14 primary skills absorb 65 members into `references/` and the bundled count drops 211 -> 146 and the default resident set is cut to 5 core skills; installing 0.3.2 archives superseded skill directories (restorable) via `prune-merged-skills`; drift adds line-ending normalization and a machine-local expected-drift registry (kept out of the package) | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.2/Qoder-Optimization-0.3.2.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.2) |
 | 0.3.1 | 2026-11-30 | 66 general-purpose skills added (verification, browser forensics, deployment and legacy Java, data routing); sanitized descriptions and unique triggers; catalog grows to 411 entries | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.1/Qoder-Optimization-0.3.1.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.1) |
 | 0.3.0 | 2026-11-30 | Frontend design guidance and tooling overhaul; safer preview/screenshot CLIs, audited assets and Windows launcher; license provenance and release checks | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.0/Qoder-Optimization-0.3.0.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.0) |
 | 0.2.9 | 2026-11-29 | Slim core with optional same-version frontend design assets; three-way archive and evidence checks, merge-before-install and baseline-safe add-on updates | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.2.9/Qoder-Optimization-0.2.9.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.9) |
@@ -84,11 +84,11 @@ AI coding assistants can lose track of process: a check may be claimed without e
 
 | Included | Count | Examples |
 |---|---:|---|
-| Skills | 211 | Verification, code review, delivery, databases, documents, desktop automation |
-| Scripts | 184 | Guardrails, self-tests, packaging, validation, tool helpers |
+| Skills | 146 | Verification, code review, delivery, databases, documents, desktop automation |
+| Scripts | 187 | Guardrails, self-tests, packaging, validation, tool helpers |
 | Commands | 14 | Clarification, checkpoints, skill search, cleanup |
 | Sub-agents | 2 | Runtime-truth and post-deployment verification |
-| Catalog entries | 411 | Skills, scripts, commands, and agents |
+| Catalog entries | 349 | Skills, scripts, commands, and agents |
 
 ### How it fits together
 
@@ -183,7 +183,7 @@ Details: [installation and tiers](README-安装说明.md), [working rules](Qoder
 
 ### Catalog snapshot
 
-In the catalog generated on 2026-11-30, 5 core skill descriptions total 1,120 characters; all 211 skill descriptions total 45,669 characters. The core descriptions are 2.5% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
+In the catalog generated on 2026-11-30, 5 core skill descriptions total 1,120 characters; all 146 skill descriptions total 31,965 characters. The core descriptions are 3.5% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
 
 ### Requirements and limits
 
@@ -234,7 +234,7 @@ MIT; see [LICENSE](LICENSE). This is an unofficial community project and is not 
 
 | 版本 | 发布日期 | 主要内容 | 下载 |
 |---|---|---|---|
-| 0.3.2 | 2026-11-30 | `pkg-catalog drift` 文本行尾归一比较，并读取本机预期差异登记（不入包）；未登记差异仍逐条询问 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.2/Qoder-Optimization-0.3.2.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.2) |
+| 0.3.2 | 2026-11-30 | 同域合并：14 个主技能吸收 65 个成员技能进 `references/`，随包技能数 211 → 146、默认常驻降到 5 个核心技能；安装 0.3.2 时旧技能目录自动归档可还原（`prune-merged-skills`）；drift 行尾归一 + 本机预期差异登记（不入包） | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.2/Qoder-Optimization-0.3.2.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.2) |
 | 0.3.1 | 2026-11-30 | 纳入 66 个跨域通用技能（验证/证据、浏览器取证、部署与遗留 Java、数据路由）；脱敏描述与触发短语去重；catalog 增至 411 条目 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.1/Qoder-Optimization-0.3.1.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.1) |
 | 0.3.0 | 2026-11-30 | 全面完善前端设计指南与素材工具；加固预览、截图及浏览器生命周期；补齐许可证溯源和发布校验 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.0/Qoder-Optimization-0.3.0.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.0) |
 | 0.2.9 | 2026-11-29 | 设计素材独立可选包，核心保留规则与脚本；补齐三分区证据校验、同版本合并与安全补装 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.2.9/Qoder-Optimization-0.2.9.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.9) |
@@ -296,11 +296,11 @@ AI 编码助手常见的问题包括：没有证据就声称验证通过、失�
 
 | 内容 | 数量 | 示例 |
 |---|---:|---|
-| 技能 | 211 | 验证、代码评审、交付、数据库、文档、桌面自动化 |
-| 脚本 | 184 | 守卫、自测、打包、校验与工具补强 |
+| 技能 | 146 | 验证、代码评审、交付、数据库、文档、桌面自动化 |
+| 脚本 | 187 | 守卫、自测、打包、校验与工具补强 |
 | 命令 | 14 | 需求澄清、接续检查、技能检索、清理 |
 | 子智能体 | 2 | 运行期真值核验、部署后验收 |
-| 目录条目 | 411 | 技能、脚本、命令与子智能体 |
+| 目录条目 | 349 | 技能、脚本、命令与子智能体 |
 
 ### 工作方式
 
@@ -395,7 +395,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 
 ### 目录快照
 
-截至 2026-11-30 生成的目录，5 个常驻技能的描述共 1,120 字符；211 个技能的描述共 45,669 字符。常驻描述占全部技能描述文本的 2.5%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
+截至 2026-11-30 生成的目录，5 个常驻技能的描述共 1,120 字符；146 个技能的描述共 31,965 字符。常驻描述占全部技能描述文本的 3.5%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
 
 ### 环境与限制
 

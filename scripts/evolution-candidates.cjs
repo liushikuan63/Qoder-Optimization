@@ -165,7 +165,7 @@ function countSessions(text) {
 
 function suggestCarrier(name, description) {
   const text = (String(name).replace(/^feedback[-_]/, '') + ' ' + description).toLowerCase();
-  if (/记忆|memory|记忆条目|索引更新/.test(text)) return 'self-evolution / memory-entry-update 技能';
+  if (/记忆|memory|记忆条目|索引更新/.test(text)) return 'self-evolution / memory-link-and-credential-audit 技能';
   if (/回复|语言|中文|风格|语气|输出格式|reply|language|style/.test(text)) return 'AGENTS.md（个人偏好）';
   if (/hook|门禁|拦截|guard|gate/.test(text)) return 'hook（确定性纪律）';
   if (/(?:数据库|\bsql\b|\bdb\b|mysql|postgres|redis|mongodb|瀚高|慢查询)/.test(text)) return 'rules/databases.md 或领域技能';

@@ -136,3 +136,11 @@ powershell -NoProfile -Command "Stop-Process -Id <PID> -Force"
 - 配方：补丁类目录（含按当前源码重编的入口类 `TLEConfig`）+ 成套依赖集 `lib-prod` + `res` 优先；启动到 `Starting Complete` + 9 行配置解密零失败；业务接口 200 / 不存在路径 404 对照通过；探针进程按名停止、端口回 000。
 - 踩过的坑即上表 ①–④：`jfinal-ext` 版本错配、旧入口类 contextPath 致 404、探针早于启动完成全 000、DB 账号被锁的归因处置。
 - 2026-10-09 按本技能文本复跑复验通过：重编入口类 rc=0 → `Starting Complete`（9 行「解密完成」零失败）→ 业务探针 200 / 不存在路径 404 → Stop-Process 后端口回 000；复验同时修正了第 2 步的类路径疏漏（清单只含 jar，需追加产物 classes 目录）。
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `jfinal-patch-deploy-verify` → [references/jfinal-patch-deploy-verify/SKILL.md](references/jfinal-patch-deploy-verify/SKILL.md)
+- `legacy-endpoint-route-regression` → [references/legacy-endpoint-route-regression/SKILL.md](references/legacy-endpoint-route-regression/SKILL.md)
+- `legacy-entry-compat-regression` → [references/legacy-entry-compat-regression/SKILL.md](references/legacy-entry-compat-regression/SKILL.md)

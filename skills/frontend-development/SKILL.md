@@ -1079,3 +1079,13 @@ export class UserListComponent {
 ---
 
 **Skill Status**: Multi-framework coverage with progressive disclosure
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `frontend-count-mismatch-triage` → [references/frontend-count-mismatch-triage/SKILL.md](references/frontend-count-mismatch-triage/SKILL.md)
+- `frontend-deploy-base-assert-and-verify` → [references/frontend-deploy-base-assert-and-verify/SKILL.md](references/frontend-deploy-base-assert-and-verify/SKILL.md)
+- `frontend-hash-deploy-verify` → [references/frontend-hash-deploy-verify/SKILL.md](references/frontend-hash-deploy-verify/SKILL.md)
+- `frontend-i18n-completeness-audit` → [references/frontend-i18n-completeness-audit/SKILL.md](references/frontend-i18n-completeness-audit/SKILL.md)
+- `frontend-request-interceptor-isolation` → [references/frontend-request-interceptor-isolation/SKILL.md](references/frontend-request-interceptor-isolation/SKILL.md)

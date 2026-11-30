@@ -14,7 +14,7 @@ function fixture(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const client = path.join(dir, 'client'), current = path.join(dir, 'new'), previous = path.join(dir, 'old');
   const entries = [
-    ...[['safe-text-editing', 'core'], ['verify-before-claim', 'core'], ['parallel-orchestration', 'library'], ['kafka-best-practices', 'library'], ['redis-security', 'library']].map(([name, tier]) => ({ id: 'skill:' + name, name, category: 'skill', status: 'shipped', tier, source: 'skills/' + name, description: name, install: { mode: 'copy-skill', tier }, dependencies: [] })),
+    ...[['safe-text-editing', 'core'], ['verify-before-claim', 'core'], ['parallel-orchestration', 'library'], ['kafka-best-practices', 'library'], ['redis-core', 'library']].map(([name, tier]) => ({ id: 'skill:' + name, name, category: 'skill', status: 'shipped', tier, source: 'skills/' + name, description: name, install: { mode: 'copy-skill', tier }, dependencies: [] })),
     { id: 'script:rules-reminder.js', name: 'rules-reminder.js', category: 'script', status: 'shipped', source: 'scripts/rules-reminder.js', install: { mode: 'copy-file' } },
     { id: 'mcp:database', name: 'database', category: 'mcp', status: 'shipped', source: 'mcp/database.json', install: { mode: 'merge' } },
   ];
@@ -561,7 +561,7 @@ test('preferred IDs and keywords can ask for missing specialized capabilities bu
   const preferences = { schema: 1, enabled: true, preferredIds: ['skill:kafka-best-practices'], preferredKeywords: ['redis'], excludedIds: [], excludedKeywords: [] };
   const result = f.plan({ preferences });
   assert.equal(item(result, 'skill:kafka-best-practices').action, 'ASK_INSTALL');
-  assert.equal(item(result, 'skill:redis-security').action, 'ASK_INSTALL');
+  assert.equal(item(result, 'skill:redis-core').action, 'ASK_INSTALL');
   assert.equal(fs.existsSync(f.client), false);
 });
 
@@ -583,7 +583,7 @@ test('ordinary task routing matches relevant installed capabilities and caps the
   assert.ok(result.items.every(entry => ['ASK_USE', 'AUTO_USE'].includes(entry.action)));
   assert.equal(item(result, 'skill:parallel-orchestration').action, 'AUTO_USE');
   assert.equal(item(result, 'skill:kafka-best-practices'), undefined);
-  assert.equal(item(result, 'skill:redis-security'), undefined);
+  assert.equal(item(result, 'skill:redis-core'), undefined);
 });
 
 test('multi-module tasks auto-trigger parallel orchestration while unrelated splits stay quiet', t => {

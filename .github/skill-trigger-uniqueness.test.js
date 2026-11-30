@@ -132,9 +132,6 @@ test('无触发词段落的技能被计入覆盖面但不贡献短语', () => {
 test('本轮改动的技能独占路由线索逐条保留', () => {
   const expected = {
     'vibecoding-doc': ['写 vibecoding 文档', 'spec', 'agents.md', '上下文工程', '氛围编程', '实施规格'],
-    'mongodb-search-and-ai': ['atlas search', '全文检索', 'vector search', 'rag', 'atlas 向量检索', 'atlas 混合检索', 'atlas hnsw'],
-    'redis-search': ['redisearch', 'ft.create', 'ft.search', 'redis 向量检索', 'redis hnsw', 'redis 混合检索'],
-    'skill-tiering-lazy-load': ['技能分层', '按需库', 'skills-library', 'skill-load 检索'],
     'skills-router': ['技能路由', '技能索引', 'skill-load', '按需技能', '能力安装', '能力更新', '主动使用', '路由回归', '联网搜索', '工具下载'],
     'svg-scene-animation': ['svg 动画', 'css keyframes', 'playwright 动画断言', 'reduced-motion'],
     'verify-ui-in-browser': ['前端验收', 'ui 验证', '打开界面', 'dev server', 'playwright'],
@@ -151,9 +148,6 @@ test('本轮改动的技能独占路由线索逐条保留', () => {
 test('限定说法保留原短语子串，描述仍在上限内', () => {
   const { parseDescription } = require('../scripts/skill-description.cjs');
   const substrings = {
-    'mongodb-search-and-ai': ['向量检索', '混合检索', 'HNSW'],
-    'redis-search': ['向量检索', '混合检索', 'HNSW'],
-    'skill-tiering-lazy-load': ['skill-load'],
     'svg-scene-animation': ['Playwright'],
   };
   for (const [name, needles] of Object.entries(substrings)) {

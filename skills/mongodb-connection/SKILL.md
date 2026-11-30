@@ -199,3 +199,14 @@ For detailed monitoring setup, see `references/monitoring-guide.md`.
 
 ## When creating code
 For every connection parameter you provide (in recommendations or code snippets), ensure you have enough context about the user's application environment to inform values. If not, ask targeted questions before suggesting specific values. If you get no answer, make a reasonable assumption, disclose it and comment the relevant parameters accordingly in the code.
+
+## 同域合并（原独立技能 → references）
+
+以下技能已合并为本技能的参考文档，原技能名仍可作为触发词：
+
+- `mongodb-atlas-stream-processing` → [references/mongodb-atlas-stream-processing/SKILL.md](references/mongodb-atlas-stream-processing/SKILL.md)
+- `mongodb-mcp-setup` → [references/mongodb-mcp-setup/SKILL.md](references/mongodb-mcp-setup/SKILL.md)
+- `mongodb-natural-language-querying` → [references/mongodb-natural-language-querying/SKILL.md](references/mongodb-natural-language-querying/SKILL.md)
+- `mongodb-query-optimizer` → [references/mongodb-query-optimizer/SKILL.md](references/mongodb-query-optimizer/SKILL.md)
+- `mongodb-schema-design` → [references/mongodb-schema-design/SKILL.md](references/mongodb-schema-design/SKILL.md)
+- `mongodb-search-and-ai` → [references/mongodb-search-and-ai/SKILL.md](references/mongodb-search-and-ai/SKILL.md)

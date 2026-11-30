@@ -104,7 +104,7 @@
 
 ## 实跑状态（区分清楚，别一概说成"没验证"）
 
-- **已真实执行并验收**：`Qoder数据目录迁移.cmd` 的迁移 / 合并 / 回退 / 清理四条路径，2026-09-23 在停机窗口 + 隔离沙箱跑通；`~/.qoder{,-cn}/logs|projects` 与 AppData 的 `com.qoder.app.stable` 等目录确为 junction 且解析到 `D:\qoder-data\...`，源 vs 目标全量比对 `only-src=0`。
+- **已真实执行并验收**：`Qoder数据目录迁移.cmd` 的迁移 / 合并 / 回退 / 清理四条路径，2026-09-23 在停机窗口 + 隔离沙箱跑通；`~/.qoder{,-cn}/logs|projects` 与 AppData 的 `com.qoder.app.stable` 等目录确为 junction 且解析到 `<数据根>\...`，源 vs 目标全量比对 `only-src=0`。
 - **未实跑**：Bash 版 `migrate-data-to-disk.sh --apply` 全流程——它要求真实 tty，本机既无 `script` 也无 `winpty`，Agent 侧构造不出终端；已有证据只覆盖 dry-run 逻辑、参数解析、非交互拒绝（四组含 `--to z` 对照组）与回滚命令正确性。
 - **未做真机键盘验收**：`.cmd` 菜单的 ↑/↓ 选择器交互路径（注入按键在本机不稳），只做过"stdin 喂输入 + CLI 等价 dry-run"的无键盘验收；首次给同事用前建议本人双击复看一遍。
 - **已踩过的真实事故**（写进上面的坑清单）：运行中改名 `projects` 导致会话崩溃（09-23）、误迁 `Local\Qoder` 导致更新卡安装交接（09-24）。
