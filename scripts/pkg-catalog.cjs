@@ -124,6 +124,17 @@ function digestOf(file, client, bindings) {
   } catch { return null; }
 }
 
+// 文本文件按行尾归一后再比对：本机 CRLF 与包内 LF 是环境约定差异，
+// 不能每次都当成“内容不同”报；二进制仍按原始字节。
+const TEXTUAL = /\.(md|markdown|txt|js|cjs|mjs|ts|tsx|jsx|vue|json|ya?ml|py|ps1|psm1|sh|bash|bat|cmd|html?|css|scss|less|svg|xml|ini|cfg|conf|toml|properties|gradle|java)$/i;
+function normalizedDigest(file, client, bindings) {
+  try {
+    const buf = client ? require('./capability-roots.cjs').readFileWithin(client, file, bindings) : fs.readFileSync(file);
+    if (!buf || !TEXTUAL.test(path.basename(file)) || buf.includes(0)) return createHash('sha256').update(buf).digest('hex');
+    return createHash('sha256').update(Buffer.from(buf.toString('utf8').replace(/\r\n/g, '\n'), 'utf8')).digest('hex');
+  } catch { return null; }
+}
+
 // 只比对包内会安装的公开文件：本地新增文件与 .bak 不参与判断，
 // 否则一份本地备份就会把"与包内一致"误报成"可更新"。
 function packageFiles(root, rel) {
@@ -162,16 +173,18 @@ function compareWithPackage(e, root, localTarget, client = path.dirname(path.dir
       for (const f of files) {
         const installed = path.join(localTarget, f.rel);
         try { require('./capability-roots.cjs').assertClientPath(client, installed, bindings); if (!fs.existsSync(installed) || !fs.lstatSync(installed).isFile()) return { differs: true, file: f.rel }; } catch { return null; }
-        const installedHash = digestOf(installed, client, bindings);
+        if (f.hash === (digestOf(installed, client, bindings))) continue;
+        const installedHash = normalizedDigest(installed, client, bindings);
         if (!installedHash) return null;
-        if (installedHash !== f.hash) return { differs: true, file: f.rel };
+        if (installedHash !== normalizedDigest(path.join(root, e.source, f.rel))) return { differs: true, file: f.rel };
       }
       return { differs: false };
     }
     const sourceHash = digestOf(src);
     const localHash = digestOf(localTarget, client, bindings);
     if (!sourceHash || !localHash) return null;
-    return { differs: sourceHash !== localHash, file: path.basename(localTarget) };
+    if (sourceHash !== localHash && normalizedDigest(src) !== normalizedDigest(localTarget, client, bindings)) return { differs: true, file: path.basename(localTarget) };
+    return { differs: false, file: path.basename(localTarget) };
   } catch {
     return null;
   }
@@ -284,9 +297,21 @@ function cmdList() {
   }
 }
 
+// 本机预期差异登记：每台机器单独生成，不入包（避免把某台机器的项目名/路径
+// 泄漏给其他使用者）。登记后 drift 将其归为预期项，不再作为行动项重复提醒。
+function localDriftRegistry(client = QODER) {
+  const file = path.join(client, 'package-local-drift.json');
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const entries = Array.isArray(data && data.entries) ? data.entries : [];
+    return new Map(entries.filter(item => item && typeof item.id === 'string').map(item => [item.id, item]));
+  } catch { return new Map(); }
+}
+
 function cmdDrift() {
   const { file, entries } = loadCatalog();
   const root = path.dirname(file);
+  const registry = localDriftRegistry();
   const rows = [], unknown = [];
   for (const e of entries) {
     const presence = localPresence(e, root);
@@ -298,13 +323,20 @@ function cmdDrift() {
     for (const { e, presence } of unknown) console.log(`- ${e.id}  ${presence.label}`);
     process.exitCode = 2;
   }
-  if (!rows.length && !unknown.length) {
+  const expected = rows.filter(({ e }) => registry.has(e.id));
+  const actionable = rows.filter(({ e }) => !registry.has(e.id));
+  if (expected.length) {
+    console.log(`DRIFT_EXPECTED ${expected.length} 条本机预期差异（已登记于 package-local-drift.json，不作为行动项）：`);
+    for (const { e } of expected) console.log(`- ${e.id}  ${e.name}  :: ${registry.get(e.id).reason || '本机环境事实'}`);
+  }
+  if (!actionable.length && !unknown.length) {
+    if (expected.length) return;
     console.log('DRIFT_NONE 已安装的随包条目与包内内容一致（未验装载；第三方依赖与运行期状态另查）。');
     return;
   }
-  if (!rows.length) return;
-  console.log(`DRIFT ${rows.length} 条已安装但与包内不同（可更新或本地已改）：`);
-  for (const { e, presence } of rows) console.log(`- ${e.id}  ${e.name}\n  ${presence.label}`);
+  if (!actionable.length) return;
+  console.log(`DRIFT ${actionable.length} 条已安装但与包内不同（可更新或本地已改）：`);
+  for (const { e, presence } of actionable) console.log(`- ${e.id}  ${e.name}\n  ${presence.label}`);
   console.log('\nNEXT_ACTION: ASK_UPDATE — 必须用 AskUserQuestion 逐条询问是否更新；更新前三路比对并备份，未获明确选择不得 --force 覆盖。');
   console.log('文案对比：先用 merge-inbound-qoder-package 的 pkg-diff review --inbound <包目录> --local <客户端目录> [--baseline <旧包>] 逐文件看差异，再逐条询问（保留本地 / 采纳包内 / 手工合并 / 跳过）。');
 }
