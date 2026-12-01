@@ -277,15 +277,17 @@ function preferenceFile() {
 function readPreference() {
   const file = preferenceFile();
   const data = readJson(file);
-  const split = data && data.schema === 1 && (typeof data.inject === 'boolean' || typeof data.enforce === 'boolean');
+  const split = data && data.schema === 1 && (typeof data.inject === 'boolean' || typeof data.enforce === 'boolean' || typeof data.askTool === 'boolean');
   if (!data || data.schema !== 1 || (typeof data.resident !== 'boolean' && !split)) {
-    return { schema: 1, resident: true, inject: true, enforce: true, file, configured: false };
+    return { schema: 1, resident: true, inject: true, enforce: true, askTool: true, file, configured: false };
   }
   const resident = typeof data.resident === 'boolean' ? data.resident : data.inject !== false && data.enforce !== false;
   const inject = typeof data.inject === 'boolean' ? data.inject : resident;
   // 不注入就无从确认，单独的 enforce 没有可执行路径；它只在 inject 开启时生效。
   const enforce = inject && (typeof data.enforce === 'boolean' ? data.enforce : resident);
-  return { schema: 1, resident, inject, enforce, file, configured: true };
+  // askTool=false：本机没有 AskUserQuestion 工具；允许"文本出示卡 + 已落账 proceed"闭环。默认 true，其它主机行为不变。
+  const askTool = data.askTool !== false;
+  return { schema: 1, resident, inject, enforce, askTool, file, configured: true };
 }
 
 function kickoffResidentEnabled() {

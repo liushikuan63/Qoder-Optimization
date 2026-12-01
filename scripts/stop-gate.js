@@ -820,6 +820,8 @@ function promptDigest(text) { return crypto.createHash('sha256').update(String(t
 function kickoffEnabled() { try { return !kickoffCore || kickoffCore.kickoffEnforceEnabled(); } catch { return true; } }
 function kickoffPending(session) { try { return kickoffCore && kickoffCore.readPending(session); } catch { return null; } }
 function kickoffConfirmed(session) { try { return kickoffCore && kickoffCore.readConfirmed(session); } catch { return null; } }
+// 本机是否有 AskUserQuestion 工具：preference askTool=false 表示无弹窗主机，此时接受"已落账 proceed"作为确认证据（默认 true 不变）。
+function hostHasAskTool() { try { return !kickoffCore || !kickoffCore.readPreference || kickoffCore.readPreference().askTool !== false; } catch { return true; } }
 // 请求绑定优先按 requestId，其次整段摘要，再用 promptKey（前缀+长度）兜底。
 function kickoffMatches(context, ctx, digest) {
   try {
@@ -1482,6 +1484,7 @@ const RULES = [
       if (current) {
         if (current.choice === 'cancel') return true;
         if (current.choice === 'proceed') {
+          if (!hostHasAskTool()) return false; // 无弹窗主机：卡经文本呈现并获批 + 已落账 proceed 即视为通过
           return !ctx.turnTools.some((x) => x.success && toolName(x) === 'AskUserQuestion');
         }
       }
@@ -1524,7 +1527,7 @@ const RULES = [
       const current = confirmed && confirmed.context && kickoffMatches(confirmed.context, ctx, digest) ? confirmed : null;
       if (current && current.choice === 'cancel') return false;
       const asked = ctx.turnTools.some((x) => x.success && toolName(x) === 'AskUserQuestion');
-      if (current && current.choice === 'proceed' && asked) return false;
+      if (current && current.choice === 'proceed' && (asked || !hostHasAskTool())) return false;
       return true;
     },
     reason: (ctx) => {

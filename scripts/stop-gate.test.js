@@ -1187,6 +1187,19 @@ kickoff.writePending(kickoffContext('kickoff-r', r17Prompt));
 const disabledEnd = run({ transcript_path: transcript([user(r17Prompt), tool('Bash', { command: 'ls src' }), asst('处理完毕。')]), session_id: 'kickoff-r' }, 'kickoff-r', { KICKOFF_STATE_DIR: kickoffDir, KICKOFF_PREFERENCE_FILE: kickoffDisabledPref });
 check('安装选择不常驻后 R17 不拦收尾', disabledEnd.decision, 'allow');
 
+// 无弹窗主机（preference askTool:false）：接受"已落账 proceed"作为确认证据；默认主机仍按上条要求弹窗证据。
+const kickoffNoAskPref = path.join(ROOT, 'kickoff-noask.json');
+fs.writeFileSync(kickoffNoAskPref, JSON.stringify({ schema: 1, inject: true, enforce: true, askTool: false }));
+const noAskCtx = kickoffContext('kickoff-f2', r16Prompt);
+kickoff.writePending(noAskCtx); kickoffConfirm(noAskCtx, 'proceed');
+const noAskWrite = run({ transcript_path: transcript([user(r16Prompt), r16Write, asst('处理完毕。')]), session_id: 'kickoff-f2' }, 'kickoff-f2', { KICKOFF_STATE_DIR: kickoffDir, KICKOFF_PREFERENCE_FILE: kickoffNoAskPref });
+check('无弹窗主机(askTool:false)+proceed R16 写入放行', noAskWrite.decision, 'allow');
+check('无弹窗主机未误报 R16', noAskWrite.out.includes('R16-kickoff-confirmation-missing'), false);
+const noAskEndCtx = kickoffContext('kickoff-f2b', r17Prompt);
+kickoff.writePending(noAskEndCtx); kickoffConfirm(noAskEndCtx, 'proceed');
+const noAskEnd = run({ transcript_path: transcript([user(r17Prompt), tool('Bash', { command: 'ls src' }), asst('处理完毕。')]), session_id: 'kickoff-f2b' }, 'kickoff-f2b', { KICKOFF_STATE_DIR: kickoffDir, KICKOFF_PREFERENCE_FILE: kickoffNoAskPref });
+check('无弹窗主机(askTool:false)+proceed R17 收尾放行', noAskEnd.decision, 'allow');
+
 // ---------- R14：任务结束必须就"本任务临时文件"给出清理范围并询问（2026-11-09）----------
 // 背景：临时清理器此前只能人工触发，超期件长期堆积；收尾必须主动列出本任务产物并弹窗确认。
 const TMPROOT = path.join(ROOT, 'temp', 'qoder-work');
