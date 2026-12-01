@@ -1,6 +1,6 @@
 ---
 name: frontend-design-ui-ux
-version: 3.2.0
+version: 3.3.0
 description: "Produce a distinctive design language and implementation-ready UX/UI spec in the project's established design-doc location (fallback `.ulpi/design/`). Cover identity, flows, components, accessibility, and handoff; review generic defaults. Outputs specs, not UI code."
 allowed-tools:
   - AskUserQuestion
@@ -143,8 +143,9 @@ spec defects, state what changed and why, and record evidence per check. N/A nee
 missing runtime evidence remains **not tested** with an owner and next check. A self-critique score
 guides revision but does not establish browser, keyboard, contrast or device acceptance.
 For an existing-screen redesign, also run the **Redesign gate** in `references/redesign-completeness.md`
-— every existing functional block accounted for, a brief-specific direction, and real before/after
-screenshots compared (or marked not tested).
+— every existing functional block accounted for, a brief-specific direction, real before/after
+screenshots compared (or marked not tested), and full-page edge alignment + real-viewport (incl short
+screens) fit metrics measured, not only the spots the user flagged.
 
 ## Step 7: Build handoff (delegate the build)
 
@@ -186,7 +187,7 @@ frameworks. Do not claim delegation occurred unless an available agent actually 
 - `references/user-flow-template.md` — user journeys and acceptance flows (Step 4).
 - `references/component-spec-template.md` — component briefs and interface contracts (Step 5).
 - `references/design-preflight.md` — the pre-handoff quality + consistency gate (Step 6).
-- `references/redesign-completeness.md` — existing-screen redesign: block-inventory gate, distilled studio ethos + anti-default calibration, and the redesign verification gate (Steps 0, 2, 6).
+- `references/redesign-completeness.md` — existing-screen redesign: block-inventory gate, distilled studio ethos + anti-default calibration, and the redesign verification gate incl. full-page edge-alignment + real-viewport fit checks (Steps 0, 2, 6).
 
 ## Output Contract
 

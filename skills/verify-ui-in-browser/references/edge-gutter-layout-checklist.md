@@ -22,6 +22,8 @@
 | I | 量测稳定 | settle 后测两次，差 >2px 记 `unstable` 并**以第二次为准** | 两个 harness 内置 | 首测就当真值（异步数据/图表落地前的框不同），或「多测取平均」掩盖抖动 | 等本轮网络静默再量；判据等待条件要能失败（不等空表、不等 svg 存在） |
 | J | 像素 vs DOM 冲突 | 启发式像素扫描只作交叉核对，**与 DOM 盒模型冲突时以 DOM 为准** | 白块扫描 + `getBoundingClientRect` 对照 | 像素启发式把表格内部白色单元格当成卡片边，读出「已内缩」的假绿 | 记录冲突并保留 DOM 读数；截图用于视觉确认，不用于唯一裁决 |
 | K | 线上对照真伪 | 对照组用**不存在路径 + content-type** 判定，不看 HTTP 状态码 | 真实请求对照 | SPA fallback 下任何不存在路径都回 200，「旧 hash 仍 200」被误判成异常 | 真实资产 `application/javascript`，回退页 `text/html`；部署验收另按内容级 hash/md5 集合比对 |
+| L | 卡片/栅格沿边不齐 + 容器空白带（2026-12-01 补） | ①同一行并排卡片底边差 ≤1px；②跨行卡（如左列画面卡跨两行）拉伸后底边与右侧末卡差 ≤1px；③内容容器内最后一行卡片底边距容器可视底边 = 容器 padding（>padding+8px 即空白带缺陷）；④同行卡片顶边差 ≤1px | 对每张卡片取 `getBoundingClientRect()` 的 top/bottom，按行分组两两比对（见 §三 片段） | **`align-items:start` 让同行卡各按内容高度收缩**，看图「差不多」实际差 20–200px；只量一列/只截一张图就报通过；把滚动容器里被藏起来的溢出当成「铺满」 | 同行/跨行卡 `align-self:stretch`；弹性容器链（`display:flex; flex-direction:column` + 中间层 `flex:1; min-height:0` + 栅格 `flex:1` + 末行 `minmax(min-content,1fr)`）让内容铺满、末行吸收剩余高度；不要用固定 px 高度硬编码 |
+| M | 缺陷族覆盖（只修点名处） | 用户点名一处错位/空白带/贴边＝触发了**整类判据**：同页所有卡片的沿边、跨列/跨行边界、容器空白带必须全量测（按 L/H），只修点名处即判不合格 | 全页卡片 rect 全量采样后汇报总量与红项 | 修完点名的两处就收工——用户会再提醒「检查的时候要看整体效果，不要每次都让我提醒」（2026-12-01 原话） | 把 L 的量测做成一次性全页扫描，红项批量修；同族问题在负对照里留一个已知缺陷夹具 |
 
 ## 二、判据本身会被升级（留证方法）
 
@@ -37,6 +39,26 @@ node <skill>/scripts/assert-edge-gutter.cjs   measure-fixed.json --expect /,/a,/
 node <skill>/scripts/assert-edge-gutter.cjs   measure-old-build.json --expect /,/a,/b  # 期望 EXIT=1（负对照）
 node <skill>/scripts/assert-layout-collapse.cjs measure-fixed.json                    # 期望 EXIT=0
 node <skill>/scripts/assert-layout-collapse.cjs measure-old-build.json                 # 期望 EXIT=1
+```
+
+### 卡片沿边/空白带全页量测片段（判据 L/M 用）
+
+```js
+// 在目标页 evaluate：把所有卡片按 rect 采样，按行分组输出底边差与容器空白带
+const cards = [...document.querySelectorAll('[class*=card], .panel, .vmsProgram, .vmsRoad')]
+  .filter(el => el.getBoundingClientRect().height > 40);
+const rects = cards.map(el => { const r = el.getBoundingClientRect();
+  return { cls: String(el.className).slice(0, 50), top: Math.round(r.top), bottom: Math.round(r.bottom) }; });
+const rows = {};                                   // 以 top 归组（±2px 视为同行）
+for (const x of rects) { const key = Object.keys(rows).find(k => Math.abs(k - x.top) <= 2) ?? x.top;
+  (rows[key] ??= []).push(x); }
+const rowGaps = Object.entries(rows).map(([top, list]) =>
+  ({ top: +top, bottoms: list.map(x => x.bottom), spread: Math.max(...list.map(x => x.bottom)) - Math.min(...list.map(x => x.bottom)) }));
+const container = document.querySelector('[class*=con], main, .ant-modal-body');   // 内容容器按现场选
+const lastBottom = Math.max(...rects.map(x => x.bottom));
+const containerBottom = container.getBoundingClientRect().bottom - parseFloat(getComputedStyle(container).paddingBottom);
+console.log(JSON.stringify({ spreadPerRow: rowGaps, blankBandPx: Math.round(containerBottom - lastBottom) }));
+// 红：任一 spread > 1；blankBandPx 超出容器 padding 约定（>8 即疑空白带；合法留白须声明原因）
 ```
 
 Git Bash 两个坑（都会静默改变结论）：路由串以 `/` 开头会被 MSYS 当路径转换，须

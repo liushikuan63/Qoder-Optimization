@@ -66,6 +66,18 @@ with evidence or a reason:
 - `[ ]` exactly one justified signature move; everything around it stays restrained
 - `[ ]` real before/after screenshots were compared — or marked **not tested** with a reason
 - `[ ]` every supported screen variant was re-checked for lost blocks (see A.4)
+- `[ ]` **full-page edge alignment measured, not only the flagged spots**: every card's top/bottom
+  rect grouped per row (same-row bottoms within 1px), a row-spanning card stretched so its bottom
+  matches the adjacent column's last card, and no blank band inside the content container beyond its
+  padding. Elastic containers must fill (flex column + intermediate `flex:1; min-height:0` + grid
+  `flex:1` + last row `minmax(min-content,1fr)`), not leave a dead strip at the bottom.
+- `[ ]` **verified at the real embedded viewport sizes** (including short screens such as 1366×768)
+  with fit metrics — content height vs visible height, overflow amount — not just a default desktop view.
+
+A pointed misalignment is one instance of a class: fixing only the exact spots the user flagged is a
+**fail**. Measure and fix the whole page in one pass (user reminded twice: "检查的时候要看整体效果，
+不要每次都让我提醒"). Measurement recipes live in `verify-ui-in-browser`'s edge-gutter checklist
+(judgment rows L/M).
 
 Dropping a real block, or shipping a restyle with no point of view, is a **fail** — fix it before
 handoff, with what changed and why.
