@@ -4,6 +4,22 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 During the 0.x line, minor versions may contain breaking changes.
 
+## [0.3.3] - 2026-12-01
+
+### 中文摘要
+- 合并清理只归档与主技能引用副本完整树一致的旧技能，保留本地定制、额外文件及不安全对象；安装器将归档、机器索引和人读导航纳入同一事务，失败回滚，并发新内容不覆盖。
+- 成功安装的事务记录补全备份到原目标的映射，支持按记录恢复已归档技能与跨卷按需库内容；安装说明与默认 `--skills-scope all` 行为一致。
+- 从随包的真实合并成员重建 catalog 检索别名，65 个旧技能名可在安装前检索对应主技能，移除成员及虚构目录不产生陈旧别名。
+- 开工提示遵守 `askTool=false`：不再强制弹窗，仍须先展示正文计划、取得本轮真人明确同意并绑定确认记录；沉默、推荐项和模型自写记录均不是授权。
+- 纳入前端改版区块完整性、整页布局及短视口检查，保留角色/模式差异、真实滚动可达性与可失败负对照；修正文档自测条数漂移。
+
+### English Summary
+- Archive superseded skills only when their complete trees match the primary skill's reference copy; preserve local customization, extra files and unsafe objects. Archive removal and both installed indexes now share one transaction, with conditional rollback that preserves concurrent writes.
+- Record backup-to-target mappings after successful activation, including archives on a bound library volume, and align installation guidance with the default `--skills-scope all` behavior.
+- Rebuild catalog aliases from shipped merged members so all 65 legacy names resolve to their primary skill before installation; removed members and pretend directories cannot leave stale aliases.
+- Honor `askTool=false` without requiring a popup while retaining a visible plan, explicit current-request human consent and a bound confirmation record. Silence, recommendations and model-authored records are not authorization.
+- Include frontend redesign completeness, whole-page layout and short-viewport checks, with role/mode differences, actual scroll reachability and failing negative controls; correct the documented self-test count.
+
 ## [0.3.2] - 2026-11-30
 
 ### 中文摘要
@@ -743,7 +759,8 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.2.9...v0.3.0

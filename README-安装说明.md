@@ -1,4 +1,4 @@
-# Qoder-Optimization-0.3.2 安装说明
+# Qoder-Optimization-0.3.3 安装说明
 
 ## 包内容与落点
 
@@ -6,7 +6,7 @@
 |---|---|---|
 | `Qoder-AI编码通用规则.md` | 全局规则与纪律（分层机制 / 验证 / 交付 / 排查 / 文档 / 记忆等） | 摘录进 `~/.qoder/AGENTS.md` |
 | `Qoder-个人规则生成提示词.md` | 让 AI 按你的环境生成个人规则的提示词 | 直接喂给 AI 使用 |
-| `skills/` | 随包技能源码（每个子目录一份 `SKILL.md`；manifest/catalog 的 tier 只是默认值） | **默认不整目录复制**；先登记包，再按任务用 `pkg-catalog.cjs search/install` 选择；安装时按你的使用习惯决定是否常驻 |
+| `skills/` | 随包技能源码（每个子目录一份 `SKILL.md`；manifest/catalog 的 tier 只是默认值） | 主安装器默认 `--skills-scope all` 安装全部随包技能；基础常驻之外的新技能进按需库，保留已有层级。只装基础能力时用 `--skills-scope base`，再按任务选择 |
 | `agents/` | 全局子智能体（运行期真值核验 / 部署后真实验收） | 拷到 `~/.qoder/agents/`（用户级，官方机制） |
 | `plugins/` | 推荐插件清单（装哪些 / 为什么 / settings.json 怎么写） | 见 `plugins/README-plugins.md` |
 | `scripts/` | 技能与规则引用的脚本（办公文档 / wiki 校验 / 临时产物清理 / 规则强制层 hook / 同步与打包工具） | 主安装器按依赖闭包安装到 `~/.qoder/scripts/`；高级手动安装需自行核对依赖 |
@@ -18,7 +18,7 @@
 
 自 v0.2.4 起，发布页的 `*-release-evidence.json` 记录源码提交、归档摘要和实际执行的 CI 门禁。单独下载的 ZIP 使用各自的 `.sha256` 校验。完整归档可用对应 Git 标签的 `node .github/release-evidence.js verify <下载目录>` 离线核对；桌面与 OCR 的实际运行结果不由归档校验推断。
 
-安装器及技能升降级会同时维护机器索引 `skills-index.json` 和人读导航 `SKILLS.md`，两份派生文件随事务一起提交或回滚。手动编辑技能后，运行 `node ~/.qoder/scripts/build-skills-index.cjs` 重建；加 `--check` 只检查导航是否过期，检索本身不写盘。
+安装器及技能升降级会同时维护机器索引 `skills-index.json` 和人读导航 `SKILLS.md`，两份派生文件随事务一起提交或回滚。合并清理只归档与主技能 `references/<旧技能>/` 完整树一致的旧目录（普通 UTF-8 文本仅归一 CRLF/LF）；本地自改、额外文件、缺副本或链接对象原样保留。安装器在重建索引前归档，恢复副本与位置记录在 `<客户端根>/.package-activation-*/transaction.json`，安装失败时一并恢复；并发新内容不覆盖，需按恢复记录核对。独立 `prune-merged-skills.cjs --apply` 使用 `.backups/merged-skills-*`（已绑定按需库归档到库内同卷 `.backups/`），执行后须自行重建索引。手动编辑技能后，运行 `node ~/.qoder/scripts/build-skills-index.cjs` 重建；加 `--check` 只检查导航是否过期，检索本身不写盘。
 
 实验性上下文工具按需选择：`node scripts/install-package.cjs --yes --install script:context-governor.cjs`，再读已安装脚本的 `--help`。`report --transcript <文件>` 报告用量，`fold --summary <文件> --dry-run` 预览逻辑折叠，`show --range <句柄>` 分页追回原文；可用 `--data-dir <目录>` 指定本地账本位置。逻辑回执不代表模型请求已压缩：没有独立物理执行证据时 `physicalSavings=0`。`--record false` 不保存加载清单。可选 `context-governor-hook.cjs` 默认不接入 settings，接线和实际宿主事件须另行验证。hook 默认零注入，压缩后只发恢复指针；压缩前使用率提示在数据目录写 `config.json` 的 `{"inject": true}` 开启（或设 `CONTEXT_GOVERNOR_INJECT=1`，env 优先）。快照按 transcript 增量扫描，截断或重写时自动回退全量。完整用法、hook 的 opt-in 接线步骤、inject 开关、验证负对照与回退方式见 `/context-governor`（`commands/context-governor.md`）。
 
@@ -36,7 +36,7 @@ node scripts/install-package.cjs --yes --install skill:parallel-orchestration --
 - 开工提示卡：交互安装会再问一次是否常驻开工提示卡（默认沿用现状），非交互用 `--kickoff-resident yes|no` 显式写入；选 `no` 后 `rules-reminder.js` 不再自动注入开工确认，R16/R17 门禁也停用，其他提醒保持原样。配置在 `<客户端>/kickoff-preference.json`，之后可随时用 `--kickoff-resident yes` 恢复。
 - 回复风格：安装流程会问一次「白话为主 / 术语优先」（推荐白话为主），用 `--response-style plain|terminology` 写入 `<客户端>/response-style.json`；`rules-reminder.js` 每轮注入。白话为主时默认大白话，术语首次出现补一句说明，只有你明确要求术语解释或切换术语时才展开。
 - 已有能力：与新包比较，只有本地完整匹配旧登记包的条目才自动更新；本地自改、额外文件或旧基线不明时列为 `REVIEW_UPDATE`，先核对，不覆盖。
-- 缺失能力：通用或符合明确偏好的才询问是否安装，专业不匹配的跳过。`--yes` 不代表同意全部可选条目，`--install <exact-id>` 才选择对应能力。
+- 安装范围：默认 `--skills-scope all` 纳入全部随包技能，专业技能进按需库；`--skills-scope base` 只纳入工作流基础能力与 `--install <exact-id>` 明确选择的能力。基础依赖之外的脚本、命令、agent、hook 仍须明确选择，`--yes` 不代表安装这些可选条目。
 - `routing`：安装规则提醒、能力规划与检索依赖，合并唯一 `UserPromptSubmit` 接线（新装默认 `--workflow-mode model`；已有接线保留原 route/model，不强制切换），登记当前包并维护完整技能索引；冲突保留现场，不能把半套安装报成功。
 - 任务使用：相关已装能力主动提示是否用于本任务；`parallel-orchestration` 命中多模块/并行编排任务时自动触发加载与判定（派发前仍须计划确认，自动触发不等于自动派发）。已有明确指名或适用授权就读取入口执行，不重复询问。hook 不安装、不联网、不执行业务，问答与实际使用仍须宿主完成。
 - 详细偏好、更新与验收边界见[能力闭环](skills/skills-router/references/capability-lifecycle.md)。本机现役客户端是否完成真实触发须单独核验。
@@ -65,7 +65,7 @@ node scripts/install-package.cjs --yes --client-root "<客户端目录>" --previ
 
 ## 完整工作流：分享包复现通用本机效果
 
-新客户端默认 `complete`，确认安装后落地公开工作流的 12 个技能（**5 个常驻 + 7 个按需**，常驻集与 catalog `tier=core` 一致）、完整依赖、`/checkpoint` 与 `/fact`、AGENTS 托管规则及 `rules/long-task.md`、`rules/vibe-coding.md`，并接入五类事件共 18 条 hook。AGENTS 和规则中的原有内容保留，托管段有摘要登记；托管段被本地修改时先审查。其他专业技能和 MCP、插件、SQLite 接续仍单独选择。
+新客户端默认 `complete`，确认安装后落地公开工作流的 12 个技能（**5 个常驻 + 7 个按需**，常驻集与 catalog `tier=core` 一致）、完整依赖、`/checkpoint` 与 `/fact`、AGENTS 托管规则及 `rules/long-task.md`、`rules/vibe-coding.md`，并接入五类事件共 18 条 hook。AGENTS 和规则中的原有内容保留，托管段有摘要登记；托管段被本地修改时先审查。默认 `--skills-scope all` 还会安装其余随包技能到按需库；MCP、插件、SQLite 接续仍单独选择。
 
 ```bash
 # 先看计划；全新客户端默认完整工作流
@@ -158,7 +158,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 - 安装技能时默认按需；交互执行 `install <id> --apply` 会询问「是否设为常驻」，回答 `y` 进 `skills/`，直接回车进 `skills-library/`。非交互安装必须用 `--tier core|library` 明确选择，不会静默把技能加入常驻。
 - 用了一段时间后按实际频率调整：`node ~/.qoder/scripts/tier-skills.cjs --promote <常用技能>` 升到常驻，`--demote <低频技能>` 退回按需；都先 dry-run，加 `--apply` 才移动并重建索引。**promote/demote 会写入 `<客户端>/skills-resident.json`**，后续默认分层不会把你的选择移回去；安装时选常驻（`--tier core` / `--resident`）也会自动记入该清单；包升级不覆盖这个文件。`--keep` 和 `--restore-all` 只影响本次操作。
 - 想恢复包内默认层级：删除 `skills-resident.json` 后运行一次 `tier-skills --apply`；升级包时若不想保留旧选择，也按这个方式处理。
-- **0.3.2 起同域合并**：14 个主技能吸收了 65 个成员技能，成员内容在 `references/<成员>/`，旧技能名仍可作触发词。升级安装 0.3.2 时安装器会把旧独立技能目录自动归档到 `<客户端>/.backups/merged-skills-<时间戳>/`；主技能或已合并的 references 副本未就位时跳过并保留旧目录（它可能是唯一副本）。新装包之后也可手工核对：`node <客户端>/scripts/prune-merged-skills.cjs` 只预演，`--apply` 归档；需要还原时把归档里的 `<tier>/<成员>` 目录移回原位置。旧名 → 主技能映射见 `scripts/merged-skills.json`。
+- **0.3.2 起同域合并**：14 个主技能吸收了 65 个成员技能，成员内容在 `references/<成员>/`，旧技能名仍可作触发词。自 0.3.3 起，安装器仅归档与完整引用副本一致的旧目录，并与两份索引同事务处理；定制内容、缺副本及不安全对象保留供核对，恢复位置见事务记录。也可手工核对：`node <客户端>/scripts/prune-merged-skills.cjs` 只预演，`--apply` 归档到 `.backups/merged-skills-*`；手工归档或还原后运行 `build-skills-index.cjs` 重建索引。旧名 → 主技能映射见 `scripts/merged-skills.json`。
 - **按使用记录给建议，不自动改层级**：`skill-load --record` 记录一次检索需求，实际采用后运行 `skill-usage.cjs log <名> --source use`；`skill-usage.cjs report` 查看 30/90 天使用，`suggest` 按阈值给建议——按需技能 30 天 ≥3 次或 90 天 ≥5 次建议晋升；用户自选常驻且 90 天未用建议降级；包内 CORE 默认常驻不建议降级。建议必须先用 `AskUserQuestion` 确认，再运行 `tier-skills --promote/--demote --apply`。原生 Skill 调用无法被脚本自动观测，未显式 log 的使用不进入统计。
 - 包内 5 个常驻只是**默认起点**（基础路由与跨域元技能），不是要求接收者照搬的数量。常驻越多，每轮注入的描述越长；以「这条技能是否靠描述自动命中」为准，不靠堆数量。
 
@@ -166,7 +166,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 
 ## 按需加装（分享包索引）
 
-包内收录经脱敏门验证的完整能力集，但安装时默认不全量复制；按技术栈和任务从 catalog 选择，以后用到别的也不用重新翻包：
+包内收录经脱敏门验证的完整能力集；主安装器默认安装全部随包技能，以按需库控制常驻成本。采用 `--skills-scope base` 时可再按技术栈和任务从 catalog 选择；基础依赖之外的脚本、命令、agent 和 hook 仍需明确选择：
 
 - 登记位置（一次）：`node ~/.qoder/scripts/pkg-catalog.cjs register <分享包目录>`
 - 检索：`node ~/.qoder/scripts/pkg-catalog.cjs search "<关键词>"`，或 `/pkg-find "<关键词>"`；结果标「本地未发现 / 与包内一致 / 内容与包内不同」，出现 `NEXT_ACTION` 时必须先用 `AskUserQuestion` 询问（安装/更新（推荐） / 查看差异 / 保持现状），未获明确选择不得写盘

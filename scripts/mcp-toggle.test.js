@@ -46,13 +46,13 @@ try { j1 = JSON.parse(r1.stdout); } catch {}
 const servers1 = j1.sides && j1.sides[0] ? j1.sides[0].servers : [];
 check('① --list --json 列出 4 个 server 且 Context7 为 disabled',
   r1.status === 0 && servers1.length === 4 && (servers1.find((s) => s.name === 'Context7') || {}).disabled === true,
-  `exit=${r1.status}`);
+  `exit=${r1.status}; error=${r1.error?.code || 'none'}; stderr=${String(r1.stderr || '').trim().slice(0, 1200)}`);
 check('①-补 list 不写盘、不备份', sha() === hash1 && backups().length === 0);
 
 const r2 = run(['--disable', 'dbhub']);
 check('② 预览提及 dbhub 且不写盘/不备份',
   r2.status === 0 && /dbhub/.test(r2.stdout) && sha() === hash1 && backups().length === 0,
-  `exit=${r2.status}`);
+  `exit=${r2.status}; error=${r2.error?.code || 'none'}; stderr=${String(r2.stderr || '').trim().slice(0, 1200)}`);
 
 const r3 = run(['--disable', 'dbhub', '--apply']);
 const after3 = read();

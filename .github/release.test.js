@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { metadataFor, isPublicFile, PUBLIC_PATHS } = require('../scripts/pack-share-extras.cjs');
+const { searchEntries } = require('../scripts/pkg-catalog.cjs');
 const { checkRelease, walk } = require('./check-release.js');
 const { buildRelease, verifyZip, windowsLineEndings, sha256 } = require('./build-release.js');
 const { publishRelease } = require('./publish-release.js');
@@ -93,6 +94,53 @@ test('rule header skill count is regenerated from disk on every run', () => with
   const text = fs.readFileSync(path.join(f.root, 'Qoder-AI编码通用规则.md'), 'utf8');
   assert.ok(text.includes('> 包内技能 1 个（0 常驻 + 1 按需），不等于接收者已安装数量；常驻数量由使用者按习惯在安装时与使用中决定。'), text);
 }));
+
+test('metadata aliases resolve only shipped merged skill members before installation', () => withFixture(f => {
+  f.put('skills/demo/references/zebra-legacy/SKILL.md', '# Merged member\n');
+  f.put('skills/demo/references/alpha-legacy/SKILL.md', '# Merged member\n');
+  f.put('skills/demo/references/phantom-member/README.md', '# Not a skill\n');
+  f.put('skills/demo/references/wrapped-member/nested/SKILL.md', '# Not a direct member\n');
+  f.put('skills/demo/references/pretend-member/SKILL.md/example.txt', 'Not a regular SKILL.md file\n');
+  f.put('skills/demo/references/Invalid-Member/SKILL.md', '# Not a canonical member name\n');
+  f.put('skills/demo/references/private-member.bak/SKILL.md', '# Not shipped\n');
+  const catalog = metadataFor(f.root).catalog;
+  const entry = catalog.entries.find(item => item.id === 'skill:demo');
+  assert.deepEqual(entry.aliases, ['alpha-legacy', 'zebra-legacy']);
+  for (const alias of entry.aliases) assert.deepEqual(searchEntries(catalog.entries, alias).map(hit => hit.e.id), ['skill:demo']);
+  for (const name of ['phantom-member', 'wrapped-member', 'pretend-member', 'Invalid-Member', 'private-member.bak', 'invented-member']) {
+    assert.deepEqual(searchEntries(catalog.entries, name), [], name);
+  }
+  assert.equal(fs.existsSync(path.join(f.home, '.qoder/skills-library/demo')), false);
+}));
+
+test('metadata aliases are rebuilt when references are absent or removed', () => withFixture(f => {
+  const previous = JSON.parse(fs.readFileSync(path.join(f.root, 'catalog.json'), 'utf8'));
+  previous.entries.find(entry => entry.id === 'skill:demo').aliases = ['stale-member'];
+  f.put('catalog.json', JSON.stringify(previous));
+  const withoutReferences = metadataFor(f.root).catalog;
+  assert.deepEqual(withoutReferences.entries.find(entry => entry.id === 'skill:demo').aliases, []);
+  assert.deepEqual(searchEntries(withoutReferences.entries, 'stale-member'), []);
+  f.put('skills/demo/references/live-member/SKILL.md', '# Merged member\n');
+  const withReferences = metadataFor(f.root).catalog;
+  assert.deepEqual(withReferences.entries.find(entry => entry.id === 'skill:demo').aliases, ['live-member']);
+  f.put('catalog.json', JSON.stringify(withReferences));
+  fs.rmSync(path.join(f.root, 'skills/demo/references'), { recursive: true });
+  const removed = metadataFor(f.root).catalog;
+  assert.deepEqual(removed.entries.find(entry => entry.id === 'skill:demo').aliases, []);
+  assert.deepEqual(searchEntries(removed.entries, 'live-member'), []);
+}));
+
+for (const linked of ['references', 'references/linked-member']) {
+  test('metadata rejects linked merged skill ' + linked, () => withFixture(f => {
+    const outside = path.join(f.base, 'outside-member');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'SKILL.md'), '# Outside the package\n');
+    const link = path.join(f.root, 'skills/demo', linked);
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    fs.symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+    assert.throws(() => metadataFor(f.root), /不读取符号链接/);
+  }));
+}
 
 test('generated package can register, search and install through its own consumer', () => withFixture(f => {
   const cli = path.join(f.root, 'scripts/pkg-catalog.cjs');

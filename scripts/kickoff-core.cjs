@@ -802,15 +802,18 @@ function buildKickoffNote(result) {
   const compose = commandFor('compose', context.binding);
   const record = commandFor('record', context.binding);
   const complex = profile === 'complex';
-  return '\n【开工确认 · 必要项｜' + profile + '】' + signals + '。除纯问答外，先只读检查，并在收尾前完成：正文确认卡（理解/步骤/并行/影响与回滚）→ AskUserQuestion → record；未确认前不写入、不执行副作用。'
-    + '\n若存在多种合理理解，card.interpretations 列 2–4 种（首个推荐）。'
-    + '\n一张卡一次问全（≤4问、只弹1次）：计划（含并行）' + (complex ? '/文档/目标' : '') + '/验证档；advisor 裁决只作卡内预填推荐。'
+  const askTool = readPreference().askTool;
+  const confirmation = askTool ? 'AskUserQuestion' : '当前请求真人明确同意（不弹窗）';
+  return '\n【开工确认 · 必要项｜' + profile + '】' + signals + '。先只读检查、出示：正文确认卡（理解/步骤/并行/影响与回滚）→ ' + confirmation + ' → record；未确认前不写入、不执行副作用。'
+    + '\n多解时，card.interpretations 列 2–4 种（首个推荐）。'
+    + '\n一张卡问全（≤4问、' + (askTool ? '只弹1次' : '正文作答') + '）：计划（含并行）' + (complex ? '/文档/目标' : '') + '/验证档；advisor 仅作预填推荐。'
+    + '\n推荐项、沉默、超时或模型自写 record 均非用户同意；按 binding/cardDigest 落账。'
     + '\n写并行默认串行，启用须显式选 opt-in（optInKind=worktree-write）；验证档＝card.verification{tier,reason,options?}。'
     + '\nKICKOFF_CONTEXT ' + JSON.stringify(context)
     + '\nKICKOFF_BINDING ' + context.binding
     + '\nKICKOFF_COMPOSE_COMMAND ' + JSON.stringify(compose.command)
     + '\nKICKOFF_RECORD_COMMAND ' + JSON.stringify(record.command)
-    + '\n流程：--compose → AskUserQuestion → --record（choice=proceed|adjust|cancel，计划问的 serial/parallel 可直接回传；复杂卡 selections 必填文档/目标，带验证档必填 verification）→ 执行；字段见 rules/long-task.md。'
+    + '\n流程：--compose → ' + (askTool ? 'AskUserQuestion' : '正文明确同意') + ' → --record（choice=proceed|adjust|cancel；serial/parallel 可直接回传；复杂卡 selections 必填文档/目标，有验证档必填 verification）→ 执行；见 rules/long-task.md。'
     + '\n盘符反斜杠 JSON 先落盘再 --from-file <path>（等价 stdin）。';
 }
 

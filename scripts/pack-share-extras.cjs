@@ -94,9 +94,14 @@ function metadataFor(root, options = {}) {
     const old = oldEntries.get('skill:' + skill) || {};
     const tier = oldSkills.get(skill)?.tier || old.tier || 'library';
     if (!['core', 'library'].includes(tier)) throw new Error('技能层级无效：' + skill);
-    skills.push({ ...oldSkills.get(skill), name: skill, tier, files: filesUnder(root, 'skills/' + skill).filter(file => !isDesignAsset(file)).length,
+    const files = filesUnder(root, 'skills/' + skill).filter(file => !isDesignAsset(file));
+    // 只从安全扫描得到的随包正文重建别名，不继承旧 catalog 或把普通参考目录当成员。
+    const prefix = 'skills/' + skill + '/references/';
+    const aliases = files.filter(file => file.startsWith(prefix) && /^[a-z0-9][a-z0-9-]*\/SKILL\.md$/.test(file.slice(prefix.length)))
+      .map(file => file.slice(prefix.length).split('/')[0]).sort();
+    skills.push({ ...oldSkills.get(skill), name: skill, tier, files: files.length,
       ...(skill === 'design-taste-frontend' ? { optionalAssets: 'design-assets' } : {}) });
-    entries.push({ ...old, id: 'skill:' + skill, category: 'skill', name: skill, status: 'shipped', tier,
+    entries.push({ ...old, id: 'skill:' + skill, category: 'skill', name: skill, status: 'shipped', tier, aliases,
       description: descriptionOf(path.join(dir, 'SKILL.md')), source: 'skills/' + skill, install: { mode: 'copy-skill', tier } });
   }
   for (const [category, dir] of Object.entries({ script: 'scripts', command: 'commands', agent: 'agents' })) {

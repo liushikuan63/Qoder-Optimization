@@ -2,9 +2,9 @@
  "schema": 1,
  "package": {
   "name": "Qoder-Optimization",
-  "version": "0.3.2"
+  "version": "0.3.3"
  },
- "generated": "2026-11-30",
+ "generated": "2026-12-01",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
   "skill": 146,
@@ -25,7 +25,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:api-doc-from-code-evidence",
@@ -39,7 +40,11 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": [
+    "api-i18n-audit",
+    "api-i18n-three-locale-delivery"
+   ]
   },
   {
    "id": "skill:architecture-designer",
@@ -53,7 +58,8 @@
     "tier": "library"
    },
    "source": "skills/architecture-designer",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:async-python-patterns",
@@ -67,7 +73,8 @@
     "tier": "library"
    },
    "source": "skills/async-python-patterns",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:audit-ci-cost-levers",
@@ -81,7 +88,8 @@
     "tier": "library"
    },
    "source": "skills/audit-ci-cost-levers",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:awesome-design-md",
@@ -95,7 +103,8 @@
     "tier": "library"
    },
    "source": "skills/awesome-design-md",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:better-typography",
@@ -109,7 +118,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:better-ui",
@@ -123,7 +133,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:byok-model-retry",
@@ -137,7 +148,8 @@
     "tier": "library"
    },
    "source": "skills/byok-model-retry",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:chat-session-evidence-extraction",
@@ -151,7 +163,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:cloudbase-wechat-integration",
@@ -165,7 +178,8 @@
     "tier": "library"
    },
    "source": "skills/cloudbase-wechat-integration",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:concurrent-edit-attribution-check",
@@ -181,7 +195,8 @@
    "source": "skills/concurrent-edit-attribution-check",
    "dependencies": [
     "script:backup-file.js"
-   ]
+   ],
+   "aliases": []
   },
   {
    "id": "skill:context-continuity-verification",
@@ -195,7 +210,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:continuation-state-audit",
@@ -209,7 +225,8 @@
     "tier": "library"
    },
    "source": "skills/continuation-state-audit",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:counterexample-driven-plan-review",
@@ -223,7 +240,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:cross-frame-drag-drop-verification",
@@ -237,7 +255,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:css-design-system",
@@ -251,7 +270,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:db-credential-auth-lock-safety",
@@ -265,7 +285,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:deliver-prd",
@@ -279,7 +300,8 @@
     "tier": "library"
    },
    "source": "skills/deliver-prd",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:design-engineering-catalogue",
@@ -293,7 +315,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:design-taste-frontend",
@@ -307,7 +330,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:desktop-update-push-triage",
@@ -321,7 +345,8 @@
     "tier": "library"
    },
    "source": "skills/desktop-update-push-triage",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:diagnose-github-actions-quota",
@@ -335,7 +360,8 @@
     "tier": "library"
    },
    "source": "skills/diagnose-github-actions-quota",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:diagnose-windows-webview2-blank-window",
@@ -349,7 +375,8 @@
     "tier": "library"
    },
    "source": "skills/diagnose-windows-webview2-blank-window",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:disk-junction-migration",
@@ -363,7 +390,8 @@
     "tier": "library"
    },
    "source": "skills/disk-junction-migration",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:distinctive-design-systems",
@@ -377,7 +405,8 @@
     "tier": "library"
    },
    "source": "skills/distinctive-design-systems",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:dsh-session-format-debug",
@@ -391,7 +420,8 @@
     "tier": "library"
    },
    "source": "skills/dsh-session-format-debug",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:electron-app-stuck-spinner-triage",
@@ -405,7 +435,11 @@
     "tier": "library"
    },
    "source": "skills/electron-app-stuck-spinner-triage",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": [
+    "electron-asar-code-forensics",
+    "electron-tray-icon-diagnosis"
+   ]
   },
   {
    "id": "skill:encrypted-office-visual-inspection",
@@ -419,7 +453,8 @@
     "tier": "library"
    },
    "source": "skills/encrypted-office-visual-inspection",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:evidence-first-skill-redesign",
@@ -433,7 +468,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:excel-export",
@@ -447,7 +483,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:falsifiable-partition-assertions",
@@ -461,7 +498,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:falsifiable-secret-scan-closure",
@@ -475,7 +513,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:fastapi-templates",
@@ -489,7 +528,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:fatjar-redeploy-verification",
@@ -503,7 +543,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:foreign-subsystem-reuse-probe",
@@ -517,7 +558,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:frontend-design-ui-ux",
@@ -531,7 +573,8 @@
     "tier": "library"
    },
    "source": "skills/frontend-design-ui-ux",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:frontend-development",
@@ -545,7 +588,14 @@
     "tier": "library"
    },
    "source": "skills/frontend-development",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": [
+    "frontend-count-mismatch-triage",
+    "frontend-deploy-base-assert-and-verify",
+    "frontend-hash-deploy-verify",
+    "frontend-i18n-completeness-audit",
+    "frontend-request-interceptor-isolation"
+   ]
   },
   {
    "id": "skill:game-designer-toolkit",
@@ -559,7 +609,8 @@
     "tier": "library"
    },
    "source": "skills/game-designer-toolkit",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:game-numeric-design",
@@ -573,7 +624,8 @@
     "tier": "library"
    },
    "source": "skills/game-numeric-design",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:generated-artifact-content-audit",
@@ -587,7 +639,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:github-accelerator",
@@ -601,7 +654,8 @@
     "tier": "library"
    },
    "source": "skills/github-accelerator",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:global-config-smoke-runner",
@@ -615,7 +669,8 @@
     "tier": "library"
    },
    "source": "skills/global-config-smoke-runner",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:goal-driven-execution",
@@ -629,7 +684,8 @@
     "tier": "library"
    },
    "source": "skills/goal-driven-execution",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:headless-spa-screenshot",
@@ -643,7 +699,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:hid-device-protocol-probe",
@@ -657,7 +714,8 @@
     "tier": "library"
    },
    "source": "skills/hid-device-protocol-probe",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:humanizer-zh",
@@ -671,7 +729,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:i-have-adhd",
@@ -685,7 +744,8 @@
     "tier": "library"
    },
    "source": "skills/i-have-adhd",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:image-detail-inspect",
@@ -699,7 +759,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:image-result-visual-verify",
@@ -713,7 +774,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:impeccable",
@@ -727,7 +789,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:in-process-full-chain-verification",
@@ -741,7 +804,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:injected-context-slimming",
@@ -755,7 +819,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:intermittent-hang-ab-triage",
@@ -769,7 +834,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:intermittent-test-red-triage",
@@ -783,7 +849,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:interrupted-test-repair",
@@ -797,7 +864,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:java-architect",
@@ -811,7 +879,8 @@
     "tier": "library"
    },
    "source": "skills/java-architect",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:java-quality",
@@ -825,7 +894,8 @@
     "tier": "library"
    },
    "source": "skills/java-quality",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:kafka-best-practices",
@@ -839,7 +909,8 @@
     "tier": "library"
    },
    "source": "skills/kafka-best-practices",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:knife4j-static-deploy",
@@ -853,7 +924,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:kvm-windows-vm-admin",
@@ -867,7 +939,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:large-sqlite-text-extraction",
@@ -881,7 +954,8 @@
     "tier": "library"
    },
    "source": "skills/large-sqlite-text-extraction",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:legacy-java-webapp-boot-verification",
@@ -895,7 +969,12 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": [
+    "jfinal-patch-deploy-verify",
+    "legacy-endpoint-route-regression",
+    "legacy-entry-compat-regression"
+   ]
   },
   {
    "id": "skill:local-api-contracts",
@@ -909,7 +988,8 @@
     "tier": "library"
    },
    "source": "skills/local-api-contracts",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:local-browser-e2e",
@@ -923,7 +1003,8 @@
     "tier": "library"
    },
    "source": "skills/local-browser-e2e",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:local-db-migrations",
@@ -937,7 +1018,8 @@
     "tier": "library"
    },
    "source": "skills/local-db-migrations",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:local-frontend-a11y",
@@ -951,7 +1033,8 @@
     "tier": "library"
    },
    "source": "skills/local-frontend-a11y",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:local-performance-evidence",
@@ -965,7 +1048,8 @@
     "tier": "library"
    },
    "source": "skills/local-performance-evidence",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:local-reverse-proxy-triage",
@@ -979,7 +1063,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:local-rust-engineering",
@@ -993,7 +1078,8 @@
     "tier": "library"
    },
    "source": "skills/local-rust-engineering",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:local-spring-mybatis",
@@ -1007,7 +1093,8 @@
     "tier": "library"
    },
    "source": "skills/local-spring-mybatis",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:long-task-merge-takeover",
@@ -1021,7 +1108,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:mapper-sql-live-dry-run",
@@ -1035,7 +1123,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:mechanize-rule-into-hook-guard",
@@ -1049,7 +1138,8 @@
     "tier": "library"
    },
    "source": "skills/mechanize-rule-into-hook-guard",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:memory-link-and-credential-audit",
@@ -1063,7 +1153,11 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": [
+    "memory-bank-divergence-repair",
+    "memory-entry-update"
+   ]
   },
   {
    "id": "skill:merge-inbound-qoder-package",
@@ -1077,7 +1171,8 @@
     "tier": "library"
    },
    "source": "skills/merge-inbound-qoder-package",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:minigame-dev-pro",
@@ -1091,7 +1186,8 @@
     "tier": "library"
    },
    "source": "skills/minigame-dev-pro",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:miniprogram-development",
@@ -1105,7 +1201,8 @@
     "tier": "library"
    },
    "source": "skills/miniprogram-development",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:mongodb-connection",
@@ -1119,7 +1216,15 @@
     "tier": "library"
    },
    "source": "skills/mongodb-connection",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": [
+    "mongodb-atlas-stream-processing",
+    "mongodb-mcp-setup",
+    "mongodb-natural-language-querying",
+    "mongodb-query-optimizer",
+    "mongodb-schema-design",
+    "mongodb-search-and-ai"
+   ]
   },
   {
    "id": "skill:mq-delivery-truth-verification",
@@ -1133,7 +1238,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:multischema-data-routing-recovery",
@@ -1147,7 +1253,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:mutation-control-verification",
@@ -1161,7 +1268,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:mysql",
@@ -1175,7 +1283,8 @@
     "tier": "library"
    },
    "source": "skills/mysql",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:nextjs-app-router-patterns",
@@ -1189,7 +1298,8 @@
     "tier": "library"
    },
    "source": "skills/nextjs-app-router-patterns",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:nginx-config-builder",
@@ -1203,7 +1313,8 @@
     "tier": "library"
    },
    "source": "skills/nginx-config-builder",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:node-repl-subprocess-harness",
@@ -1217,7 +1328,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:nodejs-backend-patterns",
@@ -1231,7 +1343,8 @@
     "tier": "library"
    },
    "source": "skills/nodejs-backend-patterns",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:npm-lock-registry-repair",
@@ -1245,7 +1358,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:oauth-login-failure-triage",
@@ -1259,7 +1373,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:office-docs",
@@ -1273,7 +1388,8 @@
     "tier": "library"
    },
    "source": "skills/office-docs",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:offline-install-kit",
@@ -1287,7 +1403,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:open-code-review-delegate",
@@ -1301,7 +1418,8 @@
     "tier": "library"
    },
    "source": "skills/open-code-review-delegate",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:oracledb",
@@ -1315,7 +1433,8 @@
     "tier": "library"
    },
    "source": "skills/oracledb",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:parallel-orchestration",
@@ -1333,7 +1452,8 @@
     "script:parallel-context.cjs",
     "script:parallel-plan.cjs",
     "script:parallel-write.cjs"
-   ]
+   ],
+   "aliases": []
   },
   {
    "id": "skill:pause-writer-before-shared-file-edit",
@@ -1347,7 +1467,8 @@
     "tier": "library"
    },
    "source": "skills/pause-writer-before-shared-file-edit",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:postgresql",
@@ -1361,7 +1482,11 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": [
+    "postgresql-optimization",
+    "postgresql-table-design"
+   ]
   },
   {
    "id": "skill:powershell-windows-display-interop",
@@ -1375,7 +1500,8 @@
     "tier": "library"
    },
    "source": "skills/powershell-windows-display-interop",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:production-readiness-audit",
@@ -1391,7 +1517,8 @@
    },
    "dependencies": [
     "script:readiness-report-check.cjs"
-   ]
+   ],
+   "aliases": []
   },
   {
    "id": "skill:proxy-rule-surgery",
@@ -1405,7 +1532,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:public-document-fetch-fallback",
@@ -1419,7 +1547,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:python-programmer",
@@ -1433,7 +1562,18 @@
     "tier": "library"
    },
    "source": "skills/python-programmer",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": [
+    "python-anti-patterns",
+    "python-backend-guidelines",
+    "python-dataviz",
+    "python-design-patterns",
+    "python-error-handling",
+    "python-performance-optimization",
+    "python-project-structure",
+    "python-testing-patterns",
+    "python-type-safety"
+   ]
   },
   {
    "id": "skill:rabbitmq-expert",
@@ -1447,7 +1587,8 @@
     "tier": "library"
    },
    "source": "skills/rabbitmq-expert",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:react-modernization",
@@ -1461,7 +1602,8 @@
     "tier": "library"
    },
    "source": "skills/react-modernization",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:realtime-channel-delivery-triage",
@@ -1475,7 +1617,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:redis-core",
@@ -1489,7 +1632,15 @@
     "tier": "library"
    },
    "source": "skills/redis-core",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": [
+    "redis-clustering",
+    "redis-connections",
+    "redis-observability",
+    "redis-search",
+    "redis-security",
+    "redis-semantic-cache"
+   ]
   },
   {
    "id": "skill:reference-contract-to-domain-migration",
@@ -1503,7 +1654,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:release-asset-resumable-verify",
@@ -1517,7 +1669,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:remote-control-plane-review",
@@ -1531,7 +1684,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:remote-readonly-forensics",
@@ -1545,7 +1699,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:report-demo-data-seeding",
@@ -1559,7 +1714,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:responsive-craft",
@@ -1573,7 +1729,8 @@
     "tier": "library"
    },
    "source": "skills/responsive-craft",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:rule-enforcement-effectiveness-audit",
@@ -1587,7 +1744,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:rules-conflict-audit",
@@ -1601,7 +1759,8 @@
     "tier": "library"
    },
    "source": "skills/rules-conflict-audit",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:safe-text-editing",
@@ -1615,7 +1774,8 @@
     "tier": "library"
    },
    "source": "skills/safe-text-editing",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:self-evolution",
@@ -1631,7 +1791,8 @@
    "source": "skills/self-evolution",
    "dependencies": [
     "script:carrier-preflight.cjs"
-   ]
+   ],
+   "aliases": []
   },
   {
    "id": "skill:senior-devops",
@@ -1645,7 +1806,8 @@
     "tier": "library"
    },
    "source": "skills/senior-devops",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:setup-windows-selfhosted-runner",
@@ -1659,7 +1821,8 @@
     "tier": "library"
    },
    "source": "skills/setup-windows-selfhosted-runner",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:share-package-release",
@@ -1673,7 +1836,11 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": [
+    "package-identity-migration",
+    "share-package-rebuild-triage"
+   ]
   },
   {
    "id": "skill:ship-clean-pr",
@@ -1687,7 +1854,8 @@
     "tier": "core"
    },
    "source": "skills/ship-clean-pr",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:shipped-app-js-patch-hygiene",
@@ -1701,7 +1869,8 @@
     "tier": "library"
    },
    "source": "skills/shipped-app-js-patch-hygiene",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:silent-failure-bisect",
@@ -1715,7 +1884,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:single-client-config-root",
@@ -1729,7 +1899,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:skill-authoring-closure",
@@ -1743,7 +1914,14 @@
     "tier": "library"
    },
    "source": "skills/skill-authoring-closure",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": [
+    "skill-bundled-script-falsifiable-fix",
+    "skill-description-route-cue-rewrite",
+    "skill-reference-integrity-audit",
+    "skill-tiering-lazy-load",
+    "skill-trim-with-capability-transfer"
+   ]
   },
   {
    "id": "skill:skills-router",
@@ -1759,7 +1937,8 @@
    "source": "skills/skills-router",
    "dependencies": [
     "script:skill-load.cjs"
-   ]
+   ],
+   "aliases": []
   },
   {
    "id": "skill:spa-loading-hang-triage",
@@ -1773,7 +1952,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:springboot-patterns",
@@ -1787,7 +1967,20 @@
     "tier": "library"
    },
    "source": "skills/springboot-patterns",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": [
+    "spring-aop",
+    "spring-boot-actuator",
+    "spring-boot-cache",
+    "spring-boot-event-driven-patterns",
+    "spring-boot-openapi-documentation",
+    "spring-boot-resilience4j",
+    "spring-boot-rest-api-standards",
+    "spring-boot-test-patterns",
+    "spring-events",
+    "springboot-jar-deploy-and-probe",
+    "springboot-verification"
+   ]
   },
   {
    "id": "skill:static-asset-breakage-triage",
@@ -1801,7 +1994,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:structured-edit-safety",
@@ -1815,7 +2009,8 @@
     "tier": "library"
    },
    "source": "skills/structured-edit-safety",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:svg-scene-animation",
@@ -1829,7 +2024,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:systemd-java-service-centos7",
@@ -1843,7 +2039,8 @@
     "tier": "library"
    },
    "source": "skills/systemd-java-service-centos7",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:table-data-source-trace",
@@ -1857,7 +2054,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:tailwindcss-animations",
@@ -1871,7 +2069,8 @@
     "tier": "library"
    },
    "source": "skills/tailwindcss-animations",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:target-host-verification",
@@ -1885,7 +2084,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:testing-strategy",
@@ -1899,7 +2099,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:typescript-pro",
@@ -1913,7 +2114,8 @@
     "tier": "library"
    },
    "source": "skills/typescript-pro",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:umi3-to-umi4-upgrade",
@@ -1927,7 +2129,8 @@
     "tier": "library"
    },
    "source": "skills/umi3-to-umi4-upgrade",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:user-side-deploy-verify",
@@ -1941,7 +2144,8 @@
     "tier": "library"
    },
    "source": "skills/user-side-deploy-verify",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:verify-before-claim",
@@ -1955,7 +2159,8 @@
     "tier": "core"
    },
    "source": "skills/verify-before-claim",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:verify-ui-in-browser",
@@ -1969,7 +2174,8 @@
     "tier": "core"
    },
    "source": "skills/verify-ui-in-browser",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:verify-windows-cmd-tool",
@@ -1983,7 +2189,8 @@
     "tier": "library"
    },
    "source": "skills/verify-windows-cmd-tool",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:versioned-workspace-freshness-audit",
@@ -1997,7 +2204,8 @@
     "mode": "copy-skill",
     "tier": "library"
    },
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:vibecoding-doc",
@@ -2011,7 +2219,12 @@
     "tier": "core"
    },
    "source": "skills/vibecoding-doc",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": [
+    "vibe-coding-workflow",
+    "vibecoding-batch-append",
+    "vibecoding-batch-execution"
+   ]
   },
   {
    "id": "skill:vue-expert",
@@ -2025,7 +2238,8 @@
     "tier": "library"
    },
    "source": "skills/vue-expert",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:wechat-miniprogram-dev",
@@ -2039,7 +2253,8 @@
     "tier": "library"
    },
    "source": "skills/wechat-miniprogram-dev",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "skill:windows-gitbash-command-safety",
@@ -2055,6 +2270,15 @@
    "source": "skills/windows-gitbash-command-safety",
    "dependencies": [
     "script:shell-boundary-probe.cjs"
+   ],
+   "aliases": [
+    "windows-desktop-keyboard-automation",
+    "windows-elevated-changes-from-git-bash",
+    "windows-hidden-autostart-daemon",
+    "windows-powershell-from-gitbash",
+    "windows-relocated-install-path-repair",
+    "windows-ui-forensics-powershell",
+    "windows-user-path-edit-safe"
    ]
   },
   {
@@ -2069,7 +2293,8 @@
     "tier": "library"
    },
    "source": "skills/write-repowiki",
-   "dependencies": []
+   "dependencies": [],
+   "aliases": []
   },
   {
    "id": "script:README-rule-enforcement.md",
@@ -3250,7 +3475,6 @@
     "script:pack-share-extras.cjs",
     "script:package-dependencies.cjs",
     "script:pkg-catalog.cjs",
-    "script:prune-merged-skills.cjs",
     "script:tier-skills.cjs",
     "script:workflow-profile.cjs"
    ]
@@ -3646,7 +3870,9 @@
     "mode": "copy-file"
    },
    "dependencies": [
-    "script:client-root.js"
+    "script:capability-roots.cjs",
+    "script:client-root.js",
+    "script:merged-skills.json"
    ]
   },
   {
@@ -3659,6 +3885,7 @@
     "mode": "copy-file"
    },
    "dependencies": [
+    "script:capability-roots.cjs",
     "script:prune-merged-skills.cjs"
    ]
   },

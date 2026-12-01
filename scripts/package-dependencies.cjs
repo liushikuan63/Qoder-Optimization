@@ -17,6 +17,7 @@ function dependenciesFor(root, entry) {
     'command:mcp-toggle': ['script:mcp-toggle.cjs'],
   };
   const scriptRuntime = {
+    'script:prune-merged-skills.cjs': ['script:merged-skills.json'],
     'script:clarify-contract.test.js': ['command:clarify', 'command:grill-me'],
     'script:cua-cursor-guard.test.js': ['script:post-tool-dispatcher.js'],
     'script:session-budget.test.js': ['script:session-budget.js'],

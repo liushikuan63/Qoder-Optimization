@@ -17,7 +17,7 @@ const capabilityRoots = require('./capability-roots.cjs');
 const BASE_IDS = [
   'script:rules-reminder.js', 'script:capability-advisor.cjs',
   'script:skill-load.cjs', 'script:pkg-catalog.cjs', 'script:build-skills-index.cjs',
-  'script:parallel-plan.cjs', 'script:parallel-context.cjs',
+  'script:parallel-plan.cjs', 'script:parallel-context.cjs', 'script:prune-merged-skills.cjs',
   'skill:skills-router', 'command:skill-load', 'command:pkg-find',
 ];
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -400,7 +400,7 @@ function prepare(options = {}) {
   // The catalog installer and index builder execute code as well as copy data.
   // Approve their closure even when activation is blocked and only an
   // independent capability update is selected.
-  const executionIds = closure(['script:pkg-catalog.cjs', ...(plan.baseReady ? ['script:build-skills-index.cjs'] : []), ...(options.continuity ? ['script:install-continuity.cjs'] : [])]);
+  const executionIds = closure(['script:pkg-catalog.cjs', ...(plan.baseReady ? ['script:build-skills-index.cjs', 'script:prune-merged-skills.cjs'] : []), ...(options.continuity ? ['script:install-continuity.cjs'] : [])]);
   for (const id of executionIds) if (!approvedSources.has(id)) {
     const entry = entries.get(id), source = path.join(root, entry.source);
     approvedSources.set(id, { id, source, sourceRel: entry.source, sourceBefore: sourceSnapshot(source, entry.source) });
@@ -476,6 +476,7 @@ function apply(plan, options = {}) {
   const frozenPackage = path.join(stage, 'frozen-package');
   const frozenCatalog = path.join(frozenPackage, 'catalog.json');
   const logs = [], applied = [], createdParents = [], externalStages = [], stageTokens = new Map([[stage, stageToken]]);
+  let mergedCleanup = null;
   const verifyStages = () => { for (const [dir, token] of stageTokens) capabilityRoots.assertDirectory(dir, token); };
   const operationStage = target => {
     if (!plan.bindings || inside(plan.realClient, physical(path.dirname(target)))) return stage;
@@ -507,6 +508,13 @@ function apply(plan, options = {}) {
     // only capability entries could otherwise produce a false ready receipt.
     for (const item of applied) {
       assertPath(plan, item.target);
+      if (item.remove && snapshot(item.target)) throw new Error('已归档技能在事务期间重新出现：' + item.id);
+      if (item.remove && !same(snapshot(item.backup), item.before)) throw new Error('已归档技能在事务期间改变：' + item.id);
+      if (item.remove && (!capabilityRoots.ordinaryWithin(plan.client, item.mergedPrimary, false, plan.bindings)
+        || !capabilityRoots.ordinaryWithin(plan.client, path.join(item.mergedReference, 'SKILL.md'), false, plan.bindings)
+        || !require(path.join(frozenPackage, 'scripts/prune-merged-skills.cjs')).sameContents(item.backup, item.mergedReference))) {
+        throw new Error('合并引用副本在归档后改变：' + item.id);
+      }
       for (const owned of item.owned) {
         const stat = fs.lstatSync(owned.file);
         if (stat.isSymbolicLink() || stat.ino !== owned.ino || stat.dev !== owned.dev || (owned.directory ? !stat.isDirectory() : !stat.isFile() || digest(fs.readFileSync(owned.file)) !== owned.hash)) throw new Error('已发布内容在事务期间改变：' + item.id);
@@ -542,7 +550,12 @@ function apply(plan, options = {}) {
       if (!same(snapshot(item.backup), item.before)) throw new Error('目标在发布时发生并发改变：' + (item.id || item.target));
     }
     assertPath(plan, item.target);
-    try { createExclusive(item.staged, item.target, item.owned); }
+    try {
+      if (item.remove) {
+        const prune = require(path.join(frozenPackage, 'scripts/prune-merged-skills.cjs'));
+        if (!prune.sameContents(item.backup, item.mergedReference)) throw new Error('合并清理发现本地差异，旧技能将恢复：' + item.id);
+      } else createExclusive(item.staged, item.target, item.owned);
+    }
     finally {
       if (item.id === 'metadata:capability-roots') {
         const owned = item.owned.find(file => file.file === item.target && !file.directory);
@@ -606,8 +619,16 @@ function apply(plan, options = {}) {
         assertPath(plan, item.target);
         if (!same(snapshot(item.target), item.before)) throw new Error('基础路由在安装期间改变：' + item.id);
       }
-      // Collect the actual two installed tiers after publication. Stage-only
-      // indexes omit unrelated skills and contain transient absolute paths.
+      const prune = require(path.join(frozenPackage, 'scripts/prune-merged-skills.cjs'));
+      const stale = prune.plan(plan.client);
+      for (const candidate of stale.candidates) {
+        const target = path.join(plan.client, candidate.tier, candidate.member);
+        const mergedReference = path.join(plan.client, candidate.tier, candidate.primary, 'references', candidate.member);
+        const mergedPrimary = path.join(plan.client, candidate.tier, candidate.primary, 'SKILL.md');
+        publish({ id: 'merged:' + candidate.member, target, before: snapshot(target), remove: true, mergedReference, mergedPrimary });
+      }
+      mergedCleanup = { archived: stale.candidates.map(item => item.tier + '/' + item.member), archive: stage, skipped: stale.skipped };
+      // Collect only after merged members are archived, with both views in this transaction.
       const index = path.join(stage, 'skills-index.json');
       const catalog = path.join(stage, 'SKILLS.md');
       // Both views must describe the same collected tiers and share rollback.
@@ -650,8 +671,11 @@ function apply(plan, options = {}) {
     const receiptFile = path.join(stage, 'package-activation.json'); fs.writeFileSync(receiptFile, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
     publish({ id: 'metadata:activation', target: path.join(plan.client, 'package-activation.json'), before: plan.receiptBefore, staged: receiptFile });
     verifyPublished();
-    fs.writeFileSync(path.join(stage, 'transaction.json'), JSON.stringify({ status: 'COMMITTED', receipt, externalRecoveryDirectories: externalStages, logs }, null, 2));
-    return withPending({ status: plan.baseReady ? 'INSTALLED' : 'ACTIVATION_BLOCKED', ready: plan.baseReady, recoveryDirectory: stage, frozenPackage, receipt, logs, plan });
+    // Retain the original target mapping even on success: anonymous prior-N
+    // directories may live on a separately bound library volume.
+    const backups = applied.filter(item => item.moved).map(item => ({ id: item.id, target: item.target, backup: item.backup }));
+    fs.writeFileSync(path.join(stage, 'transaction.json'), JSON.stringify({ status: 'COMMITTED', receipt, externalRecoveryDirectories: externalStages, backups, logs }, null, 2));
+    return withPending({ status: plan.baseReady ? 'INSTALLED' : 'ACTIVATION_BLOCKED', ready: plan.baseReady, recoveryDirectory: stage, frozenPackage, receipt, logs, plan, ...(mergedCleanup ? { mergedCleanup } : {}) });
   } catch (error) {
     const conflicts = [];
     for (const item of applied.reverse()) {
@@ -789,15 +813,8 @@ async function main(argv) {
     } finally { rl.close(); }
   }
   const result = apply(plan, options);
-  // 0.3.2 同域合并：旧独立技能目录归档（仅当新主技能与 references 副本都已就位；归档可还原）
-  if (options.yes && !options.dryRun) {
-    const prune = require('./prune-merged-skills.cjs');
-    const stale = prune.plan(plan.client);
-    if (stale.candidates.length) {
-      const moved = prune.apply(plan.client, stale);
-      result.mergedCleanup = { archived: moved.archived.map(a => a.tier + '/' + a.member), archive: moved.archive };
-      if (!options.json) console.log('0.3.2 合并清理：已归档 ' + moved.archived.length + ' 个旧技能目录 → ' + moved.archive + '（需要还原时整目录移回原位置）');
-    }
+  if (!options.json && result.mergedCleanup?.archived.length) {
+    console.log('同域合并：已归档 ' + result.mergedCleanup.archived.length + ' 个相同旧技能；事务恢复目录：' + result.mergedCleanup.archive);
   }
   if (options.yes && options.kickoffResident === undefined && !options.dryRun && !options.json) {
     console.log('开工提示卡：沿用现状（' + (plan.kickoffResident ? '常驻' : '已关闭') + '）；变更用 --kickoff-resident yes|no。');

@@ -18,7 +18,7 @@ const core = require('./kickoff-core.cjs');
 let n = 0;
 function check(label, fn) {
   try { fn(); console.log('PASS  ' + label); }
-  catch (error) { n++; console.log('FAIL  ' + label + ' :: ' + (error.code || error.message)); }
+  catch (error) { n++; console.log('FAIL  ' + label + ' :: ' + (error.code ? error.code + ': ' : '') + error.message); }
 }
 function throwsCode(fn, code) {
   assert.throws(fn, error => error && error.code === code);
@@ -729,6 +729,57 @@ check('inject 关时单独 enforce 无执行路径', () => {
   fs.writeFileSync(prefFile, JSON.stringify({ schema: 1, inject: false, enforce: true }));
   assert.strictEqual(core.kickoffEnforceEnabled(), false);
   assert.strictEqual(core.prepareKickoff({ sessionId: 'sess-split2', prompt: '修复登录按钮的文案', cwd: process.cwd() }).reason, 'USER_DISABLED');
+});
+
+console.log('# confirmation channel');
+freshState();
+check('askTool 默认和 true 保留确认卡 → AskUserQuestion → record', () => {
+  for (const askTool of [undefined, true]) {
+    if (askTool === undefined) fs.rmSync(prefFile, { force: true });
+    else fs.writeFileSync(prefFile, JSON.stringify({ schema: 1, resident: true, askTool }));
+    const sessionId = 'sess-note-popup-' + String(askTool);
+    const result = core.prepareKickoff({ sessionId, prompt: '修复登录按钮的文案', cwd: process.cwd() });
+    assert.strictEqual(result.skip, false);
+    assert.match(result.note, /正文确认卡[^\n]*→ AskUserQuestion → record/);
+    assert.ok(result.note.includes('--compose → AskUserQuestion → --record'));
+    assert.ok(result.note.includes('只弹1次'));
+    assert.ok(!result.note.includes('不弹窗'));
+    assert.ok(result.note.includes('推荐项、沉默、超时或模型自写 record 均非用户同意'));
+    assert.strictEqual(core.readConfirmed(sessionId), null);
+  }
+});
+check('askTool=false 不要求弹窗，但保留正文计划、真人明确同意与请求绑定记录', () => {
+  const preference = JSON.stringify({ schema: 1, resident: true, askTool: false });
+  fs.writeFileSync(prefFile, preference);
+  const sessionId = 'sess-note-no-popup';
+  const result = core.prepareKickoff({ sessionId, prompt: '修复登录按钮的文案', cwd: process.cwd(), requestMessageId: 'msg-no-popup' });
+  assert.strictEqual(result.skip, false);
+  assert.ok(result.note.includes('正文确认卡（理解/步骤/并行/影响与回滚）'));
+  assert.ok(result.note.includes('当前请求真人明确同意（不弹窗）'));
+  assert.ok(!result.note.includes('AskUserQuestion'));
+  assert.ok(!result.note.includes('只弹1次'));
+  assert.ok(result.note.includes('推荐项、沉默、超时或模型自写 record 均非用户同意'));
+  assert.ok(result.note.includes('binding/cardDigest 落账'));
+  assert.ok(result.note.includes('KICKOFF_BINDING ' + result.context.binding));
+  assert.ok(result.note.includes('KICKOFF_RECORD_COMMAND '));
+  assert.ok(result.note.includes('未确认前不写入、不执行副作用'));
+  assert.ok(Buffer.byteLength(result.note) < 2200, 'note bytes=' + Buffer.byteLength(result.note));
+  assert.ok(core.readPending(sessionId));
+  assert.strictEqual(core.readConfirmed(sessionId), null);
+  assert.strictEqual(fs.readFileSync(prefFile, 'utf8'), preference);
+});
+check('同一 pending 重放按当前 askTool 提示，不沿用旧弹窗要求或生成同意记录', () => {
+  const event = { sessionId: 'sess-note-channel-switch', prompt: '修复登录按钮的文案', cwd: process.cwd(), requestMessageId: 'msg-channel-switch' };
+  fs.writeFileSync(prefFile, JSON.stringify({ schema: 1, resident: true, askTool: true }));
+  const popup = core.prepareKickoff(event);
+  fs.writeFileSync(prefFile, JSON.stringify({ schema: 1, resident: true, askTool: false }));
+  const text = core.prepareKickoff(event);
+  assert.strictEqual(text.context.binding, popup.context.binding);
+  assert.ok(popup.note.includes('AskUserQuestion'));
+  assert.ok(!text.note.includes('AskUserQuestion'));
+  fs.writeFileSync(prefFile, JSON.stringify({ schema: 1, resident: true, askTool: true }));
+  assert.ok(core.prepareKickoff(event).note.includes('AskUserQuestion'));
+  assert.strictEqual(core.readConfirmed(event.sessionId), null);
 });
 
 console.log('# note size and ledger');

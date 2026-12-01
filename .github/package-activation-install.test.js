@@ -730,6 +730,102 @@ for (const variant of ['different-client', 'relative-client', 'extra-argument', 
   });
 }
 
+function mergedFixture(t, tier = 'skills-library') {
+  const f = fixture(t), skill = name => '---\nname: ' + name + '\ndescription: merged fixture\n---\nFixture.\n';
+  const member = path.join(f.client, tier, 'spring-boot-cache');
+  const primary = path.join(f.client, tier, 'springboot-patterns');
+  f.put(tier + '/spring-boot-cache/SKILL.md', skill('spring-boot-cache'));
+  f.put(tier + '/spring-boot-cache/scripts/probe.cjs', 'module.exports = 1;\n');
+  f.put(tier + '/springboot-patterns/SKILL.md', skill('springboot-patterns'));
+  fs.cpSync(member, path.join(primary, 'references/spring-boot-cache'), { recursive: true });
+  return { ...f, member, primary };
+}
+
+for (const tier of ['skills', 'skills-library']) {
+  test('merged cleanup and both installed indexes commit together: ' + tier, t => {
+    const f = mergedFixture(t, tier), preview = f.run(['--dry-run', '--json']);
+    assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+    assert.equal(fs.existsSync(f.member), true);
+    assert.equal(fs.existsSync(path.join(f.client, 'skills-index.json')), false);
+    const r = f.run(['--yes', '--json']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const result = JSON.parse(r.stdout);
+    assert.deepEqual(result.mergedCleanup.archived, [tier + '/spring-boot-cache']);
+    assert.equal(fs.existsSync(f.member), false);
+    const entries = JSON.parse(fs.readFileSync(path.join(f.client, 'skills-index.json'))).entries;
+    assert.equal(entries.some(entry => entry.name === 'spring-boot-cache'), false);
+    assert.equal(entries.some(entry => entry.name === 'springboot-patterns'), true);
+    assert.ok(entries.every(entry => fs.existsSync(entry.path)), JSON.stringify(entries));
+    const catalog = fs.readFileSync(path.join(f.client, 'SKILLS.md'), 'utf8');
+    assert.doesNotMatch(catalog, /\]\((?:skills|skills-library)\/spring-boot-cache\/SKILL\.md\)/);
+    const transaction = JSON.parse(fs.readFileSync(path.join(result.recoveryDirectory, 'transaction.json')));
+    assert.equal(transaction.status, 'COMMITTED');
+    assert.ok(Array.isArray(transaction.backups), 'committed transactions must identify retained originals');
+    assert.ok(transaction.backups.every(item => fs.existsSync(item.backup)), 'only retained originals are listed');
+    const recovery = transaction.backups.find(item => item.id === 'merged:spring-boot-cache');
+    assert.ok(recovery, 'the archived member must be recoverable from its transaction record');
+    assert.equal(recovery.target, f.member);
+    fs.renameSync(recovery.backup, recovery.target);
+    assert.equal(fs.readFileSync(path.join(f.member, 'scripts/probe.cjs'), 'utf8'), 'module.exports = 1;\n');
+  });
+}
+
+test('merged cleanup preserves custom member content and its index entry', t => {
+  const f = mergedFixture(t), local = f.put('skills-library/spring-boot-cache/scripts/local.cjs', 'module.exports = "custom";\n');
+  const r = f.run(['--yes', '--json']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const result = JSON.parse(r.stdout);
+  assert.deepEqual(result.mergedCleanup.archived, []);
+  assert.deepEqual(result.mergedCleanup.skipped.map(item => item.reason), ['content-differs']);
+  assert.equal(fs.readFileSync(local, 'utf8'), 'module.exports = "custom";\n');
+  assert.ok(JSON.parse(fs.readFileSync(path.join(f.client, 'skills-index.json'))).entries.some(entry => entry.name === 'spring-boot-cache'));
+});
+
+for (const race of ['none', 'during-archive', 'during-rollback']) {
+  test('merged cleanup failure restores indexes and preserves concurrent content: ' + race, t => {
+    const f = mergedFixture(t), settings = f.put('settings.json', '{"preserve":"prior"}');
+    const index = f.put('skills-index.json', '{"priorIndex":true}'), catalog = f.put('SKILLS.md', '# Prior catalog\n');
+    const preload = path.join(f.home, 'merged-rollback.cjs');
+    fs.writeFileSync(preload, `const fs=require('node:fs'),path=require('node:path'),rename=fs.renameSync,open=fs.openSync;let archived=false;const member=${JSON.stringify(f.member)},settings=${JSON.stringify(settings)};
+      fs.renameSync=function(from,to){if(from===member){if(${race === 'during-archive'})fs.writeFileSync(path.join(member,'scripts/probe.cjs'),'concurrent archive content');const result=rename.call(this,from,to);archived=true;return result;}return rename.call(this,from,to);};
+      fs.openSync=function(file,flags,...args){if(file===settings&&flags==='wx'){if(${race === 'during-rollback'}){fs.mkdirSync(member);fs.writeFileSync(path.join(member,'SKILL.md'),'concurrent rollback content');}throw new Error('fixture merged publication failure; archived='+archived);}return open.call(this,file,flags,...args);};`);
+    const r = f.run(['--yes'], { env: { ...f.env, NODE_OPTIONS: '--require ' + preload } });
+    assert.notEqual(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stderr, race === 'during-archive' ? /目标在发布时发生并发改变/ : /fixture merged publication failure; archived=true/);
+    assert.equal(fs.readFileSync(settings, 'utf8'), '{"preserve":"prior"}');
+    assert.equal(fs.readFileSync(index, 'utf8'), '{"priorIndex":true}');
+    assert.equal(fs.readFileSync(catalog, 'utf8'), '# Prior catalog\n');
+    assert.equal(fs.existsSync(path.join(f.client, 'share-package.json')), false);
+    const stage = fs.readdirSync(f.client).find(name => name.startsWith('.package-activation-'));
+    const transaction = JSON.parse(fs.readFileSync(path.join(f.client, stage, 'transaction.json')));
+    assert.equal(transaction.status, race === 'during-rollback' ? 'RECOVERY_REQUIRED' : 'ROLLED_BACK');
+    if (race === 'during-rollback') {
+      assert.equal(fs.readFileSync(path.join(f.member, 'SKILL.md'), 'utf8'), 'concurrent rollback content');
+      const backup = transaction.backups.find(item => item.id === 'merged:spring-boot-cache').backup;
+      assert.equal(fs.readFileSync(path.join(backup, 'scripts/probe.cjs'), 'utf8'), 'module.exports = 1;\n');
+    } else assert.equal(fs.readFileSync(path.join(f.member, 'scripts/probe.cjs'), 'utf8'), race === 'during-archive' ? 'concurrent archive content' : 'module.exports = 1;\n');
+  });
+}
+
+for (const missing of ['primary', 'reference']) {
+  test('merged cleanup refuses a lost retaining copy before commit: ' + missing, t => {
+    const f = mergedFixture(t), settings = f.put('settings.json', '{"preserve":"prior"}');
+    const index = f.put('skills-index.json', '{"priorIndex":true}'), catalog = f.put('SKILLS.md', '# Prior catalog\n');
+    const removed = path.join(f.primary, ...(missing === 'reference' ? ['references', 'spring-boot-cache', 'SKILL.md'] : ['SKILL.md']));
+    const preload = path.join(f.home, 'merged-retaining-copy.cjs');
+    fs.writeFileSync(preload, `const fs=require('node:fs'),open=fs.openSync;let fired=false;fs.openSync=function(file,flags,...args){if(!fired&&file===${JSON.stringify(settings)}&&flags==='wx'){fired=true;fs.unlinkSync(${JSON.stringify(removed)});}return open.call(this,file,flags,...args);};`);
+    const r = f.run(['--yes'], { env: { ...f.env, NODE_OPTIONS: '--require ' + preload } });
+    assert.notEqual(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stderr, /合并引用副本在归档后改变/);
+    assert.equal(fs.readFileSync(path.join(f.member, 'scripts/probe.cjs'), 'utf8'), 'module.exports = 1;\n');
+    assert.equal(fs.existsSync(removed), false, 'do not restore an unrelated concurrent deletion');
+    assert.equal(fs.readFileSync(settings, 'utf8'), '{"preserve":"prior"}');
+    assert.equal(fs.readFileSync(index, 'utf8'), '{"priorIndex":true}');
+    assert.equal(fs.readFileSync(catalog, 'utf8'), '# Prior catalog\n');
+    assert.equal(fs.existsSync(path.join(f.client, 'share-package.json')), false);
+  });
+}
+
 for (const race of [false, true]) {
   test('settings publication failure rolls back owned routing and preserves other writes: race=' + race, t => {
     const f = fixture(t), target = f.put('settings.json', '{"preserve":"prior"}');

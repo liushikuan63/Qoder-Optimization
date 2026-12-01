@@ -320,9 +320,23 @@ const kickoffCtx = JSON.parse(kickoffRun.stdout).hookSpecificOutput.additionalCo
 check('㊱ 执行任务注入开工确认块与台账绑定',
   kickoffCtx.includes('KICKOFF_BINDING') && kickoffCtx.includes('KICKOFF_COMPOSE_COMMAND') && kickoffCtx.includes('开工确认'),
   '');
-check('㊱b 注入块要求收尾前完成出卡与 record 闭环',
-  kickoffCtx.includes('收尾前完成') && kickoffCtx.includes('record') && kickoffCtx.includes('未确认前不写入'),
+const kickoffClosureMarkers = [
+  '先只读检查、出示：正文确认卡',
+  ' → record；未确认前不写入、不执行副作用。',
+  '按 binding/cardDigest 落账',
+  'KICKOFF_RECORD_COMMAND ',
+  '→ --record（choice=proceed|adjust|cancel',
+  '）→ 执行；',
+];
+check('㊱b 注入块要求执行前完成出卡、确认与 record 闭环',
+  kickoffClosureMarkers.every((marker) => kickoffCtx.includes(marker)),
   '');
+for (const marker of kickoffClosureMarkers) {
+  const incomplete = kickoffCtx.replace(marker, '');
+  check('㊱b 负对照：缺失闭环要素必须判红 ' + marker,
+    !kickoffClosureMarkers.every((required) => incomplete.includes(required)),
+    '');
+}
 const kickoffFile = path.join(HOME, '.qoder', 'tmp', 'kickoff', 'pending-kickoff-sid.json');
 check('㊲ 开工确认台账已创建且不存原文',
   fs.existsSync(kickoffFile) && !fs.readFileSync(kickoffFile, 'utf8').includes(kickoffPrompt),
