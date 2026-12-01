@@ -1,6 +1,6 @@
 ---
 name: frontend-design-ui-ux
-version: 3.1.0
+version: 3.2.0
 description: "Produce a distinctive design language and implementation-ready UX/UI spec in the project's established design-doc location (fallback `.ulpi/design/`). Cover identity, flows, components, accessibility, and handoff; review generic defaults. Outputs specs, not UI code."
 allowed-tools:
   - AskUserQuestion
@@ -36,6 +36,10 @@ This is a DESIGN-SPEC skill, not an implementation skill. Non-negotiable rules:
    a written spec does not prove the implemented UI passed.
 7. Cover applicable states, flows, edge cases and accessibility. Keep changes within the requested
    surface; do not redesign unrelated content or components to satisfy an aesthetic heuristic.
+8. Redesigning an EXISTING screen: first inventory every current functional block from the running UI
+   and account for each in the new layout (`references/redesign-completeness.md`). Never silently drop
+   a functional block; re-check every supported variant. Distinctiveness must be brief-specific, not a
+   template default.
 </EXTREMELY-IMPORTANT>
 
 配套评审与打磨（不改变本技能「只产出规范、不写 UI 代码」的边界）：界面级评审与检测走 `impeccable`（critique/audit + 62 条确定性 slop 规则）；整页建站审美与真实浏览器收尾门走 `design-taste-frontend`。
@@ -71,7 +75,9 @@ current implementation before recommending a system. Ask for references only if 
 a material design gap; they are optional.
 
 Inspect the brief and repository first. If a missing decision materially affects the specification,
-ask a couple of focused questions; otherwise proceed with stated assumptions. **Success criteria**:
+ask a couple of focused questions; otherwise proceed with stated assumptions. **For an existing screen,
+take a block inventory from the running UI first** and carry every region into the layout
+(`references/redesign-completeness.md`). **Success criteria**:
 the user task and product constraints are clear without blocking on optional references.
 
 ## Step 1: Inspiration intake (optional)
@@ -97,6 +103,9 @@ authorized redesign, choose a direction before defining new tokens:
   explain why it fits or revise the unsupported choice. Existing approved branding takes precedence.
 - Optionally set taste dials (`design_variance` / `motion_intensity` / `visual_density`, 1–10) and
   **match complexity to the direction** (maximalist → elaborate; minimal → restraint, precision, whitespace).
+- For an existing-screen redesign, apply the distilled studio ethos and anti-default calibration in
+  `references/redesign-completeness.md`: ground it in the subject, commit to **one justified signature
+  move**, and spend boldness in one place.
 
 Load `references/anti-slop.md` for the direction menu, the pattern vocabulary, and the named bans.
 **Success criteria**: a committed, brief-specific direction that is not a generic default.
@@ -133,6 +142,9 @@ Run `references/design-preflight.md` for identity, states, accessibility and lay
 spec defects, state what changed and why, and record evidence per check. N/A needs a reason;
 missing runtime evidence remains **not tested** with an owner and next check. A self-critique score
 guides revision but does not establish browser, keyboard, contrast or device acceptance.
+For an existing-screen redesign, also run the **Redesign gate** in `references/redesign-completeness.md`
+— every existing functional block accounted for, a brief-specific direction, and real before/after
+screenshots compared (or marked not tested).
 
 ## Step 7: Build handoff (delegate the build)
 
@@ -174,6 +186,7 @@ frameworks. Do not claim delegation occurred unless an available agent actually 
 - `references/user-flow-template.md` — user journeys and acceptance flows (Step 4).
 - `references/component-spec-template.md` — component briefs and interface contracts (Step 5).
 - `references/design-preflight.md` — the pre-handoff quality + consistency gate (Step 6).
+- `references/redesign-completeness.md` — existing-screen redesign: block-inventory gate, distilled studio ethos + anti-default calibration, and the redesign verification gate (Steps 0, 2, 6).
 
 ## Output Contract
 
