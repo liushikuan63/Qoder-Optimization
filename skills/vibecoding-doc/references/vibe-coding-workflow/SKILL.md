@@ -9,7 +9,7 @@ description: "大需求五阶段流程：需求澄清→架构→逐模块生成
 
 **每阶段检查准入并给小结**；已获连续实施授权且条件满足时继续。只有用户明确设置的阶段批准才等待，不把质量检查当作逐阶段问询。
 
-> 本技能在按需库；用 `node ~/.qoder/scripts/skill-load.cjs "五阶段"` 命中后读本页。阶段判定脚本见 `scripts/route-phase.js`（绝对路径 `~/.qoder/skills-library/vibe-coding-workflow/scripts/route-phase.js`）。
+> 0.3.2 起并入 `vibecoding-doc` 的 references，旧名仍可触发；用 `node ~/.qoder/scripts/skill-load.cjs "vibecoding"` 命中主技能后读本页。阶段判定脚本见本技能目录下 `scripts/route-phase.js`。
 
 ## 何时用 / 何时不用
 
@@ -103,8 +103,8 @@ description: "大需求五阶段流程：需求澄清→架构→逐模块生成
 判断不准时用脚本：
 
 ```bash
-node ~/.qoder/skills-library/vibe-coding-workflow/scripts/route-phase.js "改了登录接口后，页面点提交就白屏"
-node ~/.qoder/skills-library/vibe-coding-workflow/scripts/route-phase.js --selftest   # 自测路由表
+node <本技能目录>/scripts/route-phase.js "改了登录接口后，页面点提交就白屏"
+node <本技能目录>/scripts/route-phase.js --selftest   # 自测路由表
 ```
 
 ## 交付前：最终检测审计（③④ 完成后必跑）
