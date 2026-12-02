@@ -139,5 +139,19 @@ if (require.main === module) {
     if (!dest || process.argv.length > 5) throw new Error('usage: node .github/build-release.js <vX.Y.Z> <outside-dist-dir> [commit-or-HEAD]');
     const result = buildRelease({ root: process.cwd(), tag, dest, ref: ref || tag });
     console.log(`BUILT ${result.package}.zip commit=${result.commit} files=${Object.keys(result.files).length} sha256=${result.sha256}`);
+    try {
+      const { planPrune, applyPrune } = require('./prune-build-artifacts.js');
+      const { plan } = planPrune({ root: path.dirname(path.resolve(dest)) });
+      if (!plan.length) {
+        console.log('PRUNE_OK no old build versions to remove');
+      } else {
+        const { removed, failed } = applyPrune(plan);
+        const versions = [...new Set(plan.map(item => 'v' + item.version))].join(', ');
+        console.log(`PRUNED ${removed.length} old build entries (${versions})`);
+        for (const item of failed) console.log(`PRUNE_WARN failed: ${item.entry} :: ${item.error}`);
+      }
+    } catch (error) {
+      console.log('PRUNE_SKIPPED: ' + error.message);
+    }
   } catch (error) { console.error('BUILD_FAILED: ' + error.message); process.exitCode = 1; }
 }
