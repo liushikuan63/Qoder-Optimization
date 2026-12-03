@@ -86,10 +86,10 @@ AI coding assistants can lose track of process: a check may be claimed without e
 | Included | Count | Examples |
 |---|---:|---|
 | Skills | 146 | Verification, code review, delivery, databases, documents, desktop automation |
-| Scripts | 187 | Guardrails, self-tests, packaging, validation, tool helpers |
+| Scripts | 188 | Guardrails, self-tests, packaging, validation, tool helpers |
 | Commands | 14 | Clarification, checkpoints, skill search, cleanup |
 | Sub-agents | 2 | Runtime-truth and post-deployment verification |
-| Catalog entries | 349 | Skills, scripts, commands, and agents |
+| Catalog entries | 350 | Skills, scripts, commands, and agents |
 
 ### How it fits together
 
@@ -299,10 +299,10 @@ AI 编码助手常见的问题包括：没有证据就声称验证通过、失�
 | 内容 | 数量 | 示例 |
 |---|---:|---|
 | 技能 | 146 | 验证、代码评审、交付、数据库、文档、桌面自动化 |
-| 脚本 | 187 | 守卫、自测、打包、校验与工具补强 |
+| 脚本 | 188 | 守卫、自测、打包、校验与工具补强 |
 | 命令 | 14 | 需求澄清、接续检查、技能检索、清理 |
 | 子智能体 | 2 | 运行期真值核验、部署后验收 |
-| 目录条目 | 349 | 技能、脚本、命令与子智能体 |
+| 目录条目 | 350 | 技能、脚本、命令与子智能体 |
 
 ### 工作方式
 

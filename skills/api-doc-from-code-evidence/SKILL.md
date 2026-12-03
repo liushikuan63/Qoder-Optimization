@@ -111,6 +111,28 @@ node ~/.qoder/skills-library/api-doc-from-code-evidence/scripts/check-api-doc.cj
 
 判绿后再做一次交叉取证：目标仓库若提供在线文档（knife4j / Swagger），实测文档入口与 api-docs 端点可达、无 token 时按预期拒绝，并把结果写进「调用约定」。这一项的口径以仓库既有交付约定为准，本技能不重复定义。
 
+## 对接文档 ⟷ 代码契约交叉校验（交付前必跑）
+
+面向第三方对接、开放接口、外部联调类文档：写完不等于做完，必须跑交叉校验让缺漏可失败——入口前缀漏写、错误码漏列、字段缺必填说明，靠人读发现不了。
+
+```bash
+node ~/.qoder/scripts/integration-doc-check.cjs --doc <doc.md> --code <后端源码目录> --contract <contract.json> [--json] [--strict]
+node ~/.qoder/scripts/integration-doc-check.cjs --selftest   # 先证明判据能红能绿
+```
+
+- 退出码：0 通过（可带 warning）／1 有违约／2 用法或环境错误。
+- 检查项：`SECTIONS` 必备章节、`URL_PREFIX` 完整 URL 是否命中入口白名单、`ENTRY_NOTE` 非直连入口是否写明 nginx/rewrite 等映射方式、`CODE_COVERAGE` 代码错误码与文档错误码表双向差集、`CODE_REF` 正文引用是否都已登记、`FIELD_REQUIRED` 字段表必填列、`ENDPOINT_EXAMPLE` 接口小节响应示例、`SECRET`/`PRIVATE_IP` 明文凭据与内网地址。
+- 代码错误码只认引号内字面量（避免把 `OPEN_PUBLISH_EXECUTOR` 这类常量名当码）；`OPEN_XXX`、`OPEN_AUTH_*` 占位/通配自动跳过。
+- 契约样例（按项目改写前缀）：
+
+```json
+{ "requiredSections": ["鉴权", "错误码", "示例"], "allowedUrlPrefixes": ["/HiatmpPro/vmss", "/HiatmpPro/vmsopen"], "deploymentNotes": { "/HiatmpPro/vmsopen": ["nginx", "rewrite"] }, "codePattern": "OPEN_[A-Z0-9_]+", "checkEndpointExamples": true }
+```
+
+- 闭环：判红 → 逐条回源码核验（错误码属同步 HTTP 还是异步任务、入口前缀是否已部署）→ 改文档 → 复跑 exit=0。`allowDocOnlyCodes` 只登记"确非本服务产生"的码，并在文档注明；不能拿白名单掩盖真实缺漏。
+- 项目要求的运维信息同样用 `requiredSections` 固化（如「联系人」「值班电话」「巡检责任」），缺了就判红——这类"每次都漏"的章节不靠人记。
+- 典型判据（能失败）：代码 56 个错误码、文档表 38 个 → `CODE_COVERAGE` 必须报 `missingInDoc` 20 项；文档只写 `/HiatmpPro/vmsopen` 却未提 nginx 重写 → `ENTRY_NOTE` 必须红。
+
 ## 产物位置
 
 用户指定路径优先（"放桌面"即写桌面）；若与「产物走 D 盘」的长期偏好冲突，照用户本轮指令执行并在汇报里显式说明冲突，不要自行改路径。

@@ -8,7 +8,7 @@
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
   "skill": 146,
-  "script": 187,
+  "script": 188,
   "command": 14,
   "agent": 2
  },
@@ -3478,6 +3478,17 @@
     "script:tier-skills.cjs",
     "script:workflow-profile.cjs"
    ]
+  },
+  {
+   "id": "script:integration-doc-check.cjs",
+   "category": "script",
+   "name": "integration-doc-check.cjs",
+   "status": "shipped",
+   "source": "scripts/integration-doc-check.cjs",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": []
   },
   {
    "id": "script:kickoff-core.cjs",

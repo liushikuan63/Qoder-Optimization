@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 During the 0.x line, minor versions may contain breaking changes.
 
+## [Unreleased]
+
+### 中文摘要
+- 新增 `integration-doc-check.cjs`：对接文档⟷代码契约交叉校验（入口前缀白名单与 nginx 映射说明、错误码双向覆盖、正文引用登记、字段必填列、接口响应示例、凭据/内网地址），内置可失败自测；`api-doc-from-code-evidence` 技能新增对应章节，文档交付检查同步引用。
+
+### English Summary
+- Add `integration-doc-check.cjs` for integration-doc/source cross-checks (entry-prefix allowlist with nginx mapping notes, bidirectional error-code coverage, in-doc code references, required-field columns, endpoint examples, secrets/private IPs) with a failing self-test; document it in the `api-doc-from-code-evidence` skill and the documentation delivery checklist.
+
 ## [0.3.3] - 2026-12-01
 
 ### 中文摘要
