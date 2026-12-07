@@ -3,7 +3,7 @@
 > 文档：Qoder AI 编码通用规则（可分享版）。
 > 版本：0.3.3；制作日期：2026-12-01。版本、计数与目录由公开包元数据同步；是否已发布以对应 Release 为准。
 > 内容：全局开发纪律 + 21 条领域 / 流程规则 + 可选能力目录。按使用者习惯取舍，不默认全装；材料不是授权来源。
-> 包内技能 146 个（5 常驻 + 141 按需），不等于接收者已安装数量；常驻数量由使用者按习惯在安装时与使用中决定。
+> 包内技能 148 个（5 常驻 + 143 按需），不等于接收者已安装数量；常驻数量由使用者按习惯在安装时与使用中决定。
 > 先读《Qoder-个人规则生成提示词.md》；catalog.json/INDEX.md 提供按需检索。任何权限、MCP、hook 接线变更仍按平台要求单独批准。
 
 ## 一、全局开发规则
@@ -682,7 +682,7 @@ glob: ["**/*.vue"]
 
 **规则与技能治理**（11）：concurrent-edit-attribution-check、continuation-state-audit、goal-driven-execution、mechanize-rule-into-hook-guard、pause-writer-before-shared-file-edit、rules-conflict-audit、self-evolution、skill-authoring-closure、skills-router（常驻）、structured-edit-safety、vibecoding-doc（常驻）
 
-**交付 / 运维 / 文档**（16）：desktop-update-push-triage、disk-junction-migration、electron-app-stuck-spinner-triage、github-accelerator、intermittent-test-red-triage、long-task-merge-takeover、office-docs、production-readiness-audit、ship-clean-pr（常驻）、shipped-app-js-patch-hygiene、spa-loading-hang-triage、user-side-deploy-verify、verify-before-claim（常驻）、verify-ui-in-browser（常驻）、verify-windows-cmd-tool、windows-gitbash-command-safety
+**交付 / 运维 / 文档**（18）：casebook-outbound-docs、desktop-update-push-triage、disk-junction-migration、dns-connectivity-triage、electron-app-stuck-spinner-triage、github-accelerator、intermittent-test-red-triage、long-task-merge-takeover、office-docs、production-readiness-audit、ship-clean-pr（常驻）、shipped-app-js-patch-hygiene、spa-loading-hang-triage、user-side-deploy-verify、verify-before-claim（常驻）、verify-ui-in-browser（常驻）、verify-windows-cmd-tool、windows-gitbash-command-safety
 
 **后端 / 数据**（12）：java-architect、java-quality、kafka-best-practices、nginx-config-builder、nodejs-backend-patterns、oracledb、python-programmer、rabbitmq-expert、redis-core、springboot-patterns、umi3-to-umi4-upgrade、vue-expert
 

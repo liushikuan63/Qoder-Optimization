@@ -1,6 +1,6 @@
 # Qoder-Optimization - 0.3.3 技能清单
 
-共 146 个源码随包技能：常驻 5 / 按需 141。机器可读版见 skills-manifest.json 与 catalog.json。
+共 148 个源码随包技能：常驻 5 / 按需 143。机器可读版见 skills-manifest.json 与 catalog.json。
 
 默认按需选择安装，安装时按使用习惯询问是否常驻；层级默认值与依赖以 catalog 为准，最终常驻数量由使用者决定。
 
@@ -17,6 +17,7 @@
 - `better-typography`（按需）—— 排版与字体（typography / 字号 / 行高）：字阶、间距、字体选择与可变字体、换行与截断、标点、表单与链接细节，附 CSS/Tailwind 速查表与国际化注意。用于文字渲染与排版评审/精修；不用于整体视觉风格或布局重构。
 - `better-ui`（按需）—— 视觉精修（polish / UI 细节）：圆角、视觉对齐、阴影层级、图标与图标切换、微交互与动效、滚动条视觉语言，给精确数值及 CSS/Tailwind/Motion 写法；含 reduced-motion、性能与 RTL。用于界面「不够精致」的打磨与评审；不用于信息架构或交互流程设计。
 - `byok-model-retry`（按需）—— 模型/BYOK 请求失败诊断与验收：401/403/429、空响应、首包超时、配置/网络/协议/流式终包/代理对照、UA 指纹、输出上限/maxOutputTokens、Qoder CN 保存校验与本地中转。默认只读，鉴权失败不重试，密钥只报掩码；覆盖 outerProvider/customModels、providers.qoder-custom-*、openai-responses、general.maxAttempts、QODER_DISABLE_MODEL_RETRY_PAYLOAD_GUARD、QODER_CONFIG_MODEL_RETRY_AFTER_PAYLOAD。
+- `casebook-outbound-docs`（按需）—— 把仓库提交、发布记录与专题文档整理成可验收的案例库，并派生对外精选版：先定义‘全部’与不收录边界，按问题族去重，统一‘痛点→做法→效果→证据→边界/迭代’结构，用结构化数据生成总览、案例页与技能落点，自检链接锚点、必需章节、数字出处、undefined、机器路径与禁词；对外版再做中文命名、去本地记忆/AI 味与 humanizer-zh 改写。触发：案例库、标杆案例、案例文档、对外参考版、外发脱敏、去 AI 味、案例盘点。
 - `chat-session-evidence-extraction`（按需）—— 从 Qoder 会话归档提取可验证证据：read_chat_session 只返回最近轮次（hasMoreBefore=true 无 offset）、参数报错（应为 sessionId 而非 session_id）时，用于提取用户纠偏/失败调用/已验证步骤做技能进化或复盘。触发词：核实历史会话、提取证据、read_chat_session 失败、会话归档、技能进化取证。
 - `cloudbase-wechat-integration`（按需）—— CloudBase 微信集成指南：小程序微信支付、虚拟支付（wx.requestVirtualPayment）、公众号 JSAPI 支付、Native 扫码支付、公众号 OAuth、openid 处理、支付回调、集成中心生成函数。用于在 CloudBase 上新增/排查/扩展微信支付、虚拟支付、公众号流程。
 - `concurrent-edit-attribution-check`（按需）—— 改共享Git工作区或无版本控制目录（~/.qoder/skills、服务器配置目录）的文件时，发现陌生 .bak、现役文件 md5 与自己刚备份内容不一致、疑似并行会话改了同一文件、或平台拦截 SKILL_HASH_CHANGED 时使用。配方：备份后 md5 三方比对判断改动归属，diff 定位对方改动行，全程定点替换不整文件覆盖，改完断言对方改动仍在；含备份保留策略与复验判据两个坑。两套改动相撞把回归大面积判红时先二分 harness 漂移/产品缺陷，可协调的启动期校验一律 clamp 到语义安全值并暴露在健康端点，不做拒绝启动。触发词：大面积判红、拒绝启动、clamp、领地预检。
@@ -34,6 +35,7 @@
 - `diagnose-windows-webview2-blank-window`（按需）—— 诊断 Windows WebView2 壳应用白屏、无限转圈或卡在那正在登录（new Outlook olk.exe 与 Microsoft.OutlookForWindows、Edge 系 AppX、任何持有 EBWebView user-data-dir 的应用）。先抓真实窗口把渲染空白与登录流程停滞分开，再按 --user-data-dir 与父进程归属 msedgewebview2、读应用自己的日志，最后用被代理与直连对照证明或否证 WinINET 系统代理继承。用于桌面 WebView2 应用什么都不显示或登录不完。普通浏览器标签打不开网页用 /edge-net-check。
 - `disk-junction-migration`（按需）—— Windows C 盘腾空间：先分类再动手 + junction 搬迁安全执行。触发词：C 盘满、junction、mklink /J、rmdir 断链、robocopy /XJ、崩溃产物（hs_err_pid*.mdmp、java_error_in_idea*.hprof）、npm 缓存改路径、idea.system.path、GRADLE_USER_HOME、分享包首次部署问迁移。按 DELETE/TRIM/JUNCTION/OFFICIAL/SYSTEM/NEVER 六档处置。不用于普通临时清理（/clean-temp）与 /clean-disk 执行器。
 - `distinctive-design-systems`（按需）—— Patterns for creating design systems with personality and distinctive aesthetics。中文触发：前端样式 设计系统 UI 组件库 设计 模式规范
+- `dns-connectivity-triage`（按需）—— 主机访问外网/内网域名失败的分层诊断与修复：IP 直连区分出口故障，UDP 53 与 TCP 53 对比区分解析链路，审计零信任/安全客户端的 /32 DNS 路由与 DoH 策略，改 DNS 前盘点 VPN/内网依赖并备回滚，用 Resolve-DnsName、curl 多站点、内网域名与浏览器截图做可失败验收。触发：DNS 解析失败、访问外网全部失败、nslookup 超时、UDP 53、DoH、TrustAgent、零信任隧道、内网域名 NXDOMAIN。
 - `dsh-session-format-debug`（按需）—— 取证 dsh（DeepSeek Harness，~/.dsh）会话轮次反复失败的固定流程，报错特征为 format v4 message requires a producer-owned source kind。六步——从 ~/.dsh/logs 锁定失败 session id；按 zstd 帧魔数 28 B5 2F FD 逐帧解 session.v4.jsonl.zstd；按事件类型统计 source.kind 并用两遍独立扫描对账覆盖度；从 app.asar 现抽校验器跑消息形状矩阵
 - `electron-app-stuck-spinner-triage`（按需）—— 定位 Windows 桌面客户端（尤其 Electron 老客户端、外设配套软件）界面无限转圈且不报错——先按进程有无 ESTABLISHED 对外 TCP 一刀切开云同步与设备握手两类原因，再用界面上的逐字中文串反查遮罩的置位与清除条件与超时兜底，然后主动发只读帧自证发得出去收不回来，最后核对设备主注册 PID 与实际在俗 PID。用于某客户端一直转圈、重启重插换 USB 口都无效、手柄或 2.4G 接收器配置同步失败。HID 收发见 hid-device-protocol-probe，包内代码取证见 electron-asar-code-forensics。
 - `encrypted-office-visual-inspection`（按需）—— 企业透明加密（DLP）Office 读取、复刻、编辑与回归。信号：JSZip 报 Can't find end of central directory、文件头非 zip；桌面/微信打不开；Office MCP 报 QODER_OFFICE_FILE_TYPE_INVALID（仅 PPTX）。触发词：透明加密、DLP 加密、密文、明文、加密 Word、加密 Excel、加密 PPT、加密 PDF、表格打不开、复刻加密文档、加密夹具、解密测试、文档截图取证、版式层对象、CUA 编辑加密文档；不用于：普通 xlsx/docx→office-docs；PPT 制作→pptx；口令破解不支持。

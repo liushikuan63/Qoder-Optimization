@@ -8,9 +8,13 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ### 中文摘要
 - 新增 `integration-doc-check.cjs`：对接文档⟷代码契约交叉校验（入口前缀白名单与 nginx 映射说明、错误码双向覆盖、正文引用登记、字段必填列、接口响应示例、凭据/内网地址），内置可失败自测；`api-doc-from-code-evidence` 技能新增对应章节，文档交付检查同步引用。
+- 新增 `dns-connectivity-triage`：主机域名解析/访问失败分层诊断（IP 直连、UDP/TCP 53、零信任 /32 路由、DoH 生命周期、回滚与可失败验收）。
+- 新增 `casebook-outbound-docs`：案例库盘点/去重、结构化生成、对外脱敏与 humanizer-zh 改写；`kvm-windows-vm-admin` 的 RDP 参考补充远程输入负向结论。
 
 ### English Summary
 - Add `integration-doc-check.cjs` for integration-doc/source cross-checks (entry-prefix allowlist with nginx mapping notes, bidirectional error-code coverage, in-doc code references, required-field columns, endpoint examples, secrets/private IPs) with a failing self-test; document it in the `api-doc-from-code-evidence` skill and the documentation delivery checklist.
+- Add `dns-connectivity-triage` for layered DNS/access triage (direct-IP probe, UDP vs TCP 53, zero-trust /32 routes, DoH lifecycle, rollback and failing verification).
+- Add `casebook-outbound-docs` for casebook inventory/dedup, data-driven generation and sanitized outbound docs with humanizer-zh; extend the `kvm-windows-vm-admin` RDP reference with remote-input negative findings.
 
 ## [0.3.3] - 2026-12-01
 

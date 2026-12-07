@@ -54,3 +54,12 @@ Format-Volume -DriveLetter D -FileSystem NTFS -Confirm:$false
 - 截图 + 回读双证据。
 - 负对照：被防火墙关闭的端口连不上；错误路径失败。
 - 记录回滚：防火墙规则、分区、RDP 配置。
+
+## 远程输入的负向结论
+
+- `cua-driver` 后台 `PostMessage` 的点击/输入会被 mstsc 丢弃；需要真实输入时用 `computer-use activate_window` + SendInput。
+- `virsh send-key` 与系统热键到不了 RDP 会话（只作用于控制台会话）。
+- 大结果优先经 `\\tsclient\<盘符>\<临时目录>\` 回读（需在 mstsc 勾选驱动器重定向），比剪贴板更稳。
+- 任务栏/开始菜单被遮挡时，用 UIA 滚动条 `set_value=100` 滚到任务栏再点目标。
+- 新机首次连接的安全警告要勾选「驱动器/剪贴板」重定向，否则 `\\tsclient` 与剪贴板都不可用。
+- 长命令直贴会续行不配对；统一 base64 + 剪贴板注入。

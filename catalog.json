@@ -7,7 +7,7 @@
  "generated": "2026-12-01",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
-  "skill": 146,
+  "skill": 148,
   "script": 188,
   "command": 14,
   "agent": 2
@@ -150,6 +150,21 @@
    "source": "skills/byok-model-retry",
    "dependencies": [],
    "aliases": []
+  },
+  {
+   "id": "skill:casebook-outbound-docs",
+   "category": "skill",
+   "name": "casebook-outbound-docs",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "把仓库提交、发布记录与专题文档整理成可验收的案例库，并派生对外精选版：先定义‘全部’与不收录边界，按问题族去重，统一‘痛点→做法→效果→证据→边界/迭代’结构，用结构化数据生成总览、案例页与技能落点，自检链接锚点、必需章节、数字出处、undefined、机器路径与禁词；对外版再做中文命名、去本地记忆/AI 味与 humanizer-zh 改写。触发：案例库、标杆案例、案例文档、对外参考版、外发脱敏、去 AI 味、案例盘点。",
+   "source": "skills/casebook-outbound-docs",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
   },
   {
    "id": "skill:chat-session-evidence-extraction",
@@ -407,6 +422,21 @@
    "source": "skills/distinctive-design-systems",
    "dependencies": [],
    "aliases": []
+  },
+  {
+   "id": "skill:dns-connectivity-triage",
+   "category": "skill",
+   "name": "dns-connectivity-triage",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "主机访问外网/内网域名失败的分层诊断与修复：IP 直连区分出口故障，UDP 53 与 TCP 53 对比区分解析链路，审计零信任/安全客户端的 /32 DNS 路由与 DoH 策略，改 DNS 前盘点 VPN/内网依赖并备回滚，用 Resolve-DnsName、curl 多站点、内网域名与浏览器截图做可失败验收。触发：DNS 解析失败、访问外网全部失败、nslookup 超时、UDP 53、DoH、TrustAgent、零信任隧道、内网域名 NXDOMAIN。",
+   "source": "skills/dns-connectivity-triage",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
   },
   {
    "id": "skill:dsh-session-format-debug",
