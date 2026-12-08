@@ -186,7 +186,7 @@ async function browserSession() {
     const viewport = width => cmd('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });
     const open = async route => {
       await cmd('Page.navigate', { url: base + route });
-      await until(route === '/motion' ? 'window.ready === true' : 'document.documentElement.dataset.ready === "1"');
+      await until(route === '/motion' ? 'window.ready === true' : 'document.documentElement?.dataset.ready === "1"');
     };
     const key = async (key, shift = false) => {
       const windowsVirtualKeyCode = { Tab: 9, Enter: 13, Escape: 27, End: 35, Home: 36,
