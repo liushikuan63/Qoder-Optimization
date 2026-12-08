@@ -22,7 +22,7 @@ const MAX_REASON = 4000;
 
 // 顺序与原 settings.json 中 PreToolUse 的条目顺序一致；matcher 为空表示所有工具。
 const GUARDS = [
-  { name: 'secret-vault-guard', file: path.join(__dirname, 'secret-vault-guard.js'), matcher: /^Bash$|^Read$/ },
+  { name: 'secret-vault-guard', file: path.join(__dirname, 'secret-vault-guard.js'), matcher: /^Bash$|^Read$|^Write$|^Edit$/ },
   { name: 'edit-guard', file: path.join(__dirname, 'edit-guard.js'), matcher: null },
   { name: 'huge-output-guard', file: path.join(__dirname, 'huge-output-guard.js'), matcher: null },
   { name: 'commit-scope-guard', file: path.join(__dirname, 'commit-scope-guard.js'), matcher: null },

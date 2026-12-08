@@ -158,3 +158,27 @@ test('env-set 拒绝非法变量名', () => {
   assert.equal(run(['env-set', 'demo', '--var', '1BAD-NAME']).code, 1);
   assert.equal(run(['env-set', 'nope-missing']).code, 1);
 });
+
+test('filter 把输出里的已知值与新凭据/PII 换成占位符', () => {
+  const b64 = Buffer.from('echo "pw=' + SECRET + ' phone=13812345678"', 'utf8').toString('base64');
+  const r = run(['filter', '--b64', b64]);
+  assert.equal(r.code, 0, r.err);
+  assert.ok(!r.out.includes(SECRET), '已知值必须脱敏');
+  assert.ok(!r.out.includes('13812345678'), 'PII 必须脱敏');
+  assert.match(r.out, /\{\{vault:/);
+});
+
+test('rehydrate 把占位符还原为本机原值', () => {
+  const r = run(['rehydrate'], 'a={{vault:demo}}');
+  assert.equal(r.code, 0);
+  assert.equal(r.out, 'a=' + SECRET);
+});
+
+test('mask add 的敏感词会被 filter 脱敏', () => {
+  const add = run(['mask', 'add', 'org'], '海信集团\n');
+  assert.equal(add.code, 0, add.err);
+  const b64 = Buffer.from('echo "客户 海信集团 来访"', 'utf8').toString('base64');
+  const r = run(['filter', '--b64', b64]);
+  assert.ok(!r.out.includes('海信集团'), '自定义敏感词必须脱敏：' + r.out);
+  assert.match(r.out, /\{\{vault:sensitive-org\}\}/);
+});

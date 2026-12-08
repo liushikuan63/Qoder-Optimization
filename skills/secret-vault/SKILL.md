@@ -1,6 +1,6 @@
 ---
 name: secret-vault
-description: "凭据加密 K-V 与占位符回填：本机 AES-256-GCM 存秘密，模型侧只写 {{vault:name}}，执行时由 vault exec 本地回填；PreToolUse 拦截含真实凭据的文件读取与明文 get --reveal，PostToolUse 对已泄露输出发轮换提醒。触发词：凭据管理、密码、token、密钥、secret、vault、占位符、回填、防泄露、脱敏、convert、redact。不用于云扫描（→security-scan）与认证失败锁库（→db-credential-auth-lock-safety）。"
+description: "凭据与敏感信息防泄露：本机 AES-256-GCM 存秘密，模型侧只用 {{vault:name}} 占位符；Read 自动返回脱敏副本（手机号/证件/邮箱/自定义敏感词），命令与写文件时本机回填，输出可经 filter 脱敏；PreToolUse 拦明文直显与裸读，PostToolUse 对已泄露输出提醒。触发词：凭据管理、密码、token、密钥、secret、vault、占位符、回填、脱敏、敏感信息、PII、防泄露、convert、redact、filter。不用于云扫描（→security-scan）与认证失败锁库（→db-credential-auth-lock-safety）。"
 ---
 
 # secret-vault：凭据只在本机，模型只见占位符
@@ -31,7 +31,18 @@ node $V list                                   # 只列键名/备注
 node $V get svn-hicon                          # 默认打码：长度+指纹
 node $V get svn-hicon --reveal                 # 仅本机人工；模型会话内会被守卫拒绝
 node $V env-set svn-hicon --var SVN_PASSWORD    # 可选：把库里已有值导出为用户环境变量（不回显）
+node $V mask add project-name                    # 可选：把单位名/项目代号等自定义敏感词入库（stdin 输入）
 ```
+
+## 通用敏感信息（不止凭据）
+
+- **Read 自动脱敏**：读取含凭据、手机号、证件号、银行卡、邮箱或自定义敏感词的文件时，守卫把读取目标换成**脱敏副本**（值全部换成 `{{vault:name}}`），原文件不动；默认弹窗确认（`readMode:"mask"`），`mask-silent` 直接放行，`deny` 恢复硬拦。
+- **写文件回填**：Write/Edit 的输入里保留占位符，落盘前由守卫回填为原值——模型/转录只见占位符，本机文件里是真实内容（`writeMode:"off"` 可关）。
+- **输出过滤**：`node $V filter -- <命令>` 执行命令并把 stdout/stderr 里的已知敏感值与新出现的凭据/PII 换成占位符后再返回，适合把日志/查询结果交给模型前先过滤。
+- **本机回填展示**：`node $V rehydrate < 文本` 把 `{{vault:name}}` 还原为原值，用于本机查看/落盘；不要把回填结果再粘贴进对话。
+- **自定义敏感词**：`mask add/list/rm`（存为 `sensitive-*`），脱敏/过滤/提醒共用同一份词表。
+
+平台边界（如实说明）：聊天里助手正文和 MCP 工具返回无法被 hook 事后改写，只能靠"读取即脱敏 + 输出过滤 + 提醒"降低暴露；desktop 界面若直接显示模型原文，占位符不会自动还原，需本机 `rehydrate` 查看原值。
 
 > 让**用户本人在终端**执行 `set`（或粘贴到 stdin 提示），模型不要索取明文。用户已把明文发进对话时，立即建议轮换——它已经进过上下文。
 

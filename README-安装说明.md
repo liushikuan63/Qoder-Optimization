@@ -84,7 +84,7 @@ node <客户端目录>/scripts/workflow-profile.cjs <客户端目录>
 只升级有可信旧来源且本地原样的能力。旧登记指向已变化仓库时，可用 `--previous-catalog <可信旧包/catalog.json>` 提供已核验旧源；文件仍须完整相同。没有可追溯来源或含本地定制的项保持 `REVIEW_UPDATE`，不会用本地副本伪造旧基线。完整基础受阻返回 `ACTIVATION_BLOCKED / 3`，旧 hook 与包指针保留；事务备份和并发冲突均有恢复目录。
 
 这里复现的是通用工作流，不分发制作端账号、凭据、聊天/项目数据、私人记忆、私人 BYOK 守卫和特定机器安装路径。文件安装、原生事件投递、模型采用和真实业务结果各自验收；`READY` 仅表示安装结构健康。已有核心技能层级与个人选择保持，不为凑数量迁移；本机独有能力按映射或可选前置处理。
-凭据由随包 `secret-vault` 在**本机**管理（AES-256-GCM 加密 K-V + `{{vault:name}}` 占位符回填），包内不含任何秘密；PreToolUse 拦截含真实凭据的文件读取与明文 `get --reveal`，PostToolUse 对已泄露输出发轮换提醒。
+凭据与个人敏感信息由随包 `secret-vault` 在**本机**管理（AES-256-GCM 加密 K-V + `{{vault:name}}` 占位符回填），包内不含任何秘密；Read 命中凭据/PII 时返回脱敏副本，Write/Edit 落盘前回填，命令可用 `filter` 过滤输出；PreToolUse 拦截明文直显与裸读，PostToolUse 对已泄露输出提醒。
 
 ## 已迁移到其他磁盘的按需库
 

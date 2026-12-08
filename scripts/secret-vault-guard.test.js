@@ -82,17 +82,55 @@ test('直接读 vault 密钥/密文库被拒', () => {
   }
 });
 
-test('读取含真实凭据的文件被拒，正文提示替代路径且不回显值', () => {
+test('读取含真实凭据的文件在 deny 模式下被拒，且不回显值', () => {
+  fs.writeFileSync(path.join(CLIENT, 'secret-vault-guard.json'), JSON.stringify({ readMode: 'deny' }));
   const file = path.join(ROOT, 'conf', 'app.properties');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, 'db.password = "Xk9mN2pQ7rS"\n');
   const r = readFile(file);
+  fs.unlinkSync(path.join(CLIENT, 'secret-vault-guard.json'));
   const o = json(r);
   assert.equal(o.hookSpecificOutput.permissionDecision, 'deny');
   const reason = o.hookSpecificOutput.permissionDecisionReason;
   assert.match(reason, /弹窗/);
   assert.match(reason, /convert|env-set/);
   assert.ok(!reason.includes('Xk9mN2pQ7rS'), '拦截理由不得回显命中值');
+});
+
+test('mask 模式：读取被替换为脱敏副本，原文不外发', () => {
+  const file = path.join(ROOT, 'conf', 'customer.properties');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'phone=13812345678\nemail=zhang.san@corp-mail.cn\n', 'utf8');
+  const original = fs.readFileSync(file, 'utf8');
+  const r = readFile(file);
+  const o = json(r);
+  assert.equal(o.hookSpecificOutput.permissionDecision, 'ask');
+  const maskedPath = o.hookSpecificOutput.updatedInput.file_path;
+  assert.notEqual(maskedPath, file, '读取目标必须是脱敏副本');
+  const masked = fs.readFileSync(maskedPath, 'utf8');
+  assert.ok(!masked.includes('13812345678'), '脱敏副本不得含手机号');
+  assert.ok(!masked.includes('zhang.san@corp-mail.cn'), '脱敏副本不得含邮箱');
+  assert.match(masked, /\{\{vault:file-customer-(?:phone-cn|email)\}\}/, '应替换为可回填的占位符');
+  assert.match(masked, /\{\{vault:/, '必须只留占位符');
+  assert.equal(fs.readFileSync(file, 'utf8'), original, '原文件不得被改动');
+});
+
+test('mask-silent 模式直接放行脱敏副本', () => {
+  fs.writeFileSync(path.join(CLIENT, 'secret-vault-guard.json'), JSON.stringify({ readMode: 'mask-silent' }));
+  const file = path.join(ROOT, 'conf', 'silent.properties');
+  fs.writeFileSync(file, 'phone=13900001111\n');
+  const o = json(readFile(file));
+  fs.unlinkSync(path.join(CLIENT, 'secret-vault-guard.json'));
+  assert.equal(o.hookSpecificOutput.permissionDecision, 'allow');
+  assert.ok(!fs.readFileSync(o.hookSpecificOutput.updatedInput.file_path, 'utf8').includes('13900001111'));
+});
+
+test('Write 前把 {{vault:name}} 回填为原值（模型输入保持占位符）', () => {
+  const r = guard({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: path.join(ROOT, 'out.txt'), content: 'password={{vault:demo}}\n' } });
+  const o = json(r);
+  assert.equal(o.hookSpecificOutput.permissionDecision, 'ask');
+  assert.equal(o.hookSpecificOutput.updatedInput.content, 'password=' + SECRET + '\n');
+  assert.ok(!JSON.stringify(o.hookSpecificOutput.updatedInput).includes('{{vault:demo}}'));
 });
 
 test('占位符化文件放行（负对照）', () => {

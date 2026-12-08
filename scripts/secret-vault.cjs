@@ -19,6 +19,9 @@
 //   node secret-vault.cjs redact                        stdin → 用占位符替换已知秘密值（可先看文件内容再决定）
 //   node secret-vault.cjs env-set <name> [--var VAR]    把库里已有值导出为用户环境变量（值经 stdin 传递，不回显）
 //   node secret-vault.cjs env-unset <VAR>               删除该用户环境变量
+//   node secret-vault.cjs filter --b64 <base64> | -- <cmd...>  执行命令并把输出中的敏感值换成占位符
+//   node secret-vault.cjs rehydrate                     stdin 中的 {{vault:name}} → 原值（本机展示/落盘用）
+//   node secret-vault.cjs mask add|list|rm              自定义敏感词（如姓名/单位/内部代号）入库
 //   node secret-vault.cjs status                       自检：库位置/密钥/条目数
 //
 // 关闭/换库：环境变量 SECRET_VAULT_DIR 指定目录（默认 <客户端根>/credentials）。
@@ -98,6 +101,14 @@ function loadStore({ create = false } = {}) {
   return { key, store };
 }
 
+function putSecretInto(store, key, base, value, note = '') {
+  for (const [n, it] of Object.entries(store.secrets)) if (String(it.value) === String(value)) return n;
+  const finalName = uniqueName(base, value, store);
+  const now = new Date().toISOString();
+  store.secrets[finalName] = { value: String(value), note, createdAt: now, updatedAt: now };
+  return finalName;
+}
+
 // 供 hook 静默入库：同值复用已有键名；库存在但解不开时拒绝写入（绝不重建丢数据）。
 function putSecret(name, value, note = '') {
   const got = tryLoadStore();
@@ -106,12 +117,40 @@ function putSecret(name, value, note = '') {
   else if (fs.existsSync(VAULT_FILE)) throw new Error('vault 存在但无法解密，拒绝自动写入');
   else { key = readKey({ create: true }); store = { schema: SCHEMA, secrets: {}, createdAt: new Date().toISOString() }; }
   if (!store.secrets) store.secrets = {};
-  for (const [n, it] of Object.entries(store.secrets)) if (String(it.value) === String(value)) return n;
-  const finalName = uniqueName(name, value, store);
-  const now = new Date().toISOString();
-  store.secrets[finalName] = { value: String(value), note, createdAt: now, updatedAt: now };
-  save(store, key);
+  const before = Object.keys(store.secrets).length;
+  const finalName = putSecretInto(store, key, name, value, note);
+  if (Object.keys(store.secrets).length > before || !fs.existsSync(VAULT_FILE)) save(store, key);
   return finalName;
+}
+
+// 把"要发给模型"的文本脱敏：已知值（含自定义敏感词）→ 占位符；新出现的凭据/PII 自动入库 → 占位符。
+// 返回的文本只含占位符；名字可回填。调用方负责不把原文外发。
+function maskTextForModel(text, { base = 'auto', maxNew = 200, create = false } = {}) {
+  let got = tryLoadStore();
+  if (!got && create) { try { got = loadStore({ create: true }); } catch { got = null; } }
+  let out = String(text);
+  const names = new Set();
+  if (!got) return { text: out, names: [] };
+  const { key, store } = got;
+  if (!store.secrets) store.secrets = {};
+  const entries = Object.entries(store.secrets)
+    .filter(([, it]) => String(it.value).length >= 4)
+    .sort((a, b) => String(b[1].value).length - String(a[1].value).length);
+  for (const [n, it] of entries) {
+    const v = String(it.value);
+    if (v && out.includes(v)) { out = out.split(v).join('{{vault:' + n + '}}'); names.add(n); }
+  }
+  let added = 0;
+  const { extractSecretValues } = require('./secret-patterns.cjs');
+  for (const item of extractSecretValues(out)) {
+    if (added >= maxNew) break;
+    const name = putSecretInto(store, key, base + '-' + slug(item.key || item.type), item.value, 'masked outbound');
+    names.add(name);
+    out = out.split(item.value).join('{{vault:' + name + '}}');
+    added++;
+  }
+  if (added) save(store, key);
+  return { text: out, names: [...names] };
 }
 
 // 守卫进程用：库不存在/密钥不匹配时返回 null，绝不退出进程（hook 里 exit≠0 会被当成拦截）。
@@ -464,13 +503,84 @@ function cmdEnvUnset(argv) {
   console.log('env-unset: ' + varName);
 }
 
+// 对外发送前的输出过滤：执行命令，把 stdout/stderr 里的已知敏感值与新出现的凭据/PII 换成占位符。
+function cmdFilter(argv) {
+  const bi = argv.indexOf('--b64');
+  let cmdText = null, program = null, args = [];
+  if (bi >= 0) cmdText = Buffer.from(String(argv[bi + 1] || ''), 'base64').toString('utf8');
+  else {
+    const sep = argv.indexOf('--');
+    if (sep < 0) die(1, '用法：filter --b64 <base64> | filter -- <cmd...>');
+    program = argv[sep + 1]; args = argv.slice(sep + 2);
+    if (!program) die(1, 'filter 缺少命令');
+  }
+  let r;
+  if (cmdText !== null) {
+    const shell = findShell();
+    if (!shell) die(2, '找不到 bash：可用 SECRET_VAULT_SHELL 指定（Git Bash 路径）');
+    r = spawnSync(shell, ['-s'], { input: cmdText, encoding: 'utf8', env: process.env, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  } else {
+    r = spawnSync(program, args, { encoding: 'utf8', env: process.env, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  }
+  const out = maskTextForModel(r.stdout || '', { base: 'out' });
+  const err = maskTextForModel(r.stderr || '', { base: 'err' });
+  if (out.text) process.stdout.write(out.text);
+  if (err.text) process.stderr.write(err.text);
+  if (r.error) die(2, 'filter 执行失败：' + (r.error.code || r.error.message));
+  process.exit(r.status === null ? 2 : r.status);
+}
+
+function cmdRehydrate() {
+  const { store } = loadStore();
+  let text = readStdin();
+  const missing = new Set();
+  text = text.replace(PLACEHOLDER_RE, (m, n) => {
+    if (store.secrets[n]) return String(store.secrets[n].value);
+    missing.add(n); return m;
+  });
+  if (missing.size) process.stderr.write('[secret-vault] 未找到的键（保持占位符）：' + [...missing].join(', ') + '\n');
+  process.stdout.write(text);
+}
+
+function cmdMask(argv) {
+  const sub = argv[0];
+  if (sub === 'add') {
+    const name = String(argv[1] || '');
+    if (!name || !NAME_RE.test(name)) die(1, '用法：mask add <名称>（小写字母/数字/._-；敏感词从 stdin 读入）');
+    const term = readStdin().replace(/\r?\n$/, '');
+    if (!term) die(1, '敏感词为空');
+    const finalName = putSecret('sensitive-' + name, term, 'sensitive term');
+    console.log('mask add: ' + finalName + ' ' + maskOf(term));
+    return;
+  }
+  if (sub === 'list') {
+    const { store } = loadStore();
+    const names = Object.keys(store.secrets).filter((n) => n.startsWith('sensitive-')).sort();
+    for (const n of names) console.log(n);
+    if (!names.length) console.log('（空）');
+    return;
+  }
+  if (sub === 'rm') {
+    const name = 'sensitive-' + String(argv[1] || '');
+    if (!NAME_RE.test(name.replace(/^sensitive-/, '')) || !argv.includes('--yes')) die(1, '用法：mask rm <名称> --yes');
+    const full = 'sensitive-' + String(argv[1] || '');
+    const { key, store } = loadStore();
+    if (!store.secrets[full]) die(1, '未找到：' + full);
+    delete store.secrets[full];
+    save(store, key);
+    console.log('mask rm: ' + full);
+    return;
+  }
+  die(1, '用法：mask add|list|rm');
+}
+
 function main() {
   const [cmd, ...rest] = process.argv.slice(2);
-  const table = { init: cmdInit, set: cmdSet, get: cmdGet, list: cmdList, rm: cmdRm, convert: cmdConvert, exec: cmdExec, redact: cmdRedact, status: cmdStatus, 'env-set': cmdEnvSet, 'env-unset': cmdEnvUnset };
-  if (!cmd || !table[cmd]) die(1, '命令：init|set|get|list|rm|convert|exec|redact|env-set|env-unset|status');
+  const table = { init: cmdInit, set: cmdSet, get: cmdGet, list: cmdList, rm: cmdRm, convert: cmdConvert, exec: cmdExec, redact: cmdRedact, status: cmdStatus, 'env-set': cmdEnvSet, 'env-unset': cmdEnvUnset, filter: cmdFilter, rehydrate: cmdRehydrate, mask: cmdMask };
+  if (!cmd || !table[cmd]) die(1, '命令：init|set|get|list|rm|convert|exec|redact|env-set|env-unset|filter|rehydrate|mask|status');
   table[cmd](rest);
 }
 
 if (require.main === module) main();
 
-module.exports = { DIR, VAULT_FILE, KEY_FILE, NAME_RE, PLACEHOLDER_RE, loadStore, tryLoadStore, putSecret, maskOf, envName, readStdin };
+module.exports = { DIR, VAULT_FILE, KEY_FILE, NAME_RE, PLACEHOLDER_RE, loadStore, tryLoadStore, putSecret, maskTextForModel, maskOf, envName, readStdin };

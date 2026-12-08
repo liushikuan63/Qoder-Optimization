@@ -12,9 +12,11 @@
 //          （模型看不到文件内容，才能谈"自动 K-V 化"；正文只在守卫进程内扫描，不回显命中值）
 //
 // 配置：<客户端根>/secret-vault-guard.json
-//   {"disabled":true} 关闭；{"mode":"ask|allow|deny"} 控制占位符改写（默认 ask）；
-//   {"readMode":"deny|warn"} 文件读取（默认 deny；warn 只记账不拦）；
-//   {"allowReadPaths":["C:/proj/docs"]} 读取豁免前缀；{"maxScanBytes":262144} 扫描上限。
+//   {"disabled":true} 关闭；{"mode":"ask|allow|deny"} 控制占位符命令改写（默认 ask）；
+//   {"readMode":"mask|mask-silent|deny|warn|off"} 文件读取（默认 mask：命中敏感信息时给脱敏副本并要求确认；
+//     mask-silent 直接给脱敏副本；deny 直接拦；warn 只记账；off 关闭读取检查）；
+//   {"writeMode":"rehydrate|off"} 写文件前把 {{vault:name}} 回填为原值（默认 rehydrate）；
+//   {"allowReadPaths":["C:/proj/docs"]} 读取豁免前缀；{"maxScanBytes":262144}；{"maxMaskBytes":2097152}。
 // 台账：<客户端根>/tmp/secret-vault-guard/decisions.log
 require('./hook-crash-guard.js').install('secret-vault-guard');
 const fs = require('fs');
@@ -116,9 +118,11 @@ function checkBash(input) {
 // ── Read ──
 function readCfg() {
   return {
-    readMode: String(cfg.readMode || 'deny').toLowerCase(),
+    readMode: String(cfg.readMode || 'mask').toLowerCase(),
+    writeMode: String(cfg.writeMode || 'rehydrate').toLowerCase(),
     allowReadPaths: Array.isArray(cfg.allowReadPaths) ? cfg.allowReadPaths.map((p) => path.resolve(String(p))) : [],
     maxScanBytes: Number(cfg.maxScanBytes) > 0 ? Number(cfg.maxScanBytes) : 262144,
+    maxMaskBytes: Number(cfg.maxMaskBytes) > 0 ? Number(cfg.maxMaskBytes) : 2 * 1024 * 1024,
   };
 }
 
@@ -132,7 +136,7 @@ function checkRead(input) {
       + '\n替代：用 secret-vault list 查看键名；值只应经 exec 在本地回填。');
     return true;
   }
-  const { readMode, allowReadPaths, maxScanBytes } = readCfg();
+  const { readMode, allowReadPaths, maxScanBytes, maxMaskBytes } = readCfg();
   if (readMode === 'off') return null;
   if (allowReadPaths.some((p) => resolved.toLowerCase() === p.toLowerCase() || resolved.toLowerCase().startsWith(p.toLowerCase() + path.sep))) return null;
   if (/(?:example|sample|template|fixture|mock|test|spec)s?(?:[._-]|$)/i.test(path.basename(resolved))) return null;
@@ -140,24 +144,81 @@ function checkRead(input) {
   try {
     const fd = fs.openSync(resolved, 'r');
     try {
-      buf = Buffer.alloc(maxScanBytes);
-      const n = fs.readSync(fd, buf, 0, maxScanBytes, 0);
+      buf = Buffer.alloc(maxMaskBytes);
+      const n = fs.readSync(fd, buf, 0, maxMaskBytes, 0);
       buf = buf.subarray(0, n);
     } finally { fs.closeSync(fd); }
   } catch { return null; }
   if (buf.includes(0)) return null;
+  if (buf.length >= maxMaskBytes) {
+    deny('[secret-vault-guard] 文件超过脱敏上限（' + maxMaskBytes + ' 字节），无法安全生成脱敏视图：' + path.basename(resolved)
+      + '\n替代：先用 `secret-vault redact < 文件 | head` 分段查看结构，或把敏感段落拆到单独文件再读。');
+    return true;
+  }
   const text = buf.toString('utf8');
   const { types, names } = scanSecrets(text, loadVaultValues());
   if (!types.length) return null;
   const detail = types.join(', ') + (names.length ? '；命中 vault 键：' + names.join(', ') : '');
   ledger('read-hit|' + path.basename(resolved) + '|' + detail);
+
   if (readMode === 'warn') return null;
+  if (readMode === 'mask' || readMode === 'mask-silent') {
+    let masked;
+    try {
+      const { maskTextForModel } = require('./secret-vault.cjs');
+      masked = maskTextForModel(text, { base: 'file-' + (path.basename(resolved).replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30) || 'x'), create: true });
+    } catch (e) {
+      ledger('mask-fail|' + path.basename(resolved) + '|' + String((e && e.message) || e).slice(0, 80));
+      deny('[secret-vault-guard] 文件含敏感信息且脱敏失败（' + String((e && e.message) || e).slice(0, 120) + '）。先 `secret-vault init` 或检查 vault 状态，再重试。');
+      return true;
+    }
+    if (masked.text === text) return null;
+    const dir = path.join(STATE_DIR, 'masked');
+    fs.mkdirSync(dir, { recursive: true });
+    const hash = require('crypto').createHash('sha1').update(text).digest('hex');
+    const maskedFile = path.join(dir, hash + (path.extname(resolved) || '.txt'));
+    fs.writeFileSync(maskedFile, masked.text, { mode: 0o600 });
+    ledger('mask|' + path.basename(resolved) + '|keys=' + masked.names.length);
+    const updated = { ...input, file_path: maskedFile };
+    const reason = '[secret-vault-guard] 文件含敏感信息（' + detail + '），已生成脱敏视图并替换读取目标；原文件未改动。'
+      + '视图中的值以 {{vault:name}} 占位；写回文件时会由本机回填。'
+      + (readMode === 'mask' ? '确认读取脱敏视图。' : '');
+    if (readMode === 'mask-silent') allowAutoWithInput(updated, reason);
+    else allowWithInput(updated, reason);
+    return true;
+  }
+
   deny('[secret-vault-guard] 该文件疑似含真实凭据（' + detail + '），直接读取会把明文送进模型上下文且无法撤回。'
     + '\n先弹窗让用户选择迁移方式（不要直接把明文读进上下文）：'
     + '\n  ① 迁移到本机加密库（推荐）：`secret-vault convert "<文件>"` 先 dry-run，用户确认后加 `--apply`（自动备份并改写为 {{vault:name}}），之后读占位符化文件或用占位符执行。'
     + '\n  ② 迁移为用户环境变量：先 `set` 入库，再 `env-set` 导出为变量（值不回显），文件/命令里改用变量名。'
     + '\n  ③ 暂不迁移：把路径加入 ~/.qoder/secret-vault-guard.json 的 allowReadPaths，或把 readMode 调成 warn（自行承担明文进上下文的风险）。'
     + '\n弹窗取得选择后按选择执行，并用一句话向用户说明结果。');
+  return true;
+}
+
+// ── Write / Edit：把模型写的占位符在落盘前回填为原值（本机文件/界面看到真实内容） ──
+function checkWrite(tool, input) {
+  const { writeMode } = readCfg();
+  if (writeMode === 'off') return null;
+  const fields = tool === 'Write' ? ['content'] : ['old_string', 'new_string'];
+  if (!fields.some((f) => typeof input[f] === 'string' && /\{\{vault:[a-z0-9][a-z0-9._-]{0,63}\}\}/.test(input[f]))) return null;
+  let got;
+  try { got = require('./secret-vault.cjs').tryLoadStore(); } catch { got = null; }
+  if (!got) return null;
+  const store = got.store, updated = { ...input }, missing = new Set();
+  let changed = false;
+  for (const f of fields) {
+    if (typeof input[f] !== 'string') continue;
+    updated[f] = input[f].replace(/\{\{vault:([a-z0-9][a-z0-9._-]{0,63})\}\}/g, (m, n) => {
+      if (store.secrets[n]) { changed = true; return String(store.secrets[n].value); }
+      missing.add(n); return m;
+    });
+  }
+  if (!changed) return null;
+  ledger('rehydrate|' + tool + '|missing=' + (missing.size ? [...missing].join(',') : '-'));
+  allowWithInput(updated, '[secret-vault-guard] 写盘前已把 {{vault:...}} 回填为原值（模型输入保持占位符，文件里看到真实内容）。'
+    + (missing.size ? '未找到的键保持占位符：' + [...missing].join(', ') : ''));
   return true;
 }
 
@@ -173,6 +234,7 @@ try {
     const r = checkBash(input);
     if (typeof r === 'string' && r) deny(r);
   } else if (tool === 'Read') checkRead(input);
+  else if (tool === 'Write' || tool === 'Edit') checkWrite(tool, input);
 } catch (e) {
   ledger('error|' + String((e && e.message) || e).slice(0, 120));
 }

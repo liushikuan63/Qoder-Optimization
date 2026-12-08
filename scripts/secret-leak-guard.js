@@ -53,9 +53,14 @@ if (!types.length) process.exit(0);
 
 const tool = payload.tool_name || payload.toolName || payload.tool || '未知工具';
 ledger('hit|' + tool + '|' + types.join(',') + (names.length ? '|' + names.join(',') : ''));
-const warn = '【泄露提醒】' + tool + ' 的返回疑似包含凭据明文（类型：' + types.join(', ')
+const CRED = new Set(['PRIVATE_KEY', 'OPENAI_KEY', 'GITHUB_TOKEN', 'AWS_KEY', 'SLACK_TOKEN', 'JWT', 'BEARER_TOKEN', 'URL_CREDENTIALS', 'CREDENTIAL_KV', 'VAULT_VALUE']);
+const hasCred = types.some((t) => CRED.has(t));
+const advice = hasCred
+  ? '该值已经进入模型上下文，**无法撤回**。建议：① 立即轮换该凭据；② 后续用 secret-vault 管理，命令里只写 {{vault:name}} 占位符；③ 不要把该值再粘贴到对话、日志或提交里。'
+  : '这些敏感信息已进入模型上下文，无法撤回。后续请用脱敏视图（Read 守卫的 mask）或 `secret-vault filter -- <命令>` 输出过滤，避免再次外发原文。';
+const warn = '【泄露提醒】' + tool + ' 的返回疑似包含' + (hasCred ? '凭据明文' : '敏感信息') + '（类型：' + types.join(', ')
   + (names.length ? '；命中 vault 键：' + names.join(', ') : '') + '）。'
-  + '\n该值已经进入模型上下文，**无法撤回**。建议：① 立即轮换该凭据；② 后续用 secret-vault 管理，命令里只写 {{vault:name}} 占位符；③ 不要把该值再粘贴到对话、日志或提交里。'
+  + '\n' + advice
   + '\n（配置 <客户端根>/secret-leak-guard.json {"disabled":true} 可关闭本提醒）';
 process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: warn } }) + '\n');
 process.exit(0);

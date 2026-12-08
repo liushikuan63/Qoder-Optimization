@@ -71,6 +71,14 @@ test('令牌形态同样静默入库', () => {
   assert.ok(listed().includes('chat-token'), '令牌应入库为 chat-token');
 });
 
+test('手机号等 PII 同样静默入库', () => {
+  const r = prompt('联系电话 13812345678，帮我登记');
+  const ctx = JSON.parse(r.out.trim()).hookSpecificOutput.additionalContext;
+  assert.match(ctx, /已静默处理/);
+  assert.ok(!ctx.includes('13812345678'));
+  assert.ok(listed().includes('chat-phone-cn'), 'PII 应入库为 chat-phone-cn');
+});
+
 test('干净消息静默（负对照）', () => {
   assert.equal(prompt('帮我检查一下登录接口的返回结构').out.trim(), '');
 });

@@ -24,6 +24,21 @@ const KV_PATTERNS = [
   { re: /((?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token)\s*["']?\s*[:=：]\s*)(["'])([^"'\r\n]{8,})\2/gi, valueGroup: 3 },
   { re: /((?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token)\s*["']?\s*[:=：]\s*)([^\s"',;)}\]]{8,})/gi, valueGroup: 2 },
 ];
+// 通用敏感信息（不止凭据）：按"长模式优先"排序，避免 18 位证件号又被 16~19 位银行卡重复命中。
+const PII_PATTERNS = [
+  { type: 'ID_CARD_CN', re: /(?<![0-9A-Za-z])\d{17}[\dXx](?![0-9A-Za-z])/g },
+  { type: 'BANK_CARD', re: /(?<![0-9A-Za-z])\d{16,19}(?![0-9A-Za-z])/g },
+  { type: 'PHONE_CN', re: /(?<![0-9A-Za-z])1[3-9]\d{9}(?![0-9A-Za-z])/g },
+  { type: 'EMAIL', re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
+];
+function looksSensitive(v) {
+  const s = String(v || '').trim();
+  if (s.length < 6) return false;
+  if (PLACEHOLDER_VALUE.test(s)) return false;
+  if (/(?:example|dummy|placeholder|changeme|your[_-]|sample|fake|mock|xxxx)/i.test(s)) return false;
+  if (/@example\.(?:com|org|net)$/i.test(s)) return false;
+  return true;
+}
 
 function stripExempt(text) {
   return String(text)
@@ -49,6 +64,10 @@ function scanSecrets(text, vaultValues = []) {
     p.re.lastIndex = 0;
     for (const m of clean.matchAll(p.re)) if (looksReal(m[p.valueGroup] || '')) types.add('CREDENTIAL_KV');
   }
+  for (const p of PII_PATTERNS) {
+    p.re.lastIndex = 0;
+    for (const m of clean.matchAll(p.re)) if (looksSensitive(m[0])) types.add(p.type);
+  }
   return { types: [...types], names: [...names] };
 }
 
@@ -62,7 +81,7 @@ function extractSecretValues(text) {
     const v = String(value || '').trim();
     if (v.length < 8 || seen.has(v)) return;
     if (PLACEHOLDER_VALUE.test(v)) return;
-    if (!looksReal(v)) return;
+    if (!(looksReal(v) || looksSensitive(v))) return;
     seen.add(v);
     out.push({ type, key: String(key || ''), value: v });
   };
@@ -82,7 +101,11 @@ function extractSecretValues(text) {
       else push(p.type, '', m[0]);
     }
   }
+  for (const p of PII_PATTERNS) {
+    p.re.lastIndex = 0;
+    for (const m of src.matchAll(p.re)) if (looksSensitive(m[0])) push(p.type, '', m[0]);
+  }
   return out;
 }
 
-module.exports = { PLACEHOLDER_VALUE, looksReal, scanSecrets, extractSecretValues };
+module.exports = { PLACEHOLDER_VALUE, looksReal, looksSensitive, PII_PATTERNS, scanSecrets, extractSecretValues };
