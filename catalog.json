@@ -7,10 +7,10 @@
  "generated": "2026-12-08",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
-  "skill": 152,
+  "skill": 157,
   "script": 197,
   "command": 14,
-  "agent": 2
+  "agent": 3
  },
  "entries": [
   {
@@ -137,6 +137,21 @@
    "aliases": []
   },
   {
+   "id": "skill:blast-radius",
+   "category": "skill",
+   "name": "blast-radius",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "小改动影响面评估：找出“这改动之所以安全”的唯一事实并按证据阶梯推进（指到行→走通失败路径→真跑脚本→应用复现），列出 grep 看不到的风险并给 file:line、可能性与代价；证明脚本必须真跑。触发词：影响面、可能破坏什么、blast radius。",
+   "source": "skills/blast-radius",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
+  },
+  {
    "id": "skill:byok-model-retry",
    "category": "skill",
    "name": "byok-model-retry",
@@ -195,6 +210,21 @@
    "source": "skills/cloudbase-wechat-integration",
    "dependencies": [],
    "aliases": []
+  },
+  {
+   "id": "skill:comment-review",
+   "category": "skill",
+   "name": "comment-review",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "注释审查：只保留 5 类豁免（法律头、外部依赖强制的非显然行为、prettier-ignore/风格类 lint 抑制、公共 API 契约、解释约束的 issue/RFC 链接），存疑即删；对改不了的外部约束建议用类型/lint/测试编码。触发词：注释审查、删注释、注释噪音。",
+   "source": "skills/comment-review",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
   },
   {
    "id": "skill:concurrent-edit-attribution-check",
@@ -267,6 +297,21 @@
    "aliases": [],
    "description": "覆盖率的正确用法：把覆盖率当找盲区的探针而不是刷数字的目标，区分行/分支/增量覆盖与变异测试的信号强弱，制定门槛与豁免策略，识别为覆盖率写废话测试的反模式，按语言工具链给出采集命令。触发词：覆盖率、coverage、行覆盖、分支覆盖、增量覆盖率、覆盖率门槛、JaCoCo、istanbul。",
    "source": "skills/coverage-analysis",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
+  },
+  {
+   "id": "skill:create-verification-skill",
+   "category": "skill",
+   "name": "create-verification-skill",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "为项目生成可脚本化验证技能：访谈仓库的 Surface/Run/Drive/Observe/Isolate，产出 verify-<app> 技能（Launch/Doctor/Drive/Evidence/Cleanup/Helpers）与特性地图，并端到端跑通一次后交付。触发词：创建验证技能、项目验收脚本、control skill。",
+   "source": "skills/create-verification-skill",
    "install": {
     "mode": "copy-skill",
     "tier": "library"
@@ -896,6 +941,21 @@
    },
    "dependencies": [],
    "aliases": []
+  },
+  {
+   "id": "skill:interrogate",
+   "category": "skill",
+   "name": "interrogate",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "对抗式评审 diff 或设计：按正确性/安全/性能/复现视角派只读子代理，每条结论必须用命令与输出证明，未验证的丢弃；只报告不修复。触发词：对抗评审、找盲点、撕一下、review this diff。不用于 OCR CLI 委托（用 open-code-review-delegate）或功能验收（用 verify-before-claim）。",
+   "source": "skills/interrogate",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
   },
   {
    "id": "skill:interrupted-test-repair",
@@ -2351,6 +2411,21 @@
    "source": "skills/wechat-miniprogram-dev",
    "dependencies": [],
    "aliases": []
+  },
+  {
+   "id": "skill:why-from-record",
+   "category": "skill",
+   "name": "why-from-record",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "从提交/评审/文档记录回答“当初为什么这样设计”，引用作者原文、推断必须标推断，并说明记录回答不了什么。触发词：为什么这样设计、设计缘由、当初为什么、回归原因。不用于运行时行为解释（用代码与运行证据）。",
+   "source": "skills/why-from-record",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
   },
   {
    "id": "skill:windows-gitbash-command-safety",
@@ -5161,6 +5236,17 @@
     "mode": "copy-file"
    },
    "source": "commands/verify-package.md",
+   "dependencies": []
+  },
+  {
+   "id": "agent:comment-auditor",
+   "category": "agent",
+   "name": "comment-auditor",
+   "status": "shipped",
+   "source": "agents/comment-auditor.md",
+   "install": {
+    "mode": "copy-file"
+   },
    "dependencies": []
   },
   {

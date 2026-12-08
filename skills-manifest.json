@@ -44,6 +44,11 @@
    "files": 8
   },
   {
+   "name": "blast-radius",
+   "tier": "library",
+   "files": 1
+  },
+  {
    "name": "byok-model-retry",
    "tier": "library",
    "files": 3
@@ -62,6 +67,11 @@
    "name": "cloudbase-wechat-integration",
    "tier": "library",
    "files": 8
+  },
+  {
+   "name": "comment-review",
+   "tier": "library",
+   "files": 1
   },
   {
    "name": "concurrent-edit-attribution-check",
@@ -85,6 +95,11 @@
   },
   {
    "name": "coverage-analysis",
+   "tier": "library",
+   "files": 1
+  },
+  {
+   "name": "create-verification-skill",
    "tier": "library",
    "files": 1
   },
@@ -252,7 +267,7 @@
   {
    "name": "humanizer-zh",
    "tier": "library",
-   "files": 3
+   "files": 4
   },
   {
    "name": "i-have-adhd",
@@ -293,6 +308,11 @@
    "name": "intermittent-test-red-triage",
    "tier": "library",
    "files": 2
+  },
+  {
+   "name": "interrogate",
+   "tier": "library",
+   "files": 1
   },
   {
    "name": "interrupted-test-repair",
@@ -753,6 +773,11 @@
    "name": "wechat-miniprogram-dev",
    "tier": "library",
    "files": 2
+  },
+  {
+   "name": "why-from-record",
+   "tier": "library",
+   "files": 1
   },
   {
    "name": "windows-gitbash-command-safety",

@@ -1,6 +1,6 @@
 # Qoder-Optimization - 0.3.4 技能清单
 
-共 152 个源码随包技能：常驻 5 / 按需 147。机器可读版见 skills-manifest.json 与 catalog.json。
+共 157 个源码随包技能：常驻 5 / 按需 152。机器可读版见 skills-manifest.json 与 catalog.json。
 
 默认按需选择安装，安装时按使用习惯询问是否常驻；层级默认值与依赖以 catalog 为准，最终常驻数量由使用者决定。
 
@@ -16,15 +16,18 @@
 - `awesome-design-md`（按需）—— 74 份来自真实产品网站的 DESIGN.md 设计系统文档库（Apple / Stripe / Linear / Vercel / Notion 等）。当用户要「做成 XX 那样」、要设计语言或视觉方向（极简、暗黑电影感、编辑风、复古、奢华），或写前端前需要具体 design token（配色、字号、间距、圆角、阴影、组件规格）时使用。
 - `better-typography`（按需）—— 排版与字体（typography / 字号 / 行高）：字阶、间距、字体选择与可变字体、换行与截断、标点、表单与链接细节，附 CSS/Tailwind 速查表与国际化注意。用于文字渲染与排版评审/精修；不用于整体视觉风格或布局重构。
 - `better-ui`（按需）—— 视觉精修（polish / UI 细节）：圆角、视觉对齐、阴影层级、图标与图标切换、微交互与动效、滚动条视觉语言，给精确数值及 CSS/Tailwind/Motion 写法；含 reduced-motion、性能与 RTL。用于界面「不够精致」的打磨与评审；不用于信息架构或交互流程设计。
+- `blast-radius`（按需）—— 小改动影响面评估：找出“这改动之所以安全”的唯一事实并按证据阶梯推进（指到行→走通失败路径→真跑脚本→应用复现），列出 grep 看不到的风险并给 file:line、可能性与代价；证明脚本必须真跑。触发词：影响面、可能破坏什么、blast radius。
 - `byok-model-retry`（按需）—— 模型/BYOK 请求失败诊断与验收：401/403/429、空响应、首包超时、配置/网络/协议/流式终包/代理对照、UA 指纹、输出上限/maxOutputTokens、Qoder CN 保存校验与本地中转。默认只读，鉴权失败不重试，密钥只报掩码；覆盖 outerProvider/customModels、providers.qoder-custom-*、openai-responses、general.maxAttempts、QODER_DISABLE_MODEL_RETRY_PAYLOAD_GUARD、QODER_CONFIG_MODEL_RETRY_AFTER_PAYLOAD。
 - `casebook-outbound-docs`（按需）—— 把仓库提交、发布记录与专题文档整理成可验收的案例库，并派生对外精选版：先定义‘全部’与不收录边界，按问题族去重，统一‘痛点→做法→效果→证据→边界/迭代’结构，用结构化数据生成总览、案例页与技能落点，自检链接锚点、必需章节、数字出处、undefined、机器路径与禁词；对外版再做中文命名、去本地记忆/AI 味与 humanizer-zh 改写。触发：案例库、标杆案例、案例文档、对外参考版、外发脱敏、去 AI 味、案例盘点。
 - `chat-session-evidence-extraction`（按需）—— 从 Qoder 会话归档提取可验证证据：read_chat_session 只返回最近轮次（hasMoreBefore=true 无 offset）、参数报错（应为 sessionId 而非 session_id）时，用于提取用户纠偏/失败调用/已验证步骤做技能进化或复盘。触发词：核实历史会话、提取证据、read_chat_session 失败、会话归档、技能进化取证。
 - `cloudbase-wechat-integration`（按需）—— CloudBase 微信集成指南：小程序微信支付、虚拟支付（wx.requestVirtualPayment）、公众号 JSAPI 支付、Native 扫码支付、公众号 OAuth、openid 处理、支付回调、集成中心生成函数。用于在 CloudBase 上新增/排查/扩展微信支付、虚拟支付、公众号流程。
+- `comment-review`（按需）—— 注释审查：只保留 5 类豁免（法律头、外部依赖强制的非显然行为、prettier-ignore/风格类 lint 抑制、公共 API 契约、解释约束的 issue/RFC 链接），存疑即删；对改不了的外部约束建议用类型/lint/测试编码。触发词：注释审查、删注释、注释噪音。
 - `concurrent-edit-attribution-check`（按需）—— 改共享Git工作区或无版本控制目录（~/.qoder/skills、服务器配置目录）的文件时，发现陌生 .bak、现役文件 md5 与自己刚备份内容不一致、疑似并行会话改了同一文件、或平台拦截 SKILL_HASH_CHANGED 时使用。配方：备份后 md5 三方比对判断改动归属，diff 定位对方改动行，全程定点替换不整文件覆盖，改完断言对方改动仍在；含备份保留策略与复验判据两个坑。两套改动相撞把回归大面积判红时先二分 harness 漂移/产品缺陷，可协调的启动期校验一律 clamp 到语义安全值并暴露在健康端点，不做拒绝启动。触发词：大面积判红、拒绝启动、clamp、领地预检。
 - `context-continuity-verification`（按需）—— 本地上下文档案与原生压缩回注的验证流程：任务/会话授权、JSONL transcript 增量摄取、消息身份去重与幂等脱敏、真实压缩事件核对、回注独有判别物与零工具探针。用于上下文档案加固、压缩回注验证、JSONL 摄取、Qoder 压缩验收；只验证已授权范围，不自动启用采集、加载素材或改 hooks。
 - `continuation-state-audit`（按需）—— Audit continuation queues/goal files before resuming，claimed done vs real artifacts，detect stale items；也核对当前会话交付结论与原始验收逐项对账。Qoder 异常会话恢复（定位会话、最小窗口读取、单次结构化恢复消息、终态回调＝成功判据）。触发：接续/继续上次/看队列/核对上次完成状态/上次说做完了但没生效/交付结论复核/原始验收对账/会话恢复/异常会话。Not for goal tracking/checkpoint writes（→goal-driven-execution）。
 - `counterexample-driven-plan-review`（按需）—— 反例驱动的只读方案审查。触发词：审方案、任务卡、判据反证、关键词假通过、同源证据冒充复核、固定轮数冒充收敛、计划被当成实施授权。用零写入纯函数探针构造正负反例，核对命令适用性、依赖闭包与验收层级，输出收敛后的任务卡。不用于代码实现或正式验收（verify-before-claim）。
 - `coverage-analysis`（按需）—— 覆盖率的正确用法：把覆盖率当找盲区的探针而不是刷数字的目标，区分行/分支/增量覆盖与变异测试的信号强弱，制定门槛与豁免策略，识别为覆盖率写废话测试的反模式，按语言工具链给出采集命令。触发词：覆盖率、coverage、行覆盖、分支覆盖、增量覆盖率、覆盖率门槛、JaCoCo、istanbul。
+- `create-verification-skill`（按需）—— 为项目生成可脚本化验证技能：访谈仓库的 Surface/Run/Drive/Observe/Isolate，产出 verify-<app> 技能（Launch/Doctor/Drive/Evidence/Cleanup/Helpers）与特性地图，并端到端跑通一次后交付。触发词：创建验证技能、项目验收脚本、control skill。
 - `cross-frame-drag-drop-verification`（按需）—— 跨 iframe/父页与子帧的拖放诊断与验收：先定位拖拽源与投放目标各属哪个 document，观测真实事件轨迹（类型、终点坐标、elementFromPoint），换算父页与 iframe 局部坐标；HTML5 DnD 无法合成时改用 PointerEvent+setPointerCapture，保留只读、区域外释放、Esc 取消负例；端到端验证保存载荷、数据库行、刷新回显与截图。触发词：跨iframe拖放、拖拽不落点、drop 不生效、指针捕获、elementFromPoint、地图图标拖放。
 - `css-design-system`（按需）—— Create or update a CSS design system with tokens, themes, layers, components, and opt-in preview generation.
 - `db-credential-auth-lock-safety`（按需）—— 凭据与防锁号手册：取到口令/token 后先校验不可见字符（CRLF/BOM/零宽/引号残留/占位符/ENC()）再连任何远端；认证失败按同一账号累计满 3 次即停手上报，跨通道合并计数——MCP/psql/JDBC/浏览器/curl 切换不算换目标。已锁定禁止再试一次，不擅自重启；人工解除 node ~/.qoder/scripts/auth-lock-guard.js --clear。触发词：WRONGPASS、535、ORA-28000、invalid attempts、CRLF 密码、凭据校验。
@@ -66,6 +69,7 @@
 - `injected-context-slimming`（按需）—— 每轮注入文件（AGENTS.md / MEMORY.md / 索引领航类长文）的无损瘦身流水线：先量化再动手 → 备份 → 只压叙述不删判据 → 覆盖断言逐条证明没丢 → 双侧同写验收。触发词：阅读压力、上下文太大、AGENTS 太长、MEMORY 超行、规则文件瘦身、压缩规则、注入体积、降 token、超红线转索引。不用于：技能描述瘦身（→skill-description-route-cue-rewrite）、技能降量（→skill-trim-with-capability-transfer）、两侧记忆不一致（→memory-bank-divergence-repair）。
 - `intermittent-hang-ab-triage`（按需）—— 外部进程/COM/CLI 间歇卡死的受控归因：观察先 `> log 2>&1` 落盘（`| tail` 管道缓冲会吞进度）；把可疑变量做成脚本开关跑 A/B，先隔离变量；超时后只读预览 CommandLine，确认是自己的实例再按精确 PID 终止；COM 清理先 Quit 再 ReleaseComObject，复验残留；每假设单变量实验并记录否证，零复现写「根因未定」。触发词：间歇卡死、无法复现、超时排查、COM 不返回、管道吞输出、僵尸进程、A/B 开关、根因未定。
 - `intermittent-test-red-triage`（按需）—— 聚合套件「单跑绿、套件内红」的间歇失败归因：先按字节差证归属，再用不改真源的插桩副本+忠实 runner env 分层复现，N 次连跑测间歇性，用负载画像 A/B 实测量余量否证假设，查前驱序列与持久化日志；复现不出就写「归因未定」并零并行重跑，绝不放宽判据或把重跑当修复。触发词：间歇红、套件红项、单跑绿套件红、测试超时、重跑不复现、归因未定、零并行。
+- `interrogate`（按需）—— 对抗式评审 diff 或设计：按正确性/安全/性能/复现视角派只读子代理，每条结论必须用命令与输出证明，未验证的丢弃；只报告不修复。触发词：对抗评审、找盲点、撕一下、review this diff。不用于 OCR CLI 委托（用 open-code-review-delegate）或功能验收（用 verify-before-claim）。
 - `interrupted-test-repair`（按需）—— 被故障会话中断的本地测试修复闭环：接手先核对现有备份与前序改动（不覆盖他人改动），最小读取失败项相关片段，先复现基线拿失败清单，再分「实现缺陷」与「过期测试期望/夹具」，只修已知失败不做无关重构；局部修复后语法检查＋完整离线回归；工具回环仍失败时按协议校验补夹具（call_id、续答验证）；报告 RESULT 与退出码，修了什么、判为过期什么、未验证什么分列。触发词：中断后修测试、只修已知失败、过期断言、夹具过期、复现基线、离线回归、测试修复接手。不用于：接续状态核验（→continuation-state-audit）、验收证据纪律（→verify-before-claim）。
 - `java-architect`（按需）—— Enterprise Java / Spring Boot 3.x：WebFlux、JPA/DB 性能、Spring Security OAuth2/JWT、异步、微服务、响应式。Use when building, configuring or debugging Java/Spring apps, auth or async issues in cloud-native services。中文触发：Java 架构、Spring Boot 分层、模块边界、接口设计、JVM 组件。分工：本技能管架构取向与疑难排查，Spring 脚手架与端点实现走 springboot-patterns。
 - `java-quality`（按需）—— Java code quality：Checkstyle, SpotBugs, PMD, SonarJava — static analysis, code style, best practices. Use for Java/Spring Boot/Maven/Gradle projects asking about Checkstyle, SpotBugs, PMD, Java code smells, or Java best practices. Not for SonarQube server administration.
@@ -158,6 +162,7 @@
 - `vibecoding-doc`（常驻）—— 触发：写 vibecoding 文档、SPEC、实施规格、AGENTS.md、上下文工程、氛围编程、需求扩维后文档同步。把模糊需求变成可交 AI 实施的四层文档：AGENTS.md（地图/命令/禁区）、spec.md（what/why+验收）、plan/tasks、运行时上下文按需装载；按风险定强度，小项目只留宪法+窄契约+验收。不用于明确需求的直接实施、架构评审、代码评审。
 - `vue-expert`（按需）—— Builds Vue 3 components with Composition API patterns, configures Nuxt 3 SSR/SSG projects, sets up Pinia stores, scaffolds Quasar/Capacitor mobile apps, implements PWA features, and optimises Vite builds。中文触发：Vue Nuxt Pinia 组件 性能优化 profiling 模式规范 配置 接口
 - `wechat-miniprogram-dev`（按需）—— 微信小程序云开发完整指南。包含项目结构、云函数开发、miniprogram-ci 部署命令、常见问题处理。适用于需要开发、部署微信小程序的场景。中文触发：微信小程序 uni-app 云开发 发布
+- `why-from-record`（按需）—— 从提交/评审/文档记录回答“当初为什么这样设计”，引用作者原文、推断必须标推断，并说明记录回答不了什么。触发词：为什么这样设计、设计缘由、当初为什么、回归原因。不用于运行时行为解释（用代码与运行证据）。
 - `windows-gitbash-command-safety`（按需）—— 定位 Git Bash/MSYS 调 Windows 原生程序时的命令遮蔽、斜杠开关改写、路径、引号与输出编码问题。用自有 argv 正反例核对真实参数，只对当前调用调整转换；不默认码页、不修改全局环境，也不提供通用命令运行器。
 - `write-repowiki`（按需）—— 按 Qoder 标准格式生成或维护仓库 wiki（.qoder/repowiki/）。当任务要"先查 wiki 再动手""给仓库建/补/改 wiki""代码改了要同批回写 wiki"、或多写手并行写长文档时使用。关键词：repowiki、仓库 wiki、知识卡、wiki_plan、四层结构、回写 wiki、wiki 与代码冲突、knowledge-plan、/knowledge。
 

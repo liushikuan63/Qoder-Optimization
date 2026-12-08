@@ -86,11 +86,11 @@ AI coding assistants can lose track of process: a check may be claimed without e
 
 | Included | Count | Examples |
 |---|---:|---|
-| Skills | 152 | Verification, code review, delivery, databases, documents, desktop automation |
+| Skills | 157 | Verification, code review, delivery, databases, documents, desktop automation |
 | Scripts | 197 | Guardrails, self-tests, packaging, validation, tool helpers |
 | Commands | 14 | Clarification, checkpoints, skill search, cleanup |
-| Sub-agents | 2 | Runtime-truth and post-deployment verification |
-| Catalog entries | 365 | Skills, scripts, commands, and agents |
+| Sub-agents | 3 | Runtime-truth and post-deployment verification |
+| Catalog entries | 371 | Skills, scripts, commands, and agents |
 
 ### How it fits together
 
@@ -185,7 +185,7 @@ Details: [installation and tiers](README-安装说明.md), [working rules](Qoder
 
 ### Catalog snapshot
 
-In the catalog generated on 2026-12-08, 5 core skill descriptions total 937 characters; all 152 skill descriptions total 33,015 characters. The core descriptions are 2.8% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
+In the catalog generated on 2026-12-08, 5 core skill descriptions total 937 characters; all 157 skill descriptions total 33,722 characters. The core descriptions are 2.8% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
 
 ### Requirements and limits
 
@@ -300,11 +300,11 @@ AI 编码助手常见的问题包括：没有证据就声称验证通过、失�
 
 | 内容 | 数量 | 示例 |
 |---|---:|---|
-| 技能 | 152 | 验证、代码评审、交付、数据库、文档、桌面自动化 |
+| 技能 | 157 | 验证、代码评审、交付、数据库、文档、桌面自动化 |
 | 脚本 | 197 | 守卫、自测、打包、校验与工具补强 |
 | 命令 | 14 | 需求澄清、接续检查、技能检索、清理 |
-| 子智能体 | 2 | 运行期真值核验、部署后验收 |
-| 目录条目 | 365 | 技能、脚本、命令与子智能体 |
+| 子智能体 | 3 | 运行期真值核验、部署后验收 |
+| 目录条目 | 371 | 技能、脚本、命令与子智能体 |
 
 ### 工作方式
 
@@ -399,7 +399,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 
 ### 目录快照
 
-截至 2026-12-08 生成的目录，5 个常驻技能的描述共 937 字符；152 个技能的描述共 33,015 字符。常驻描述占全部技能描述文本的 2.8%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
+截至 2026-12-08 生成的目录，5 个常驻技能的描述共 937 字符；157 个技能的描述共 33,722 字符。常驻描述占全部技能描述文本的 2.8%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
 
 ### 环境与限制
 
