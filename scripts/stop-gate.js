@@ -818,6 +818,9 @@ const KICKOFF_MUTATION = /(?:\bgit(?:\s+-C\s+\S+)?\s+(?:commit|push|merge|rebase
 function promptDigest(text) { return crypto.createHash('sha256').update(String(text || '').trim()).digest('hex'); }
 // 安装时选择不常驻开工提示卡：只关闭 R16/R17，不拦截其他规则。
 function kickoffEnabled() { try { return !kickoffCore || kickoffCore.kickoffEnforceEnabled(); } catch { return true; } }
+// Plan 模式只规划不执行：R16/R17 不生效（写计划文件的 Write/Edit 也不算业务写入），
+// plan 批准退出后 permission_mode 回落，门禁自动恢复。
+function isPlanMode(ctx) { return String((ctx && ctx.permissionMode) || '').toLowerCase() === 'plan'; }
 function kickoffPending(session) { try { return kickoffCore && kickoffCore.readPending(session); } catch { return null; } }
 function kickoffConfirmed(session) { try { return kickoffCore && kickoffCore.readConfirmed(session); } catch { return null; } }
 // 本机是否有 AskUserQuestion 工具：preference askTool=false 表示无弹窗主机，此时接受"已落账 proceed"作为确认证据（默认 true 不变）。
@@ -1475,6 +1478,7 @@ const RULES = [
     // 除简单纯问答外的任务先确认再写入；当前请求的台账不匹配不拦，避免上一轮 pending 误伤新任务。
     test: (t, ctx) => {
       if (!kickoffEnabled()) return false;
+      if (isPlanMode(ctx)) return false;
       if (!kickoffMutation(ctx)) return false;
       // 只读/审阅请求不要求开工卡，但本轮一旦出现写入或副作用命令就拦下。
       if (ctx.scope.readOnly) return true;
@@ -1518,6 +1522,7 @@ const RULES = [
     // 允许先只读检查，但同一轮结束前必须出卡并经 AskUserQuestion 确认 + record；未出卡/未落账都不许收尾。
     test: (t, ctx) => {
       if (!kickoffEnabled()) return false;
+      if (isPlanMode(ctx)) return false;
       if (ctx.scope.readOnly) return false;
       const digest = promptDigest(ctx.lastUserText);
       if (!digest) return false;
@@ -1628,7 +1633,7 @@ function main() {
     ? input.last_assistant_message
     : scan.lastAssistantText;
   const session = String(input.session_id || 'unknown');
-  diag({ at: new Date().toISOString(), event, keys: Object.keys(input).sort(), session, hasText: !!text, textLen: text.length });
+  diag({ at: new Date().toISOString(), event, keys: Object.keys(input).sort(), session, permissionMode: String(input.permission_mode || ''), hasText: !!text, textLen: text.length });
 
   const cfg = json(CONFIG);
   if (cfg.disabled) return;
@@ -1647,7 +1652,8 @@ function main() {
   const ctx = { turnTools: scan.turnTools, lastUserText: scan.lastUserText || '', lastAssistantText: text,
     cwd: input.cwd || process.cwd(), sessionId: session, taskId: input.task_id || null,
     lastUserAt: scan.lastUserAt || null, requestMessageId: input.request_message_id || scan.lastUserId || null,
-    scope: taskScope(scan.lastUserText), transcriptPath: input.transcript_path || null };
+    scope: taskScope(scan.lastUserText), transcriptPath: input.transcript_path || null,
+    permissionMode: String(input.permission_mode || '') };
 
   const stateFile = path.join(STATE_DIR, session.replace(/[^A-Za-z0-9._-]/g, '_') + '.json');
   const state = json(stateFile);

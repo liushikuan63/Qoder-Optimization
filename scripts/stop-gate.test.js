@@ -1100,9 +1100,9 @@ function kickoffConfirm(context, choice = 'proceed') {
   const composed = kickoff.composeCard({ schema: 1, context, card: kickoffCard(context) }, context.binding);
   return kickoff.recordConfirmation({ schema: 1, context, cardDigest: composed.cardDigest, choice }, context.binding);
 }
-function r16Case(label, session, prompt, tools, expected, setup) {
+function r16Case(label, session, prompt, tools, expected, setup, extraPayload = {}) {
   if (setup) setup();
-  const result = run({ transcript_path: transcript([user(prompt), ...tools, asst('处理完毕。')]), session_id: session }, session, { KICKOFF_STATE_DIR: kickoffDir });
+  const result = run({ ...extraPayload, transcript_path: transcript([user(prompt), ...tools, asst('处理完毕。')]), session_id: session }, session, { KICKOFF_STATE_DIR: kickoffDir });
   check(label, result.decision, expected);
   if (expected === 'block') check(label + '（原因确为 R16）', result.out.includes('R16-kickoff-confirmation-missing'), true);
   return result;
@@ -1128,9 +1128,9 @@ check('R16 取消后的拦截原因可读', r16Cancel.out.includes('用户已取
 r16Case('R16 上一轮 pending 不误伤新请求', 'kickoff-h', '把 README 的版本号改成 0.1.6', [r16Write], 'allow', () => kickoff.writePending(kickoffContext('kickoff-h', r16Prompt)));
 
 // R17 收尾门禁：允许先只读检查，但本轮结束前必须出卡 + AskUserQuestion + record
-function r17Case(label, session, prompt, tools, expected, setup, text = '处理完毕。') {
+function r17Case(label, session, prompt, tools, expected, setup, text = '处理完毕。', extraPayload = {}) {
   if (setup) setup();
-  const result = run({ transcript_path: transcript([user(prompt), ...tools, asst(text)]), session_id: session }, session, { KICKOFF_STATE_DIR: kickoffDir });
+  const result = run({ ...extraPayload, transcript_path: transcript([user(prompt), ...tools, asst(text)]), session_id: session }, session, { KICKOFF_STATE_DIR: kickoffDir });
   check(label, result.decision, expected);
   if (expected === 'block') check(label + '（原因确为 R17）', result.out.includes('R17-kickoff-card-not-confirmed'), true);
   return result;
@@ -1149,6 +1149,16 @@ check('R17 调整后的拦截原因可读', r17Adjust.out.includes('调整'), tr
 r17Case('R17 纯问答不误拦', 'kickoff-n', '什么是闭包？', [], 'allow');
 r17Case('R17 上一轮 pending 不误伤新请求', 'kickoff-o', '把 README 的版本号改成 0.1.6', [], 'allow', () => kickoff.writePending(kickoffContext('kickoff-o', r17Prompt)));
 r17Case('R17 文本收尾也要先出卡', 'kickoff-p', r17Prompt, [], 'block', () => kickoff.writePending(kickoffContext('kickoff-p', r17Prompt)), '现状已核实，需要你先定口径。');
+
+// Plan 模式放行：permission_mode='plan' 时 R16/R17 不触发（含写计划文件），非 plan 值不误放行
+r16Case('R16 plan 模式写入不拦', 'kickoff-plan-a', r16Prompt, [r16Write], 'allow', () => kickoff.writePending(kickoffContext('kickoff-plan-a', r16Prompt)), { permission_mode: 'plan' });
+r16Case('R16 写计划文件在 plan 模式不拦', 'kickoff-plan-a2', r16Prompt, [tool('Write', { file_path: 'C:/Users/x/.qoder/plans/p.md' })], 'allow', () => kickoff.writePending(kickoffContext('kickoff-plan-a2', r16Prompt)), { permission_mode: 'plan' });
+r16Case('R16 default 模式写入仍拦（对照）', 'kickoff-plan-b', r16Prompt, [r16Write], 'block', () => kickoff.writePending(kickoffContext('kickoff-plan-b', r16Prompt)), { permission_mode: 'default' });
+r16Case('R16 plan 大小写不敏感', 'kickoff-plan-c', r16Prompt, [r16Write], 'allow', () => kickoff.writePending(kickoffContext('kickoff-plan-c', r16Prompt)), { permission_mode: 'Plan' });
+const r16Accept = r16Case('R16 acceptEdits 模式不误放行', 'kickoff-plan-d', r16Prompt, [r16Write], 'block', () => kickoff.writePending(kickoffContext('kickoff-plan-d', r16Prompt)), { permission_mode: 'acceptEdits' });
+check('R16 acceptEdits 拦截原因确为 R16', r16Accept.out.includes('R16-kickoff-confirmation-missing'), true);
+r17Case('R17 plan 模式收尾不拦', 'kickoff-plan-e', r17Prompt, [tool('Bash', { command: 'ls src' })], 'allow', () => kickoff.writePending(kickoffContext('kickoff-plan-e', r17Prompt)), undefined, { permission_mode: 'plan' });
+r17Case('R17 default 模式收尾仍拦（对照）', 'kickoff-plan-f', r17Prompt, [tool('Bash', { command: 'ls src' })], 'block', () => kickoff.writePending(kickoffContext('kickoff-plan-f', r17Prompt)), undefined, { permission_mode: 'default' });
 
 // P0-1 只读快速通道：纯审阅请求不要求开工卡，但同一轮出现写入仍要拦
 const reviewPrompt = '审阅之前的实现，按你的理解，相关方案是否可以更优，请给出更优的建议';
