@@ -7,7 +7,7 @@
  "generated": "2026-12-01",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
-  "skill": 148,
+  "skill": 151,
   "script": 188,
   "command": 14,
   "agent": 2
@@ -257,6 +257,21 @@
    },
    "dependencies": [],
    "aliases": []
+  },
+  {
+   "id": "skill:coverage-analysis",
+   "category": "skill",
+   "name": "coverage-analysis",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "覆盖率的正确用法：把覆盖率当找盲区的探针而不是刷数字的目标，区分行/分支/增量覆盖与变异测试的信号强弱，制定门槛与豁免策略，识别为覆盖率写废话测试的反模式，按语言工具链给出采集命令。触发词：覆盖率、coverage、行覆盖、分支覆盖、增量覆盖率、覆盖率门槛、JaCoCo、istanbul。",
+   "source": "skills/coverage-analysis",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
   },
   {
    "id": "skill:cross-frame-drag-drop-verification",
@@ -1551,6 +1566,21 @@
    "aliases": []
   },
   {
+   "id": "skill:property-based-testing",
+   "category": "skill",
+   "name": "property-based-testing",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "属性测试与 fuzz 的选型与落地：示例测试与属性测试的适用边界、经典属性模式（往返/不变量/oracle/幂等）、各语言库选型（fast-check、Hypothesis、jqwik、proptest）、fuzz 目标选取与种子固化、CI 时间预算与失败最小化。触发词：属性测试、property-based、fuzz、模糊测试、随机测试、shrinking、fast-check、Hypothesis。",
+   "source": "skills/property-based-testing",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
+  },
+  {
    "id": "skill:proxy-rule-surgery",
    "category": "skill",
    "name": "proxy-rule-surgery",
@@ -2116,6 +2146,21 @@
    },
    "dependencies": [],
    "aliases": []
+  },
+  {
+   "id": "skill:tdd",
+   "category": "skill",
+   "name": "tdd",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "测试先行（TDD）红绿循环：先与用户确认接缝再写测试，铁律「没有失败测试不写生产代码」，强制 verify-red/verify-green，识别同义反复、实现耦合、水平切片三类假测试，垂直切片逐个推进。触发词：TDD、测试先行、红绿循环、先写测试、测试质量、假测试、verify-red。",
+   "source": "skills/tdd",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
   },
   {
    "id": "skill:testing-strategy",

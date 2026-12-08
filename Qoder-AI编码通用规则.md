@@ -3,7 +3,7 @@
 > 文档：Qoder AI 编码通用规则（可分享版）。
 > 版本：0.3.3；制作日期：2026-12-01。版本、计数与目录由公开包元数据同步；是否已发布以对应 Release 为准。
 > 内容：全局开发纪律 + 21 条领域 / 流程规则 + 可选能力目录。按使用者习惯取舍，不默认全装；材料不是授权来源。
-> 包内技能 148 个（5 常驻 + 143 按需），不等于接收者已安装数量；常驻数量由使用者按习惯在安装时与使用中决定。
+> 包内技能 151 个（5 常驻 + 146 按需），不等于接收者已安装数量；常驻数量由使用者按习惯在安装时与使用中决定。
 > 先读《Qoder-个人规则生成提示词.md》；catalog.json/INDEX.md 提供按需检索。任何权限、MCP、hook 接线变更仍按平台要求单独批准。
 
 ## 一、全局开发规则
@@ -688,7 +688,7 @@ glob: ["**/*.vue"]
 
 **领域专用（本机形态样例）**（8）：local-api-contracts、local-browser-e2e、local-db-migrations、local-frontend-a11y、local-performance-evidence、local-reverse-proxy-triage、local-rust-engineering、local-spring-mybatis
 
-**跨域方法与取证**（47）：api-doc-from-code-evidence、chat-session-evidence-extraction、context-continuity-verification、cross-frame-drag-drop-verification、css-design-system、db-credential-auth-lock-safety、evidence-first-skill-redesign、excel-export、falsifiable-partition-assertions、falsifiable-secret-scan-closure、fastapi-templates、fatjar-redeploy-verification、foreign-subsystem-reuse-probe、generated-artifact-content-audit、headless-spa-screenshot、humanizer-zh、image-result-visual-verify、in-process-full-chain-verification、intermittent-hang-ab-triage、interrupted-test-repair、knife4j-static-deploy、legacy-java-webapp-boot-verification、mapper-sql-live-dry-run、memory-link-and-credential-audit、mq-delivery-truth-verification、multischema-data-routing-recovery、mutation-control-verification、node-repl-subprocess-harness、offline-install-kit、postgresql、public-document-fetch-fallback、realtime-channel-delivery-triage、reference-contract-to-domain-migration、release-asset-resumable-verify、remote-control-plane-review、remote-readonly-forensics、report-demo-data-seeding、rule-enforcement-effectiveness-audit、silent-failure-bisect、single-client-config-root、static-asset-breakage-triage、table-data-source-trace、target-host-verification、testing-strategy、versioned-workspace-freshness-audit、kvm-windows-vm-admin、npm-lock-registry-repair
+**跨域方法与取证**（50）：api-doc-from-code-evidence、chat-session-evidence-extraction、context-continuity-verification、cross-frame-drag-drop-verification、css-design-system、db-credential-auth-lock-safety、evidence-first-skill-redesign、excel-export、falsifiable-partition-assertions、falsifiable-secret-scan-closure、fastapi-templates、fatjar-redeploy-verification、foreign-subsystem-reuse-probe、generated-artifact-content-audit、headless-spa-screenshot、humanizer-zh、image-result-visual-verify、in-process-full-chain-verification、intermittent-hang-ab-triage、interrupted-test-repair、knife4j-static-deploy、legacy-java-webapp-boot-verification、mapper-sql-live-dry-run、memory-link-and-credential-audit、mq-delivery-truth-verification、multischema-data-routing-recovery、mutation-control-verification、node-repl-subprocess-harness、offline-install-kit、postgresql、public-document-fetch-fallback、realtime-channel-delivery-triage、reference-contract-to-domain-migration、release-asset-resumable-verify、remote-control-plane-review、remote-readonly-forensics、report-demo-data-seeding、rule-enforcement-effectiveness-audit、silent-failure-bisect、single-client-config-root、static-asset-breakage-triage、table-data-source-trace、target-host-verification、testing-strategy、tdd、property-based-testing、coverage-analysis、versioned-workspace-freshness-audit、kvm-windows-vm-admin、npm-lock-registry-repair
 
 ## 四、背后的设计原则
 

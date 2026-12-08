@@ -84,6 +84,11 @@
    "files": 1
   },
   {
+   "name": "coverage-analysis",
+   "tier": "library",
+   "files": 1
+  },
+  {
    "name": "cross-frame-drag-drop-verification",
    "tier": "library",
    "files": 2
@@ -505,6 +510,11 @@
    "files": 4
   },
   {
+   "name": "property-based-testing",
+   "tier": "library",
+   "files": 1
+  },
+  {
    "name": "proxy-rule-surgery",
    "tier": "library",
    "files": 2
@@ -676,6 +686,11 @@
   },
   {
    "name": "target-host-verification",
+   "tier": "library",
+   "files": 1
+  },
+  {
+   "name": "tdd",
    "tier": "library",
    "files": 1
   },

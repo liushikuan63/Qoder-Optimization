@@ -1,6 +1,6 @@
 # Qoder-Optimization - 0.3.3 技能清单
 
-共 148 个源码随包技能：常驻 5 / 按需 143。机器可读版见 skills-manifest.json 与 catalog.json。
+共 151 个源码随包技能：常驻 5 / 按需 146。机器可读版见 skills-manifest.json 与 catalog.json。
 
 默认按需选择安装，安装时按使用习惯询问是否常驻；层级默认值与依赖以 catalog 为准，最终常驻数量由使用者决定。
 
@@ -24,6 +24,7 @@
 - `context-continuity-verification`（按需）—— 本地上下文档案与原生压缩回注的验证流程：任务/会话授权、JSONL transcript 增量摄取、消息身份去重与幂等脱敏、真实压缩事件核对、回注独有判别物与零工具探针。用于上下文档案加固、压缩回注验证、JSONL 摄取、Qoder 压缩验收；只验证已授权范围，不自动启用采集、加载素材或改 hooks。
 - `continuation-state-audit`（按需）—— Audit continuation queues/goal files before resuming，claimed done vs real artifacts，detect stale items；也核对当前会话交付结论与原始验收逐项对账。Qoder 异常会话恢复（定位会话、最小窗口读取、单次结构化恢复消息、终态回调＝成功判据）。触发：接续/继续上次/看队列/核对上次完成状态/上次说做完了但没生效/交付结论复核/原始验收对账/会话恢复/异常会话。Not for goal tracking/checkpoint writes（→goal-driven-execution）。
 - `counterexample-driven-plan-review`（按需）—— 反例驱动的只读方案审查。触发词：审方案、任务卡、判据反证、关键词假通过、同源证据冒充复核、固定轮数冒充收敛、计划被当成实施授权。用零写入纯函数探针构造正负反例，核对命令适用性、依赖闭包与验收层级，输出收敛后的任务卡。不用于代码实现或正式验收（verify-before-claim）。
+- `coverage-analysis`（按需）—— 覆盖率的正确用法：把覆盖率当找盲区的探针而不是刷数字的目标，区分行/分支/增量覆盖与变异测试的信号强弱，制定门槛与豁免策略，识别为覆盖率写废话测试的反模式，按语言工具链给出采集命令。触发词：覆盖率、coverage、行覆盖、分支覆盖、增量覆盖率、覆盖率门槛、JaCoCo、istanbul。
 - `cross-frame-drag-drop-verification`（按需）—— 跨 iframe/父页与子帧的拖放诊断与验收：先定位拖拽源与投放目标各属哪个 document，观测真实事件轨迹（类型、终点坐标、elementFromPoint），换算父页与 iframe 局部坐标；HTML5 DnD 无法合成时改用 PointerEvent+setPointerCapture，保留只读、区域外释放、Esc 取消负例；端到端验证保存载荷、数据库行、刷新回显与截图。触发词：跨iframe拖放、拖拽不落点、drop 不生效、指针捕获、elementFromPoint、地图图标拖放。
 - `css-design-system`（按需）—— Create or update a CSS design system with tokens, themes, layers, components, and opt-in preview generation.
 - `db-credential-auth-lock-safety`（按需）—— 凭据与防锁号手册：取到口令/token 后先校验不可见字符（CRLF/BOM/零宽/引号残留/占位符/ENC()）再连任何远端；认证失败按同一账号累计满 3 次即停手上报，跨通道合并计数——MCP/psql/JDBC/浏览器/curl 切换不算换目标。已锁定禁止再试一次，不擅自重启；人工解除 node ~/.qoder/scripts/auth-lock-guard.js --clear。触发词：WRONGPASS、535、ORA-28000、invalid attempts、CRLF 密码、凭据校验。
@@ -108,6 +109,7 @@
 - `postgresql`（按需）—— PostgreSQL/瀚高开发指南：表结构设计（数据类型、约束、索引、分区）、查询优化（EXPLAIN ANALYZE、窗口函数、JSONB、全文搜索）、多 schema 路由诊断与回迁（search_path 漂移、connection-init-sqls、序列同步）。触发词：PostgreSQL、瀚高、表设计、索引优化、JSONB、窗口函数、多 schema、search_path、数据路由、schema 漂移。不适用于 MySQL/Oracle（→mysql/db）与跨实例迁移。
 - `powershell-windows-display-interop`（按需）—— 用 PowerShell Add-Type P-Invoke 读或改 Windows 显示栈——EDID 块、HDR 与自动色彩管理、HDR 状态取证、当前分辨率、刷新率、像素时钟、位深、显示器友好名。用于 DisplayConfigGetDeviceInfo 或 EnumDisplaySettings 返回 TRUE 或 hr=0 却字段全空、设备信息调用对每种类型都回 hr=0x1F 或 0x7A、EDID 扩展块解析成乱码、Add-Type 编不过内联 C#（CS0266、ToString 字符字面量、缺 Desktop 程序集）、模式或路径结构体读回全 0。
 - `production-readiness-audit`（按需）—— 清单式生产就绪审查：先判每项是否适用本产品，不适用直接跳过；适用项只读取证据，查不到写无法确认；按泄露·资金·中断排序输出前十问题与文件定位，全程只读待批准。触发词：生产就绪、上线前体检、清单式审查、production readiness、安全问卷证据。不用于 diff 评审、方案反例审查或验证选档。
+- `property-based-testing`（按需）—— 属性测试与 fuzz 的选型与落地：示例测试与属性测试的适用边界、经典属性模式（往返/不变量/oracle/幂等）、各语言库选型（fast-check、Hypothesis、jqwik、proptest）、fuzz 目标选取与种子固化、CI 时间预算与失败最小化。触发词：属性测试、property-based、fuzz、模糊测试、随机测试、shrinking、fast-check、Hypothesis。
 - `proxy-rule-surgery`（按需）—— 批量、持久地修改 FlClash/mihomo 分流规则并证明生效。触发词：FlClash 规则、mihomo 分流、config.yaml 被覆盖、rules 表、database.sqlite、按进程名杀被拦、出口 IP 对比、cdn-cgi/trace。含备份、按 schema 写入、精确 PID 重启、UI 启动兜底与负对照。不用于本机自建反代（local-reverse-proxy-triage）。
 - `public-document-fetch-fallback`（按需）—— 公开官方文档读取的只读降级流程：确认确切 URL，WebFetch 传输超时后用限时原生 Node fetch 读取同页，核对状态、Content-Type 与独立正文判别物，限量返回证据。用于公开文档读取失败、WebFetch 超时、原生 fetch 正文核验、Qoder 文档查询；不访问需认证资源，不写盘，不绕过权限。
 - `python-programmer`（按需）—— Python 工程规范：函数式写法、整洁代码、文档、类型注解、ruff、uv、可测试性、错误处理与性能意识。触发词：Python 规范、Python 代码评审、类型注解、type hints、mypy、ruff、uv、异常处理、性能优化、反模式。不用于：后端框架 → python-backend-guidelines；项目结构 → python-project-structure。
@@ -143,6 +145,7 @@
 - `table-data-source-trace`（按需）—— 在 Java/MyBatis 多模块后端项目中排查「某张业务表的物理表名定义在哪里、数据由谁写入（数据血缘）」时使用。触发词：表名是什么、表数据来源、谁往这张表写数据、mapper 对应的物理表、数据血缘排查、insert 调用链。适用于 MyBatis XML mapper + Spring Boot 多模块工程（含 mq-consume / schedule / adapter 等旁路写入模块）。DO NOT USE FOR：前端表名、纯 JPA/MyBatis-Plus 无 XML 项目、非 Java 项目。
 - `tailwindcss-animations`（按需）—— Tailwind CSS animations/transitions：built-in animate-* (spin, ping, pulse, bounce), custom @keyframes via @theme, transition utilities (duration/ease/delay), transforms (scale/rotate/translate/skew). Proactively use for animation, keyframe, transition or transform work in Tailwind v3/v4.
 - `target-host-verification`（按需）—— 部署或改库前先证明「服务实际跑在哪台机、连的是哪个库」：候选机 ps -ef grep 服务名+ss -lntp 看监听，读 nginx proxy_pass 链确认入口反代，再查外置配置 jdbc 主机，库侧用 inet_server_addr()+current_database() 自证；连接别名可能与真实主机相反。四步链（进程/端口→nginx→jdbc→库侧自证）适用于任何部署/DDL 前置判断。触发词：部署到哪台、改哪个库、proxy_pass 链、实际监听端口、inet_server_addr、连接别名相反。
+- `tdd`（按需）—— 测试先行（TDD）红绿循环：先与用户确认接缝再写测试，铁律「没有失败测试不写生产代码」，强制 verify-red/verify-green，识别同义反复、实现耦合、水平切片三类假测试，垂直切片逐个推进。触发词：TDD、测试先行、红绿循环、先写测试、测试质量、假测试、verify-red。
 - `testing-strategy`（按需）—— Design test strategies and test plans. Trigger with "how should we test", "test strategy for", "write tests for", "test plan", "what tests do we need", or when the user needs help with testing approaches, coverage, or test architecture.
 - `typescript-pro`（按需）—— Advanced TypeScript type systems：custom type guards, utility types, branded types, tRPC end-to-end type safety. Use when building TypeScript apps requiring advanced generics, conditional/mapped types, discriminated unions, monorepo setup, or full-stack type safety with tRPC.
 - `umi3-to-umi4-upgrade`（按需）—— umi3 → umi4 / webpack5 升级后的回归排查与恢复：document.ejs 被静默取消（headScripts/links 恢复、#root 注入与 loading 约定）、深色主题样式回归（elementsFromPoint 归因、CSS module hash）、产物/全局变量/无头浏览器三层验证；含 mv 改名备份与字节断言。触发词：umi4 升级、document.ejs 失效、umi 样式回归、升级后白块、loading 不显示、headScripts、CSS module hash、webpack5 迁移；不用于：部署后用户端未生效、一般构建报错。

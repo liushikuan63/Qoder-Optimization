@@ -11,12 +11,14 @@ During the 0.x line, minor versions may contain breaking changes.
 - 新增 `dns-connectivity-triage`：主机域名解析/访问失败分层诊断（IP 直连、UDP/TCP 53、零信任 /32 路由、DoH 生命周期、回滚与可失败验收）。
 - 新增 `casebook-outbound-docs`：案例库盘点/去重、结构化生成、对外脱敏与 humanizer-zh 改写；`kvm-windows-vm-admin` 的 RDP 参考补充远程输入负向结论。
 - 开工确认门禁支持 Plan 模式：`permission_mode=plan` 期间 stop-gate R16/R17 自动放行（不出卡、不拦截，计划文件的 Write/Edit 不算业务写入），ExitPlanMode 批准退出后恢复；diag 记录 permission_mode 值便于核对；新增 plan/default/大小写/acceptEdits 正负用例。
+- 新增测试编写侧三技能（按需库）：`tdd`（融合 obra 铁律+借口对照表与 mattpocock 接缝确认/三类反模式/垂直切片）、`property-based-testing`（属性测试与 fuzz 的适用边界、属性模式、库选型与 CI 预算）、`coverage-analysis`（覆盖率作为盲区探针、指标强弱、门槛与豁免反模式）。
 
 ### English Summary
 - Add `integration-doc-check.cjs` for integration-doc/source cross-checks (entry-prefix allowlist with nginx mapping notes, bidirectional error-code coverage, in-doc code references, required-field columns, endpoint examples, secrets/private IPs) with a failing self-test; document it in the `api-doc-from-code-evidence` skill and the documentation delivery checklist.
 - Add `dns-connectivity-triage` for layered DNS/access triage (direct-IP probe, UDP vs TCP 53, zero-trust /32 routes, DoH lifecycle, rollback and failing verification).
 - Add `casebook-outbound-docs` for casebook inventory/dedup, data-driven generation and sanitized outbound docs with humanizer-zh; extend the `kvm-windows-vm-admin` RDP reference with remote-input negative findings.
 - Let the kickoff gates tolerate Plan mode: stop-gate R16/R17 stand down while `permission_mode=plan` (no card, no block, plan-file Write/Edit not treated as business writes) and resume after ExitPlanMode approval; diag now records the permission_mode value, with plan/default/case-variant/acceptEdits positive and negative cases.
+- Add three test-authoring skills (on-demand library): `tdd` (obra iron law and rationalization table plus mattpocock seams, three anti-patterns and vertical slices), `property-based-testing` (property testing and fuzz boundaries, property patterns, library choices and CI budgets), and `coverage-analysis` (coverage as a blind-spot probe, metric strength, thresholds and exemption anti-patterns).
 
 ## [0.3.3] - 2026-12-01
 
