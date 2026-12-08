@@ -1,7 +1,7 @@
 {
  "package_name": "Qoder-Optimization",
  "version": "0.3.3",
- "generated": "2026-12-01",
+ "generated": "2026-12-08",
  "skills": [
   {
    "name": "agent-client-network-triage",
@@ -591,6 +591,11 @@
   },
   {
    "name": "safe-text-editing",
+   "tier": "library",
+   "files": 2
+  },
+  {
+   "name": "secret-vault",
    "tier": "library",
    "files": 2
   },

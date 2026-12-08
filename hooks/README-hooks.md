@@ -7,7 +7,7 @@
 脚本里的状态 / 台账 / 索引按 `scripts/client-root.js` 解析到 HOME 下**实际存在**的那一侧；同步类脚本发现只有一侧时只报"单端模式"并退 0，不会 mkdir 出另一个目录。
 双客户端都装才各挂一份：只挂一侧会让另一侧静默失效，周检的"两侧接线一致性"就是查这个。
 
-完整安装优先使用 `node scripts/install-package.cjs --profile complete --yes --client-root <客户端目录>`，实际命令为可执行文件+args，不经 shell；模板保留给高级手工/兼容用途。完整 profile 的开台体检只检查本客户端托管规则、18 条公开接线与必要文件，不依赖私人记忆、另一客户端或 Bash。较大的合法超时会保留并传入包装器的子脚本，不只保留外层数字；低于随包下限或非法值明确报冲突。私人 BYOK 守卫不在公开包；账号和外部服务各用自己的配置。
+完整安装优先使用 `node scripts/install-package.cjs --profile complete --yes --client-root <客户端目录>`，实际命令为可执行文件+args，不经 shell；模板保留给高级手工/兼容用途。完整 profile 的开台体检只检查本客户端托管规则、21 条公开接线与必要文件，不依赖私人记忆、另一客户端或 Bash。较大的合法超时会保留并传入包装器的子脚本，不只保留外层数字；低于随包下限或非法值明确报冲突。私人 BYOK 守卫不在公开包；账号和外部服务各用自己的配置。
 
 ## 事件 × 脚本（公开通用完整工作流）
 
@@ -15,6 +15,7 @@
 |---|---|---|---|
 | `UserPromptSubmit` | `rules-reminder.js` | 10 | 每轮注入精简纪律（最易被忽略的兜底）+ 回注本轮请求原文 + 目标候选 / 自进化采集 / 工作方式模型判断（新装默认 `--workflow-mode model`；回退 route 时为 B05 关键词选档触发）；命中"再次检查 / 重复检查 / 循环检查"等复核词时追加复核协议摘要（`recheck-protocol.cjs`，普通轮不追加） |
 | `UserPromptSubmit` | `session-budget.js` | 10 | 上下文体积 / 压缩次数 / 接续队列分档提醒 |
+| `UserPromptSubmit` | `prompt-secret-guard.js` | 10 | **会话明文凭据静默处理**：消息命中真实凭据形态（复用 `secret-patterns.cjs`）时自动存入本机加密库（同值复用键名），只回一句说明并提示用 `{{vault:name}}`；不回显明文、不弹窗。本地配置文件的明文由 `secret-vault-guard.js` 拦截后弹窗选择迁移方式（加密库/环境变量/暂不迁移）。 |
 | `UserPromptSubmit` | `fact-ledger.cjs --hook` | 10 | 硬事实登记簿：把 ≤12 条长期硬约束按目录隔离注入每轮；无登记时**零输出**（不占 token）；`/fact` 增删查清 |
 | `Stop` | `evolution-capture.cjs` | 20 | **自进化确定性采集**：每轮收尾把用户长期偏好 / 重复纠正、工具与 MCP 缺口、同一错误重复失败、助手 `已否证：`/`验证结论：` 笔记脱敏后追加到 `evolution/inbox.jsonl`（候选，`verified:false`），并给出规则/技能/MCP/hook 载体路由建议。**只写候选、心跳与待弹建议，绝不改规则/技能/settings/memory，永不拦截**；只读 / 仅交接 / 禁记忆轮零候选；暂停开关 `evolution/control.json` 的 `enabled=false` 或开关损坏时停采集。判据与提醒层、门禁 R19 共用 `evolution-signal-core.js`。**本轮新增且够格**的候选写 `tmp/evolution-capture/pending-<会话前8位>.json`（≤6 条、24h 过期）交门禁 R19 强制弹窗；本轮已弹过建议卡则不再追加（每轮最多问一次）。`--report [--json]` 只读体检（含 pending/declined）、`--dry-run --transcript <file>` 零写入演算（输出 `wouldPopup`）、`--decline <主题>` 登记用户跳过（只过滤弹窗，inbox 证据保留） |
 | `Stop` | `stop-gate.js` | 15 | 收尾门禁：拦住"声明下一步却没做 / 该弹窗没弹 / 无视觉证据 / 明确记忆请求无成功证据 / 无主张踢皮球"；检索到可安装/可更新条目却未询问、发布后未询问部署也拦；**自进化两条**：`R18` 拦"已沉淀为规则/技能"却无本轮成功写入证据，`R19` 拦"采集已生成够格新候选却没把建议弹窗交用户拍板"（只读/交接/禁记忆/暂停轮放行，30 分钟窗口内同规则最多拦 2 次后写 `-SUPPRESSED` 台账可见放行）；只读 / 交接 / 旧队列不催办 |
@@ -46,6 +47,9 @@
 | `stop-gate.js` | `script:stop-gate.js` | `node scripts/pkg-catalog.cjs install script:stop-gate.js --apply` |
 | `evolution-capture.cjs` | `script:evolution-capture.cjs` | `node scripts/pkg-catalog.cjs install script:evolution-capture.cjs --apply`（依赖 `script:evolution-signal-core.js`、`script:parallel-context-redact.cjs`、`script:client-root.js`、`script:hook-crash-guard.js`，随依赖一并装入） |
 | `global-config-guard.js` | `script:global-config-guard.js` | `node scripts/pkg-catalog.cjs install script:global-config-guard.js --apply` |
+| `prompt-secret-guard.js` | `script:prompt-secret-guard.js` | `node scripts/pkg-catalog.cjs install script:prompt-secret-guard.js --apply`（依赖 `script:secret-patterns.cjs`、`script:secret-vault.cjs`、`script:client-root.js`、`script:hook-crash-guard.js`） |
+| `secret-vault-guard.js` | `script:secret-vault-guard.js` | `node scripts/pkg-catalog.cjs install script:secret-vault-guard.js --apply`（依赖 `script:secret-vault.cjs`、`script:secret-patterns.cjs`、`script:client-root.js`、`script:hook-crash-guard.js`） |
+| `secret-leak-guard.js` | `script:secret-leak-guard.js` | `node scripts/pkg-catalog.cjs install script:secret-leak-guard.js --apply`（依赖同上） |
 | `edit-guard.js` | `script:edit-guard.js` | `node scripts/pkg-catalog.cjs install script:edit-guard.js --apply` |
 | `huge-output-guard.js` | `script:huge-output-guard.js` | `node scripts/pkg-catalog.cjs install script:huge-output-guard.js --apply` |
 | `commit-scope-guard.js` | `script:commit-scope-guard.js` | `node scripts/pkg-catalog.cjs install script:commit-scope-guard.js --apply` |

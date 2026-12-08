@@ -7,6 +7,11 @@ During the 0.x line, minor versions may contain breaking changes.
 ## [Unreleased]
 
 ### 中文摘要
+- 新增 `prompt-secret-guard.js`（UserPromptSubmit）：用户会话消息命中真实凭据形态时**静默存入本机加密库**（同值复用键名）并只回一句说明（提示后续用 `{{vault:name}}`），不回显明文、不弹窗；本地配置文件中的明文由 `secret-vault-guard.js` 读取拦截后**弹窗**让用户选择迁移方式（加密库 `convert` / 环境变量 `env-set` / 暂不迁移）。
+- `secret-vault` 新增 `env-set` / `env-unset`：把库里已有值导出为用户级环境变量（值经 stdin 传递、不回显；Windows 注册表明文风险已在输出与技能中标注），供不认占位符的目标程序用变量名回填；技能补充"检测到明文后的轮换→转存→回填"标准流程。
+- 新增 `secret-vault` 能力（按需技能 + `secret-vault.cjs` + PreToolUse `secret-vault-guard.js` + PostToolUse `secret-leak-guard.js`）：凭据只存本机 AES-256-GCM 加密 K-V，模型侧只写 `{{vault:name}}` 占位符，执行时由 `vault exec` 在本地回填；读取含真实凭据的文件被拦并给出 `redact`/`convert` 替代，`get --reveal` 在模型会话内被拒；PostToolUse 对已进入上下文的明文发轮换提醒（如实声明无法撤回）。共享判据集中在 `secret-patterns.cjs`，PreToolUse 分发器新增 `ask + updatedInput` 传播（默认不自动放行占位符命令）。
+- 完整工作流接线由 17 条守卫增至 20 条（五类事件共 21 条 hook），`hooks.example.json`、安装说明与 hooks 文档同步；AGENTS 托管规则与通用规则补充“秘密只入 secret-vault、模型只见占位符”。
+- 联网核对了 1Password `op run`/`op inject` 与 SOPS `exec-env` 的运行时注入模式并记录来源；本实现保持单机、离线、无第三方二进制依赖。
 - 新增 `integration-doc-check.cjs`：对接文档⟷代码契约交叉校验（入口前缀白名单与 nginx 映射说明、错误码双向覆盖、正文引用登记、字段必填列、接口响应示例、凭据/内网地址），内置可失败自测；`api-doc-from-code-evidence` 技能新增对应章节，文档交付检查同步引用。
 - 新增 `dns-connectivity-triage`：主机域名解析/访问失败分层诊断（IP 直连、UDP/TCP 53、零信任 /32 路由、DoH 生命周期、回滚与可失败验收）。
 - 新增 `casebook-outbound-docs`：案例库盘点/去重、结构化生成、对外脱敏与 humanizer-zh 改写；`kvm-windows-vm-admin` 的 RDP 参考补充远程输入负向结论。
@@ -14,6 +19,11 @@ During the 0.x line, minor versions may contain breaking changes.
 - 新增测试编写侧三技能（按需库）：`tdd`（融合 obra 铁律+借口对照表与 mattpocock 接缝确认/三类反模式/垂直切片）、`property-based-testing`（属性测试与 fuzz 的适用边界、属性模式、库选型与 CI 预算）、`coverage-analysis`（覆盖率作为盲区探针、指标强弱、门槛与豁免反模式）。
 
 ### English Summary
+- Add `prompt-secret-guard.js` (UserPromptSubmit): credentials pasted in user sessions are **silently stored** into the local encrypted K-V (same value reuses its key) with a single-line note suggesting `{{vault:name}}` afterwards — no plaintext echo and no popup; plaintext found in local config files is blocked by `secret-vault-guard.js`, which asks the user to choose a migration path (vault `convert` / environment variable `env-set` / skip).
+- `secret-vault` gains `env-set` / `env-unset` to export an existing vault value into a user-level environment variable (value passed via stdin, never echoed; the registry plaintext trade-off is stated in output and the skill) for programs that cannot consume placeholders; the skill documents the full rotate → store → backfill workflow.
+- Add the `secret-vault` capability (on-demand skill plus `secret-vault.cjs`, PreToolUse `secret-vault-guard.js` and PostToolUse `secret-leak-guard.js`): secrets live only in a local AES-256-GCM K-V store; the model writes `{{vault:name}}` placeholders and `vault exec` substitutes them locally at execution time. Reads of files containing real credentials are blocked with `redact`/`convert` alternatives, `get --reveal` is denied inside model sessions, and PostToolUse warns to rotate values that already reached the context (explicitly non-retractable). Shared detection lives in `secret-patterns.cjs`; the PreToolUse dispatcher now propagates `ask + updatedInput` so placeholder commands are not auto-approved by default.
+- The complete workflow grows from 17 to 20 guards (21 hooks across five events), with `hooks.example.json`, installation docs and hooks documentation updated in sync; the managed AGENTS rule and general rules now state that secrets belong in secret-vault and the model only sees placeholders.
+- Verified the runtime-injection pattern against 1Password `op run`/`op inject` and SOPS `exec-env` with sources recorded; this implementation stays local, offline and free of third-party binaries.
 - Add `integration-doc-check.cjs` for integration-doc/source cross-checks (entry-prefix allowlist with nginx mapping notes, bidirectional error-code coverage, in-doc code references, required-field columns, endpoint examples, secrets/private IPs) with a failing self-test; document it in the `api-doc-from-code-evidence` skill and the documentation delivery checklist.
 - Add `dns-connectivity-triage` for layered DNS/access triage (direct-IP probe, UDP vs TCP 53, zero-trust /32 routes, DoH lifecycle, rollback and failing verification).
 - Add `casebook-outbound-docs` for casebook inventory/dedup, data-driven generation and sanitized outbound docs with humanizer-zh; extend the `kvm-windows-vm-admin` RDP reference with remote-input negative findings.

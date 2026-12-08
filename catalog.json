@@ -4,11 +4,11 @@
   "name": "Qoder-Optimization",
   "version": "0.3.3"
  },
- "generated": "2026-12-01",
+ "generated": "2026-12-08",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
-  "skill": 151,
-  "script": 188,
+  "skill": 152,
+  "script": 199,
   "command": 14,
   "agent": 2
  },
@@ -3923,6 +3923,7 @@
     "script:cua-cursor-guard.js",
     "script:hook-crash-guard.js",
     "script:image-detail-trigger.js",
+    "script:secret-leak-guard.js",
     "script:tool-payload-guard.js"
    ]
   },
@@ -3943,6 +3944,7 @@
     "script:hook-crash-guard.js",
     "script:huge-output-guard.js",
     "script:risky-match-guard.js",
+    "script:secret-vault-guard.js",
     "script:win-path-guard.js"
    ]
   },
@@ -5033,6 +5035,153 @@
    },
    "source": "agents/runtime-truth-verifier.md",
    "dependencies": []
+  },
+  {
+   "id": "skill:secret-vault",
+   "category": "skill",
+   "name": "secret-vault",
+   "status": "shipped",
+   "tier": "library",
+   "description": "凭据加密 K-V 与占位符回填：本机 AES-256-GCM 存秘密，模型侧只写 {{vault:name}}，执行时由 vault exec 本地回填；PreToolUse 拦截含真实凭据的文件读取与明文 get --reveal，PostToolUse 对已泄露输出发轮换提醒。触发词：凭据管理、密码、token、密钥、secret、vault、占位符、回填、防泄露、脱敏、convert、redact。不用于云扫描（→security-scan）与认证失败锁库（→db-credential-auth-lock-safety）。",
+   "source": "skills/secret-vault",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": [
+    "script:prompt-secret-guard.js",
+    "script:secret-leak-guard.js",
+    "script:secret-patterns.cjs",
+    "script:secret-vault-guard.js",
+    "script:secret-vault.cjs"
+   ]
+  },
+  {
+   "id": "script:secret-vault.cjs",
+   "category": "script",
+   "name": "secret-vault.cjs",
+   "status": "shipped",
+   "source": "scripts/secret-vault.cjs",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:client-root.js"
+   ]
+  },
+  {
+   "id": "script:secret-patterns.cjs",
+   "category": "script",
+   "name": "secret-patterns.cjs",
+   "status": "shipped",
+   "source": "scripts/secret-patterns.cjs",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": []
+  },
+  {
+   "id": "script:secret-vault-guard.js",
+   "category": "script",
+   "name": "secret-vault-guard.js",
+   "status": "shipped",
+   "source": "scripts/secret-vault-guard.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:client-root.js",
+    "script:hook-crash-guard.js",
+    "script:secret-patterns.cjs",
+    "script:secret-vault.cjs"
+   ]
+  },
+  {
+   "id": "script:secret-leak-guard.js",
+   "category": "script",
+   "name": "secret-leak-guard.js",
+   "status": "shipped",
+   "source": "scripts/secret-leak-guard.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:client-root.js",
+    "script:hook-crash-guard.js",
+    "script:secret-patterns.cjs",
+    "script:secret-vault.cjs"
+   ]
+  },
+  {
+   "id": "script:prompt-secret-guard.js",
+   "category": "script",
+   "name": "prompt-secret-guard.js",
+   "status": "shipped",
+   "source": "scripts/prompt-secret-guard.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:client-root.js",
+    "script:hook-crash-guard.js",
+    "script:secret-patterns.cjs",
+    "script:secret-vault.cjs"
+   ]
+  },
+  {
+   "id": "script:secret-vault.test.js",
+   "category": "script",
+   "name": "secret-vault.test.js",
+   "status": "shipped",
+   "source": "scripts/secret-vault.test.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:secret-vault.cjs"
+   ]
+  },
+  {
+   "id": "script:secret-vault-guard.test.js",
+   "category": "script",
+   "name": "secret-vault-guard.test.js",
+   "status": "shipped",
+   "source": "scripts/secret-vault-guard.test.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:secret-vault-guard.js",
+    "script:secret-vault.cjs"
+   ]
+  },
+  {
+   "id": "script:secret-leak-guard.test.js",
+   "category": "script",
+   "name": "secret-leak-guard.test.js",
+   "status": "shipped",
+   "source": "scripts/secret-leak-guard.test.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:secret-leak-guard.js",
+    "script:secret-vault.cjs"
+   ]
+  },
+  {
+   "id": "script:prompt-secret-guard.test.js",
+   "category": "script",
+   "name": "prompt-secret-guard.test.js",
+   "status": "shipped",
+   "source": "scripts/prompt-secret-guard.test.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:prompt-secret-guard.js",
+    "script:secret-vault.cjs"
+   ]
   }
  ],
  "statusLegend": {

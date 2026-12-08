@@ -6,6 +6,7 @@ function dependenciesFor(root, entry) {
   // First-party workflows name installed helpers, rather than shipping another
   // private copy inside the skill. Selecting the workflow includes its runtime.
   const skillRuntime = {
+    'skill:secret-vault': ['script:secret-vault.cjs', 'script:secret-patterns.cjs', 'script:secret-vault-guard.js', 'script:secret-leak-guard.js', 'script:prompt-secret-guard.js'],
     'skill:parallel-orchestration': ['script:parallel-context.cjs', 'script:parallel-plan.cjs', 'script:parallel-write.cjs'],
     'skill:concurrent-edit-attribution-check': ['script:backup-file.js'],
     'skill:production-readiness-audit': ['script:readiness-report-check.cjs'],

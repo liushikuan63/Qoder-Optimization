@@ -27,6 +27,7 @@ const GUARDS = [
   { name: 'auth-lock-guard', file: path.join(__dirname, 'auth-lock-guard.js'), args: [], matcher: /^Bash$|mcp_call|mcp__dbhub__.*/ },
   { name: 'attempt-lock-guard', file: path.join(__dirname, 'attempt-lock-guard.js'), args: [], matcher: /^Bash$/ },
   { name: 'tool-payload-guard', file: path.join(__dirname, 'tool-payload-guard.js'), args: [], matcher: /^Bash$|^Read$|^Agent$|^Task$|mcp_call/ },
+  { name: 'secret-leak-guard', file: path.join(__dirname, 'secret-leak-guard.js'), args: [], matcher: /^Bash$|^Read$|mcp_call/ },
   { name: 'image-detail-trigger', file: path.join(__dirname, 'image-detail-trigger.js'), args: [], matcher: /^Read$/ },
 ];
 

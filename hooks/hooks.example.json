@@ -3,7 +3,8 @@
     "UserPromptSubmit": [
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/rules-reminder.js\" --client-root \"<客户端目录>\" --workflow-mode model", "timeout": 10 } ] },
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/session-budget.js\"", "timeout": 10 } ] },
-    { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/fact-ledger.cjs\" --hook", "timeout": 10 } ] }
+    { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/fact-ledger.cjs\" --hook", "timeout": 10 } ] },
+    { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/prompt-secret-guard.js\"", "timeout": 10 } ] }
     ],
     "Stop": [
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/evolution-capture.cjs\"", "timeout": 20 } ] },
@@ -14,6 +15,7 @@
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/session-budget.js\"", "timeout": 10 } ] }
     ],
     "PreToolUse": [
+    { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/secret-vault-guard.js\"", "timeout": 10 } ] },
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/edit-guard.js\"", "timeout": 10 } ] },
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/huge-output-guard.js\"", "timeout": 10 } ] },
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/commit-scope-guard.js\"", "timeout": 10 } ] },
@@ -26,6 +28,7 @@
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/auth-lock-guard.js\"", "timeout": 10 } ] },
     { "matcher": "^Bash$", "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/attempt-lock-guard.js\"", "timeout": 10 } ] },
     { "matcher": "^Bash$|^Read$|^Agent$|^Task$|mcp_call", "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/tool-payload-guard.js\"", "timeout": 10 } ] },
+    { "matcher": "^Bash$|^Read$|mcp_call", "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/secret-leak-guard.js\"", "timeout": 10 } ] },
     { "matcher": "^Read$", "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/image-detail-trigger.js\"", "timeout": 10 } ] }
     ]
   }

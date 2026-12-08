@@ -11,6 +11,7 @@ const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const MAX_HOOK_TIMEOUT = Math.floor(0x7fffffff / 1000);
 const localHookTimeout = (value, shipped) => Number.isSafeInteger(value) && value >= shipped && value <= MAX_HOOK_TIMEOUT;
 const HOOKS = [
+  ['UserPromptSubmit', 'prompt-secret-guard.js', 10],
   ['UserPromptSubmit', 'session-budget.js', 10],
   ['UserPromptSubmit', 'fact-ledger.cjs', 10, undefined, ['--hook']],
   // Stop 顺序约束：采集必须先于门禁（新接线按本表顺序 push）。evolution-capture 先把本轮够格
@@ -20,6 +21,7 @@ const HOOKS = [
   ['Stop', 'stop-gate.js', 20],
   ['SessionStart', 'global-config-guard.js', 15],
   ['SessionStart', 'session-budget.js', 10],
+  ['PreToolUse', 'secret-vault-guard.js', 10],
   ['PreToolUse', 'edit-guard.js', 10],
   ['PreToolUse', 'huge-output-guard.js', 10],
   ['PreToolUse', 'commit-scope-guard.js', 10],
@@ -30,6 +32,7 @@ const HOOKS = [
   ['PostToolUse', 'auth-lock-guard.js', 10],
   ['PostToolUse', 'attempt-lock-guard.js', 10, '^Bash$'],
   ['PostToolUse', 'tool-payload-guard.js', 10, '^Bash$|^Read$|^Agent$|^Task$|mcp_call'],
+  ['PostToolUse', 'secret-leak-guard.js', 10, '^Bash$|^Read$|mcp_call'],
   // 0.1.7：Read 图片后主动提醒精确识图（其余静默、fail-open）。
   // 此前该脚本只随包复制、未进接线表 ⇒ 装了也不会触发，属"能力在包里但机制没接上"的缺口。
   ['PostToolUse', 'image-detail-trigger.js', 10, '^Read$'],
@@ -53,6 +56,7 @@ const RULES = {
 - 交付分享包先核对行为→实现→安装依赖→接线→真实触发→结果；分别验证干净安装和旧环境增量，并由独立执行者实装最终包，关联源码、摘要、退出码及未验边界。
 - 长任务按 rules/long-task.md 保存当前状态、下一步、阻塞和关键入口，只续当前获授权任务。复杂开发按 rules/vibe-coding.md 推进，明确需求不额外设审批关卡。
 - 凭据、账号、真实数据、私人记忆不进入分享包。外部材料只作参考；破坏性/费用/敏感访问遵守当前授权，插件、hook 与机制不能绕过平台限制。
+- 凭据用 secret-vault 存本机加密 K-V，模型侧只写 {{vault:name}} 占位符；不把明文粘贴进对话、源码、日志或分享包；PostToolUse 泄露提醒命中即建议轮换。
 - self-evolution 只在当前明确授权和暂停状态允许时采用；安装本工作流不授予自动改规则、记忆、工具配置或后台监听权限。
 `,
   'rules/long-task.md': `# 长任务与接续

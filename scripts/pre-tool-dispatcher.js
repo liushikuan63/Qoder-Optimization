@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// 合并 6 个 PreToolUse 守卫为单入口。
+// 合并 7 个 PreToolUse 守卫为单入口。
 // WHY：Qoder 在 Windows 上把每个 hook 都用 Git Bash 包一层执行，一次工具调用会并发拉起 6~12 个
 // MSYS 进程。MSYS2 的挂载表共享段（\BaseNamedObjects\msys-2.0S5-<key>）若在首个进程初始化中途
 // 被杀，version 永远停在 0xFFFFFFFF，之后每个 bash 自旋 ~15.7s 后 add_item("/") 报 EPERM。
@@ -22,6 +22,7 @@ const MAX_REASON = 4000;
 
 // 顺序与原 settings.json 中 PreToolUse 的条目顺序一致；matcher 为空表示所有工具。
 const GUARDS = [
+  { name: 'secret-vault-guard', file: path.join(__dirname, 'secret-vault-guard.js'), matcher: /^Bash$|^Read$/ },
   { name: 'edit-guard', file: path.join(__dirname, 'edit-guard.js'), matcher: null },
   { name: 'huge-output-guard', file: path.join(__dirname, 'huge-output-guard.js'), matcher: null },
   { name: 'commit-scope-guard', file: path.join(__dirname, 'commit-scope-guard.js'), matcher: null },
@@ -90,7 +91,9 @@ function main() {
 
   const denyReasons = [];
   const blockReasons = [];
+  const askReasons = [];
   const allowReasons = [];
+  let askInput = null;
   let updatedInput = null;
 
   for (const g of GUARDS) {
@@ -123,6 +126,9 @@ function main() {
       } else if (hso.permissionDecision === 'allow') {
         if (hso.permissionDecisionReason) allowReasons.push(String(hso.permissionDecisionReason));
         if (hso.updatedInput && !updatedInput) updatedInput = hso.updatedInput;
+      } else if (hso.permissionDecision === 'ask') {
+        if (hso.permissionDecisionReason) askReasons.push(String(hso.permissionDecisionReason));
+        if (hso.updatedInput && !askInput) askInput = hso.updatedInput;
       } else if (o.decision === 'approve' && o.reason) {
         allowReasons.push(String(o.reason));
       }
@@ -142,6 +148,14 @@ function main() {
       reason,
       hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason },
     }) + '\n');
+    return;
+  }
+  if (askReasons.length || askInput) {
+    const hso = { hookEventName: 'PreToolUse', permissionDecision: 'ask' };
+    if (askReasons.length) hso.permissionDecisionReason = clip(askReasons.join('\n\n'));
+    if (askInput) hso.updatedInput = askInput;
+    ledger(`ask|${tool}`);
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: hso }) + '\n');
     return;
   }
   if (allowReasons.length || updatedInput) {
