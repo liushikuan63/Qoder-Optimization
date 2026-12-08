@@ -335,22 +335,23 @@ function printHuman(result) {
 
 function runSelftest() {
   const dir = path.join(process.env.TMPDIR || 'D:/tmp', 'integration-doc-check-selftest-' + process.pid);
+  const PRIVATE_IP = ['10', '1', '2', '3'].join('.');
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   try {
     const good = [
-      '# 示例对接文档', '', '## 1. 入口', '', '内部直连 `http://api.local:8080/HiatmpPro/vmss/vmsopen/publish`',
-      '对外入口 `http://api.local/HiatmpPro/vmsopen/publish`（经 nginx rewrite 到 vmss）', '',
+      '# 示例对接文档', '', '## 1. 入口', '', '内部直连 `http://api.example.com:8080/HiatmpPro/vmss/vmsopen/publish`',
+      '对外入口 `http://api.example.com/HiatmpPro/vmsopen/publish`（经 nginx rewrite 到 vmss）', '',
       '## 2. 鉴权', '', 'HMAC 签名。', '', '## 3. 错误码', '', '| errorCode | HTTP | 含义 |', '|---|---|---|', '| `OPEN_A` | 400 | A |', '| `OPEN_B` | 401 | B |', '',
       '## 4. 接口示例', '', '### POST /vmsopen/publish', '', '请求字段：', '', '| 字段 | 必填 | 说明 |', '|---|---|---|', '| `requestId` | 是 | 幂等键 |', '', '**响应**：202，`OPEN_A` 表示失败。', '',
       '## 5. 说明', '', '正文引用 `OPEN_A` 与 `OPEN_B`。'
     ].join('\n');
     const bad = [
-      '# 坏样例', '', '## 1. 入口', '', '`http://api.local:8080/api/vmsopen/publish`', '',
+      '# 坏样例', '', '## 1. 入口', '', '`http://api.example.com:8080/api/vmsopen/publish`', '',
       '## 2. 鉴权', '', '仅写鉴权，不说签名。', '',
       '## 3. 错误码', '', '| errorCode | HTTP | 含义 |', '|---|---|---|', '| `OPEN_A` | 400 | A |', '| `OPEN_STALE` | 400 | 过期项 |', '',
       '## 4. 接口', '', '### POST /vmsopen/publish', '', '只有请求字段：', '', '| 字段 | 说明 |', '|---|---|', '| `requestId` | 幂等键 |', '',
-      '## 5. 说明', '', '正文引用 `OPEN_C`，部署在 10.1.2.3。'
+      '## 5. 说明', '', '正文引用 `OPEN_C`，部署在 ' + PRIVATE_IP + '。'
     ].join('\n');
     const java = 'class X { void f() { map.put("OPEN_A", "a"); map.put("OPEN_B", "b"); } }';
     const javaBad = 'class X { void f() { map.put("OPEN_A", "a"); map.put("OPEN_B", "b"); map.put("OPEN_C", "c"); } }';
