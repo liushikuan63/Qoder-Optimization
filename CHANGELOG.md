@@ -6,6 +6,14 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-08
+
+### 中文摘要
+- 强化 `create-verification-skill`：增加源码变更与用户旅程特性地图的漂移核对、按变更范围实测、文档与 harness 修正后的复验及明确的 clean/updated/blocked 结果；不为内部改动触发全量验收，也不新增周期任务。
+
+### English Summary
+- Strengthen `create-verification-skill` with source-to-user-journey map drift checks, change-scoped live verification, re-runs after confirmed documentation or harness fixes, and explicit clean/updated/blocked outcomes. Internal-only changes do not trigger a full application audit, and no scheduled task is added.
+
 ## [0.3.4] - 2026-12-08
 
 ### 中文摘要

@@ -1,4 +1,4 @@
-# Qoder-Optimization - 0.3.4 技能清单
+# Qoder-Optimization - 0.3.5 技能清单
 
 共 157 个源码随包技能：常驻 5 / 按需 152。机器可读版见 skills-manifest.json 与 catalog.json。
 
@@ -27,7 +27,7 @@
 - `continuation-state-audit`（按需）—— Audit continuation queues/goal files before resuming，claimed done vs real artifacts，detect stale items；也核对当前会话交付结论与原始验收逐项对账。Qoder 异常会话恢复（定位会话、最小窗口读取、单次结构化恢复消息、终态回调＝成功判据）。触发：接续/继续上次/看队列/核对上次完成状态/上次说做完了但没生效/交付结论复核/原始验收对账/会话恢复/异常会话。Not for goal tracking/checkpoint writes（→goal-driven-execution）。
 - `counterexample-driven-plan-review`（按需）—— 反例驱动的只读方案审查。触发词：审方案、任务卡、判据反证、关键词假通过、同源证据冒充复核、固定轮数冒充收敛、计划被当成实施授权。用零写入纯函数探针构造正负反例，核对命令适用性、依赖闭包与验收层级，输出收敛后的任务卡。不用于代码实现或正式验收（verify-before-claim）。
 - `coverage-analysis`（按需）—— 覆盖率的正确用法：把覆盖率当找盲区的探针而不是刷数字的目标，区分行/分支/增量覆盖与变异测试的信号强弱，制定门槛与豁免策略，识别为覆盖率写废话测试的反模式，按语言工具链给出采集命令。触发词：覆盖率、coverage、行覆盖、分支覆盖、增量覆盖率、覆盖率门槛、JaCoCo、istanbul。
-- `create-verification-skill`（按需）—— 为项目生成可脚本化验证技能：访谈仓库的 Surface/Run/Drive/Observe/Isolate，产出 verify-<app> 技能（Launch/Doctor/Drive/Evidence/Cleanup/Helpers）与特性地图，并端到端跑通一次后交付。触发词：创建验证技能、项目验收脚本、control skill。
+- `create-verification-skill`（按需）—— 为项目创建或维护可脚本化验证技能：基于真实 Surface/Run/Drive/Observe/Isolate 生成 verify-<app>、特性地图和端到端实测，或核对地图与源码漂移并更新验证路径。触发词：创建验证技能、维护验收地图、验证技能漂移、项目验收脚本、control skill。
 - `cross-frame-drag-drop-verification`（按需）—— 跨 iframe/父页与子帧的拖放诊断与验收：先定位拖拽源与投放目标各属哪个 document，观测真实事件轨迹（类型、终点坐标、elementFromPoint），换算父页与 iframe 局部坐标；HTML5 DnD 无法合成时改用 PointerEvent+setPointerCapture，保留只读、区域外释放、Esc 取消负例；端到端验证保存载荷、数据库行、刷新回显与截图。触发词：跨iframe拖放、拖拽不落点、drop 不生效、指针捕获、elementFromPoint、地图图标拖放。
 - `css-design-system`（按需）—— Create or update a CSS design system with tokens, themes, layers, components, and opt-in preview generation.
 - `db-credential-auth-lock-safety`（按需）—— 凭据与防锁号手册：取到口令/token 后先校验不可见字符（CRLF/BOM/零宽/引号残留/占位符/ENC()）再连任何远端；认证失败按同一账号累计满 3 次即停手上报，跨通道合并计数——MCP/psql/JDBC/浏览器/curl 切换不算换目标。已锁定禁止再试一次，不擅自重启；人工解除 node ~/.qoder/scripts/auth-lock-guard.js --clear。触发词：WRONGPASS、535、ORA-28000、invalid attempts、CRLF 密码、凭据校验。

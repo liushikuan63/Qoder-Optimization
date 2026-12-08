@@ -1,6 +1,6 @@
 ---
 name: create-verification-skill
-description: 为项目生成可脚本化验证技能：访谈仓库的 Surface/Run/Drive/Observe/Isolate，产出 verify-<app> 技能（Launch/Doctor/Drive/Evidence/Cleanup/Helpers）与特性地图，并端到端跑通一次后交付。触发词：创建验证技能、项目验收脚本、control skill。
+description: 为项目创建或维护可脚本化验证技能：基于真实 Surface/Run/Drive/Observe/Isolate 生成 verify-<app>、特性地图和端到端实测，或核对地图与源码漂移并更新验证路径。触发词：创建验证技能、维护验收地图、验证技能漂移、项目验收脚本、control skill。
 metadata:
   source: adapted from cursor/plugins pstack (MIT)
 ---
@@ -40,9 +40,17 @@ metadata:
 
 端到端跑一次：Launch → Doctor → Drive 一个特性 → Evidence → Cleanup。清理后确认证据仍在；失败也跑 cleanup，避免遗留进程/端口。生成后重建索引：`node ~/.qoder/scripts/build-skills-index.cjs`。若在替身环境验证，逐条列出真环境不需要或未验证的步骤。
 
-## 5. 维护
+## 5. 维护技能与特性地图
 
-应用变化时更新特性地图并复跑；不自动创建定时任务。
+在用户要求维护验证技能，或本次已授权的产品改动影响了用户可见路径、验证器或特性地图时执行。不要自动创建定时任务，也不要把所有代码改动都扩成全量应用验收。
+
+1. **核对地图**：检查 `features/README.md` 与同目录特性文件，找出缺失、重复、失效或无索引条目。按用户旅程组织，不按代码模块堆清单。
+2. **对照源码变化**：从实际 diff 和入口追踪受影响的用户可见路径，分类为新增、行为变化、移除或内部改动。只有源码路径能证明遗漏时才补列；内部重构不制造新特性。
+3. **选择实测范围**：针对一次功能改动，实测受影响和新增的旅程；用户要求完整维护审计时，覆盖地图中的全部特性。按技能自身的 Launch/Doctor/Drive/Evidence/Cleanup 流程操作，并遵守其单实例或隔离要求。
+4. **修复已证实的漂移**：描述与用户实际操作不符时修正文档；地图遗漏或过期时更新特性文件；验证器无法驱动真实路径时修复其自有 harness，并同步技能中的调用方法。产品行为缺陷记录并报告，不通过改文档把缺陷写成预期行为。
+5. **复验并收尾**：每项已确认的文档或 harness 修正后，重新运行受影响的真实路径一次。重复失败时停止盲目重试，保留失败证据并标为 blocked。无法进入某特性时，记录已尝试的路径及具体前置条件；若地图漏写该前置条件，应一并修正。
+
+结果标为 **clean**（地图与本次范围一致且实测完成）、**updated**（已修正并复验漂移）或 **blocked**（覆盖未完成，列出原因和证据）。只编辑验证技能自己的 `SKILL.md`、`features/` 与 harness 脚本，不在维护过程中修改产品代码。
 
 ## 边界
 

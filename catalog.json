@@ -2,7 +2,7 @@
  "schema": 1,
  "package": {
   "name": "Qoder-Optimization",
-  "version": "0.3.4"
+  "version": "0.3.5"
  },
  "generated": "2026-12-08",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
@@ -310,7 +310,7 @@
    "status": "shipped",
    "tier": "library",
    "aliases": [],
-   "description": "为项目生成可脚本化验证技能：访谈仓库的 Surface/Run/Drive/Observe/Isolate，产出 verify-<app> 技能（Launch/Doctor/Drive/Evidence/Cleanup/Helpers）与特性地图，并端到端跑通一次后交付。触发词：创建验证技能、项目验收脚本、control skill。",
+   "description": "为项目创建或维护可脚本化验证技能：基于真实 Surface/Run/Drive/Observe/Isolate 生成 verify-<app>、特性地图和端到端实测，或核对地图与源码漂移并更新验证路径。触发词：创建验证技能、维护验收地图、验证技能漂移、项目验收脚本、control skill。",
    "source": "skills/create-verification-skill",
    "install": {
     "mode": "copy-skill",

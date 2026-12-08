@@ -7,13 +7,32 @@ const { spawnSync } = require('child_process');
 const { isPublicFile, isDesignAsset } = require('../scripts/pack-share-extras.cjs');
 const { checkRelease, walk } = require('./check-release.js');
 
-function run(command, args, cwd, env = process.env) {
-  const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', timeout: 300000, maxBuffer: 16 * 1024 * 1024 });
-  if (result.error || result.status !== 0) throw new Error(`${path.basename(command)} failed (exit=${result.status}): ${(result.stderr || result.error?.message || result.stdout || '').slice(0, 1000)}`);
+function run(command, args, cwd, env = process.env, encoding = 'utf8') {
+  const result = spawnSync(command, args, { cwd, env, encoding, timeout: 300000, maxBuffer: 16 * 1024 * 1024 });
+  const errorOutput = Buffer.isBuffer(result.stderr) ? result.stderr.toString('utf8') : result.stderr;
+  const standardOutput = Buffer.isBuffer(result.stdout) ? result.stdout.toString('utf8') : result.stdout;
+  if (result.error || result.status !== 0) throw new Error(`${path.basename(command)} failed (exit=${result.status}): ${(errorOutput || result.error?.message || standardOutput || '').slice(0, 1000)}`);
   return result.stdout;
 }
 
 const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+function listZip(zip, cwd) {
+  if (process.platform === 'win32') {
+    const output = run('tar', ['-tf', zip], cwd, process.env, null);
+    return new TextDecoder('gbk').decode(output).trim().split(/\r?\n/);
+  }
+  run('unzip', ['-tqq', zip], cwd);
+  return run('unzip', ['-Z1', zip], cwd).trim().split(/\r?\n/);
+}
+
+function extractZip(zip, destination, cwd) {
+  if (process.platform === 'win32') {
+    run('tar', ['-xf', zip, '-C', destination], cwd);
+    return;
+  }
+  run('unzip', ['-q', zip, '-d', destination], cwd);
+}
 
 function windowsLineEndings(bytes) {
   const out = [];
@@ -25,8 +44,7 @@ function windowsLineEndings(bytes) {
 }
 
 function verifyZip(zip, name, expectedFiles) {
-  run('unzip', ['-tqq', zip], path.dirname(zip));
-  const names = run('unzip', ['-Z1', zip], path.dirname(zip)).trim().split(/\r?\n/);
+  const names = listZip(zip, path.dirname(zip));
   const prefix = name + '/';
   for (const entry of names) {
     if (entry === prefix) continue;
@@ -110,7 +128,7 @@ function buildRelease({ root, tag, dest, ref = tag }) {
       const zip = path.join(temp, assetName);
       run(process.execPath, [path.join(packageDir, 'scripts/pack-folder.js'), directory, zip], temp, { ...process.env, SOURCE_DATE_EPOCH: epoch });
       verifyZip(zip, name, group.files);
-      run('unzip', ['-q', zip, '-d', verification], temp);
+      extractZip(zip, verification, temp);
       const digest = sha256(zip);
       fs.copyFileSync(zip, path.join(dest, assetName), fs.constants.COPYFILE_EXCL);
       fs.writeFileSync(path.join(dest, assetName + '.sha256'), `${digest}  ${assetName}\n`, { flag: 'wx' });
