@@ -65,11 +65,11 @@ function mocked(t, mode) {
   return { result, captured, systemRoot };
 }
 
-test('Windows ACL bridge fences inherited module trees without extending its deadline', t => {
+test('Windows ACL bridge fences inherited module trees with a bounded deadline', t => {
   const { result, captured, systemRoot } = mocked(t, 'success');
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(captured.modulePaths, [['PSModulePath', path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules')]]);
-  assert.equal(captured.timeout, 5000);
+  assert.equal(captured.timeout, 10000);
   assert.ok(!captured.script.includes(SECRET));
   assert.match(captured.script, /\$PSModuleAutoLoadingPreference\s*=\s*'None'/);
 });

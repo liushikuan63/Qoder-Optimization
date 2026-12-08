@@ -6,6 +6,16 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-08
+
+### 中文摘要
+- 修复 Windows 发布门禁：改用仓库内 ZIP 解析器完成完整性检查、文件清单读取和安全解包，避免依赖 `tar` 对 ZIP 条目名的解析行为。
+- Windows MCP 开关的安全描述符子进程仍然失败关闭且不重放，将有界等待从 5 秒调整为 10 秒，覆盖两次 CI 实测超过 5 秒的 PowerShell 冷启动。
+
+### English Summary
+- Use the repository's ZIP parser for integrity checks, file listing and safe extraction on Windows, avoiding dependence on `tar` ZIP filename parsing.
+- Keep Windows MCP ACL checks fail-closed and non-retrying, while raising the bounded PowerShell deadline from 5 to 10 seconds to cover two observed CI cold starts just over five seconds.
+
 ## [0.3.5] - 2026-12-08
 
 ### 中文摘要
@@ -797,7 +807,10 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.5...v0.3.6
+[0.3.5]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.4...v0.3.5
+[0.3.4]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.0...v0.3.1

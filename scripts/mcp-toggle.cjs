@@ -12,6 +12,7 @@ const USAGE = '用法：node mcp-toggle.cjs [--list | --enable <name> | --disabl
 const HINT = '改后需 /mcp reload 或新会话/重启生效；本脚本不能卸载当前会话已加载的工具。';
 const WRITE_BOUNDARY = '--both 是逐文件原子替换，不是跨文件原子事务；非协作写者仍有最后检查至 rename/unlink 的 TOCTOU 窗口。失败仅条件回滚本次仍拥有的文件。';
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+const WINDOWS_SECURITY_TIMEOUT_MS = 10000;
 
 function safeError(message, conflict = false) {
   const error = new Error(message);
@@ -119,7 +120,7 @@ function windowsSecurity(file, copy) {
   const started = Date.now();
   const result = spawnSync(path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), [
     '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', SECURITY_COMMAND,
-  ], { encoding: 'utf8', timeout: 5000, maxBuffer: 256 * 1024, windowsHide: true, env });
+  ], { encoding: 'utf8', timeout: WINDOWS_SECURITY_TIMEOUT_MS, maxBuffer: 256 * 1024, windowsHide: true, env });
   // 不转发子进程错误或描述符；权限不足/复制后不等价均安全拒绝，不降级继承 ACL。
   const encoded = (result.stdout || '').trim();
   if (result.error || result.status !== 0 || !encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
@@ -128,7 +129,7 @@ function windowsSecurity(file, copy) {
       (Number.isInteger(result.status) && result.status !== 0 ? 'PROCESS_EXIT' : result.status === 0 ? 'PROCESS_OUTPUT' : 'PROCESS_ERROR');
     const phase = [...String(result.stderr || '').matchAll(/^MCP_SECURITY_PHASE=(bootstrap|decode|read|copy|verify|encode)\r?$/gm)].at(-1)?.[1] || 'unknown';
     const signal = ['SIGTERM', 'SIGKILL', 'SIGINT', 'SIGBREAK'].includes(result.signal) ? result.signal : 'none';
-    const diagnostic = `code=${code}; phase=${phase}; status=${Number.isInteger(result.status) ? result.status : 'none'}; signal=${signal}; elapsedMs=${Date.now() - started}; timeoutMs=5000`;
+    const diagnostic = `code=${code}; phase=${phase}; status=${Number.isInteger(result.status) ? result.status : 'none'}; signal=${signal}; elapsedMs=${Date.now() - started}; timeoutMs=${WINDOWS_SECURITY_TIMEOUT_MS}`;
     throw safeError(`Windows 安全描述符${copy ? '复制/核验' : '读取'}失败（${diagnostic}），拒绝继续：${file}`, result.status === 2);
   }
   const descriptor = Buffer.from(encoded, 'base64').toString('utf8');

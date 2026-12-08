@@ -8,7 +8,7 @@ const { spawnSync } = require('child_process');
 const { metadataFor, isPublicFile, PUBLIC_PATHS } = require('../scripts/pack-share-extras.cjs');
 const { searchEntries } = require('../scripts/pkg-catalog.cjs');
 const { checkRelease, walk } = require('./check-release.js');
-const { buildRelease, verifyZip, windowsLineEndings, sha256 } = require('./build-release.js');
+const { buildRelease, verifyZip, extractZip, windowsLineEndings, sha256 } = require('./build-release.js');
 const { publishRelease } = require('./publish-release.js');
 const source = path.resolve(__dirname, '..');
 
@@ -54,13 +54,6 @@ function fixture() {
   };
   refresh();
   return { base, root, home, put, exec, refresh, close: () => fs.rmSync(base, { recursive: true, force: true }) };
-}
-
-function extractZip(f, zip, destination) {
-  fs.mkdirSync(destination, { recursive: true });
-  const command = process.platform === 'win32' ? 'tar' : 'unzip';
-  const args = process.platform === 'win32' ? ['-xf', zip, '-C', destination] : ['-q', zip, '-d', destination];
-  return f.exec(command, args);
 }
 
 function withFixture(body) {
@@ -492,11 +485,11 @@ test('design assets split without weakening core-only metadata or the archive un
   assert.deepEqual(evidence.artifacts[1].files, ['skills/design-taste-frontend/assets/LICENSE.txt', 'skills/design-taste-frontend/assets/photos/sample.webp', 'skills/design-taste-frontend/assets/system.css']);
   assert.equal(require('./verify-delivery.js').verifyDelivery(evidence, dest).verified, true);
   const core = path.join(f.base, 'core-only');
-  assert.equal(extractZip(f, path.join(dest, evidence.package + '.zip'), core).status, 0);
+  extractZip(path.join(dest, evidence.package + '.zip'), core);
   const coreRoot = path.join(core, evidence.package);
   assert.equal(fs.existsSync(path.join(coreRoot, 'skills/design-taste-frontend/assets')), false);
   assert.deepEqual(checkRelease(coreRoot, 'v0.0.2').problems, []);
-  assert.equal(extractZip(f, path.join(dest, evidence.package + '-design-assets.zip'), core).status, 0);
+  extractZip(path.join(dest, evidence.package + '-design-assets.zip'), core);
   assert.deepEqual(metadataFor(coreRoot).manifest, before.manifest);
   assert.deepEqual(checkRelease(coreRoot, 'v0.0.2').problems, []);
   const collision = path.join(f.base, 'collision');
