@@ -6,6 +6,8 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-08
+
 ### 中文摘要
 - 敏感信息防护从凭据扩展到通用 PII（手机号/证件号/银行卡/邮箱）与自定义敏感词：Read 命中时返回**脱敏副本**（占位符，可回填），Write/Edit 落盘前把 `{{vault:name}}` 回填为原值，新增 `filter`（输出脱敏）与 `rehydrate`（本机回填展示）、`mask add/list/rm`（敏感词表）；如实标注聊天正文与 MCP 返回无法事后改写的平台边界。
 - 新增 `prompt-secret-guard.js`（UserPromptSubmit）：用户会话消息命中真实凭据形态时**静默存入本机加密库**（同值复用键名）并只回一句说明（提示后续用 `{{vault:name}}`），不回显明文、不弹窗；本地配置文件中的明文由 `secret-vault-guard.js` 读取拦截后**弹窗**让用户选择迁移方式（加密库 `convert` / 环境变量 `env-set` / 暂不迁移）。

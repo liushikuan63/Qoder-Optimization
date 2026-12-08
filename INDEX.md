@@ -1,4 +1,4 @@
-# Qoder-Optimization - 0.3.3
+# Qoder-Optimization - 0.3.4
 
 ## 分享包索引（按需加装）
 

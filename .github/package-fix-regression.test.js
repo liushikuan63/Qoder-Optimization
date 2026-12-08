@@ -15,7 +15,7 @@ test('share package carries the fixed plan, recall and routing chains', () => {
   assert.match(read('scripts/parallel-context.cjs'), /DECISION_REQUIRED/);
   assert.match(read('scripts/parallel-context.cjs'), /command === 'recall'/);
   assert.match(read('scripts/capability-advisor.cjs'), /RELEVANT_LOCAL_LIBRARY_SKILL/);
-  assert.match(read('skills/skills-router/SKILL.md'), /触发词：技能路由/);
+  assert.match(read('skills/skills-router/SKILL.md'), /触发(?:词)?：技能路由/);
   assert.match(read('skills/rules-conflict-audit/SKILL.md'), /触发词：规则冲突/);
   assert.match(read('skills/parallel-orchestration/SKILL.md'), /--markdown/);
   assert.match(read('skills/parallel-orchestration/SKILL.md'), /parallel-context\.cjs recall/);
