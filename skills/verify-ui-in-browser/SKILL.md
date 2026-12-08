@@ -1,6 +1,6 @@
 ---
 name: verify-ui-in-browser
-description: "前台真实运行验收：网页/客户端/小程序/小游戏/App 必须真跑、实际操作并截图比对，单测/构建不算。网页用真实浏览器走完整路径与负向用例，SPA fallback 核 content-type；小程序/小游戏用开发者工具，App 用模拟器/真机，客户端截窗口。含四向内缩、布局塌陷、图标缺字（tofu/方框叉＝静态资源被答成 200 text/html）、报错刷屏的可失败判据与量测 harness。触发：前端验收、UI 验证、打开界面、dev server、playwright、矮屏、滚动条、贴边、内缩、布局塌陷、图标不显示。"
+description: "触发：前端验收、UI 验证、打开界面、dev server、playwright、矮屏、滚动条、贴边、内缩、布局塌陷、图标不显示。前台真实运行验收：网页/客户端/小程序/小游戏/App 必须真跑、实际操作并截图比对，单测/构建不算；网页用真实浏览器走完整路径与负向用例，SPA fallback 核 content-type，小程序/游戏用开发者工具，App 用模拟器/真机，客户端截窗口。含图标缺字（tofu＝静态资源被答成 200 text/html）等可失败判据。"
 ---
 
 # 前台真实运行验收
