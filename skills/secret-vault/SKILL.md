@@ -1,6 +1,6 @@
 ---
 name: secret-vault
-description: "凭据与敏感信息防泄露：本机 AES-256-GCM 存秘密，模型侧只用 {{vault:name}} 占位符；Read 自动返回脱敏副本（手机号/证件/邮箱/自定义敏感词），命令与写文件时本机回填，输出可经 filter 脱敏；PreToolUse 拦明文直显与裸读，PostToolUse 对已泄露输出提醒。触发词：凭据管理、密码、token、密钥、secret、vault、占位符、回填、脱敏、敏感信息、PII、防泄露、convert、redact、filter。不用于云扫描（→security-scan）与认证失败锁库（→db-credential-auth-lock-safety）。"
+description: "凭据与敏感信息防泄露：本机 AES-256-GCM 存秘密，模型侧只用 {{vault:name}} 占位符；Read 自动返回脱敏副本（手机号/证件/邮箱/自定义敏感词），命令与写文件时本机回填，输出可经 filter 脱敏；PreToolUse 拦明文直显与裸读，PostToolUse 对已泄露输出提醒。触发词：凭据管理、密码、token、密钥、secret、vault、占位符、脱敏、敏感信息、PII、防泄露、convert、redact、filter。不用于云扫描（→security-scan）与认证失败锁库（→db-credential-auth-lock-safety）。"
 ---
 
 # secret-vault：凭据只在本机，模型只见占位符
