@@ -6,6 +6,18 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-08
+
+### 中文摘要
+- 发布 v0.3.7，承接 v0.3.6 已合入并通过双平台门禁的 Windows ZIP 安全解包与 MCP ACL 有界等待修复。
+- v0.3.6 的远端 tag 摘要缺失，发布门禁因此没有创建 Release；本版本补齐可验证的正式发布，并保留已推送的 v0.3.6 tag 原样。
+- 本版本更新发布标识与版本文档，运行时代码和 v0.3.6 指向的功能修复相同。
+
+### English Summary
+- Release the Windows ZIP safety and bounded MCP ACL wait fixes from v0.3.6 under v0.3.7 after they passed both platform gates.
+- The v0.3.6 tag annotation lacked its required summary, so the release gate did not create a Release. This version supplies a verifiable release while preserving the pushed v0.3.6 tag.
+- This release updates version and publication metadata. Its runtime code contains the same fixes as v0.3.6.
+
 ## [0.3.6] - 2026-12-08
 
 ### 中文摘要
@@ -807,7 +819,8 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.6...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.7...HEAD
+[0.3.7]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.3...v0.3.4
