@@ -107,6 +107,21 @@
    "aliases": []
   },
   {
+   "id": "skill:benign-request-triage",
+   "category": "skill",
+   "name": "benign-request-triage",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "疑似敏感请求分诊：开发任务出现战争、暴力、犯罪、武器、迁移、爬取等词、被模型或审查判为敏感时，先按意图、语境、操作性分诊——虚构创作（游戏、小说、影视）、历史/教育/新闻/艺术、正当工程工具（ETL、数据迁移、公开数据爬虫、安全研究）一律按原任务放行，明确虚构不加免责声明；只有真实世界伤害的操作性帮助才拒绝或安全完成（说边界+给可行部分）；平台级拦截如实说明无法绕过。触发词：敏感词、误拒、拒答、内容审查、战争题材、游戏剧情、ETL、数据迁移工具。",
+   "source": "skills/benign-request-triage",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
+  },
+  {
    "id": "skill:better-typography",
    "category": "skill",
    "name": "better-typography",

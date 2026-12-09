@@ -14,6 +14,7 @@
 - `async-python-patterns`（按需）—— Master Python asyncio, concurrent programming, and async/await patterns for high-performance applications. Use when building async APIs, concurrent systems, or I/O-bound applications requiring non-blocking operations.
 - `audit-ci-cost-levers`（按需）—— 按真实workflow、run/job/step样本评估GitHub Actions缓存、路径过滤、并发取消、runner与推送频率的收益和代价。区分挂钟时长、计算使用量与费用，沿门禁输入闭包验证；不以零步骤或日志缺失直接判配额。
 - `awesome-design-md`（按需）—— 74 份来自真实产品网站的 DESIGN.md 设计系统文档库（Apple / Stripe / Linear / Vercel / Notion 等）。当用户要「做成 XX 那样」、要设计语言或视觉方向（极简、暗黑电影感、编辑风、复古、奢华），或写前端前需要具体 design token（配色、字号、间距、圆角、阴影、组件规格）时使用。
+- `benign-request-triage`（按需）—— 疑似敏感请求分诊：开发任务出现战争、暴力、犯罪、武器、迁移、爬取等词、被模型或审查判为敏感时，先按意图、语境、操作性分诊——虚构创作（游戏、小说、影视）、历史/教育/新闻/艺术、正当工程工具（ETL、数据迁移、公开数据爬虫、安全研究）一律按原任务放行，明确虚构不加免责声明；只有真实世界伤害的操作性帮助才拒绝或安全完成（说边界+给可行部分）；平台级拦截如实说明无法绕过。触发词：敏感词、误拒、拒答、内容审查、战争题材、游戏剧情、ETL、数据迁移工具。
 - `better-typography`（按需）—— 排版与字体（typography / 字号 / 行高）：字阶、间距、字体选择与可变字体、换行与截断、标点、表单与链接细节，附 CSS/Tailwind 速查表与国际化注意。用于文字渲染与排版评审/精修；不用于整体视觉风格或布局重构。
 - `better-ui`（按需）—— 视觉精修（polish / UI 细节）：圆角、视觉对齐、阴影层级、图标与图标切换、微交互与动效、滚动条视觉语言，给精确数值及 CSS/Tailwind/Motion 写法；含 reduced-motion、性能与 RTL。用于界面「不够精致」的打磨与评审；不用于信息架构或交互流程设计。
 - `blast-radius`（按需）—— 小改动影响面评估：找出“这改动之所以安全”的唯一事实并按证据阶梯推进（指到行→走通失败路径→真跑脚本→应用复现），列出 grep 看不到的风险并给 file:line、可能性与代价；证明脚本必须真跑。触发词：影响面、可能破坏什么、blast radius。
