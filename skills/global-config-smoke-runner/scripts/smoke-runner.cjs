@@ -4,7 +4,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 
 const HOME = process.env.HOME || process.env.USERPROFILE || os.homedir();
 const argv = process.argv.slice(2);
@@ -26,9 +26,11 @@ const SCRIPTS = process.env.SMOKE_SCRIPTS_DIR
 const ONLY = String(valueOf('--only', '')).toLowerCase();
 const TESTS_ONLY = hasFlag('--tests-only');
 const TIMEOUT_MS = Number(valueOf('--timeout-ms', '180000'));
+const CONCURRENCY = Number(valueOf('--concurrency', '1'));
 
 if (!fs.existsSync(SCRIPTS)) stop('scripts dir not found: ' + SCRIPTS);
 if (!Number.isFinite(TIMEOUT_MS) || TIMEOUT_MS < 1000) stop('invalid --timeout-ms');
+if (!Number.isSafeInteger(CONCURRENCY) || CONCURRENCY < 1 || CONCURRENCY > 64) stop('invalid --concurrency: expected an integer between 1 and 64');
 
 const testFiles = fs.readdirSync(SCRIPTS)
   .filter((f) => {
@@ -81,84 +83,133 @@ for (let i = 0; i < argv.length; i++) {
 
 const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '');
 const LOGDIR = fs.mkdtempSync(path.join(os.tmpdir(), 'qoder-smoke-' + stamp + '-'));
-const results = [];
 const safe = (s) => s.replace(/[^A-Za-z0-9_.-]+/g, '_');
 
-for (let i = 0; i < selected.length; i++) {
-  const item = selected[i];
-  const timeoutMs = timeoutOverrides.get(item.name) ?? TIMEOUT_MS;
-  if (item.missing) {
-    console.log(item.name + ' EXIT=MISSING');
-    results.push({ name: item.name, exit: 'MISSING', file: item.missing, ms: 0, timeoutMs, log: '' });
-    continue;
-  }
-  if (item.skip) {
-    console.log(item.name + ' SKIP(' + item.skip + ')');
-    results.push({ name: item.name, exit: 'SKIP', kind: item.skip, ms: 0, timeoutMs, log: '' });
-    continue;
-  }
+const MAX_OUTPUT = 20 * 1024 * 1024;
 
-  const t0 = Date.now();
-  const childEnv = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' };
-  delete childEnv.SMOKE_SCRIPTS_DIR;
-  if (item.checker) childEnv.QODER_HOME = CLIENT_ROOT;
-  else delete childEnv.QODER_HOME;
-  const r = spawnSync(process.execPath, [item.file, ...(item.args || [])], {
-    cwd: SCRIPTS,
-    encoding: 'utf8',
-    timeout: timeoutMs,
-    maxBuffer: 20 * 1024 * 1024,
-    env: childEnv,
+function executeItem(item) {
+  return new Promise((resolve) => {
+    const timeoutMs = timeoutOverrides.get(item.name) ?? TIMEOUT_MS;
+    if (item.missing) {
+      console.log(item.name + ' EXIT=MISSING');
+      return resolve({ name: item.name, exit: 'MISSING', file: item.missing, ms: 0, timeoutMs, log: '' });
+    }
+    if (item.skip) {
+      console.log(item.name + ' SKIP(' + item.skip + ')');
+      return resolve({ name: item.name, exit: 'SKIP', kind: item.skip, ms: 0, timeoutMs, log: '' });
+    }
+
+    const t0 = Date.now();
+    const childEnv = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' };
+    delete childEnv.SMOKE_SCRIPTS_DIR;
+    if (item.checker) childEnv.QODER_HOME = CLIENT_ROOT;
+    else delete childEnv.QODER_HOME;
+    const child = spawn(process.execPath, [item.file, ...(item.args || [])], {
+      cwd: SCRIPTS,
+      env: childEnv,
+      windowsHide: true,
+    });
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+
+    let stdout = '';
+    let stderr = '';
+    let spawnError = null;
+    let timedOut = false;
+    let overflow = false;
+    let settled = false;
+
+    const finish = (code, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const ms = Date.now() - t0;
+      const spawnErrorText = spawnError ? '\n--- spawn error ---\n' + [spawnError.code, spawnError.message].filter(Boolean).join(' ') : '';
+      const signalText = signal ? '\n--- signal ---\n' + signal : '';
+      const output = stdout + (stderr ? '\n--- stderr ---\n' + stderr : '') + spawnErrorText + signalText;
+      const logFile = path.join(LOGDIR, safe(item.name) + '.log');
+      fs.writeFileSync(logFile, '# ' + item.name + '\n# exit=' + code + ' ms=' + ms + ' timeoutMs=' + timeoutMs + '\n\n' + output + '\n', 'utf8');
+
+      let exit;
+      if (timedOut) exit = 'TIMEOUT';
+      else if (code === null || overflow) exit = 'CRASH';
+      else exit = code;
+
+      let line = item.name + ' EXIT=' + exit;
+      let hits = null;
+      if (item.advisory) {
+        const m = output.match(/未指认=(\d+)/);
+        hits = m ? Number(m[1]) : null;
+        line += ' ADVISORY ' + (hits === null ? 'no-verdict' : '未指认=' + hits);
+      }
+      console.log(line);
+      resolve({ name: item.name, exit, ms, timeoutMs, log: logFile, advisory: !!item.advisory, advisoryHits: hits });
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, timeoutMs);
+
+    const collect = (chunk, target) => {
+      if (stdout.length + stderr.length + chunk.length > MAX_OUTPUT) {
+        overflow = true;
+        child.kill();
+        return target;
+      }
+      return target + chunk;
+    };
+    child.stdout.on('data', (chunk) => { stdout = collect(chunk, stdout); });
+    child.stderr.on('data', (chunk) => { stderr = collect(chunk, stderr); });
+    child.on('error', (error) => { spawnError = error; finish(null, null); });
+    child.on('close', (code, signal) => finish(code, signal));
   });
-  const ms = Date.now() - t0;
-  const spawnError = r.error ? '\n--- spawn error ---\n' + [r.error.code, r.error.message].filter(Boolean).join(' ') : '';
-  const signal = r.signal ? '\n--- signal ---\n' + r.signal : '';
-  const output = String(r.stdout || '') + (r.stderr ? '\n--- stderr ---\n' + String(r.stderr) : '') + spawnError + signal;
-  const logFile = path.join(LOGDIR, safe(item.name) + '.log');
-  fs.writeFileSync(logFile, '# ' + item.name + '\n# exit=' + r.status + ' ms=' + ms + ' timeoutMs=' + timeoutMs + '\n\n' + output + '\n', 'utf8');
-
-  let exit;
-  if (r.error && r.error.code === 'ETIMEDOUT') exit = 'TIMEOUT';
-  else if (r.status === null) exit = 'CRASH';
-  else exit = r.status;
-
-  let line = item.name + ' EXIT=' + exit;
-  let hits = null;
-  if (item.advisory) {
-    const m = output.match(/未指认=(\d+)/);
-    hits = m ? Number(m[1]) : null;
-    line += ' ADVISORY ' + (hits === null ? 'no-verdict' : '未指认=' + hits);
-  }
-  console.log(line);
-  results.push({ name: item.name, exit, ms, timeoutMs, log: logFile, advisory: !!item.advisory, advisoryHits: hits });
 }
 
-const isRed = (r) => r.exit === 'MISSING' || r.exit === 'TIMEOUT' || r.exit === 'CRASH' || (typeof r.exit === 'number' && r.exit !== 0);
-const green = results.filter((r) => r.exit === 0).length;
-const red = results.filter(isRed).length;
-const skip = results.filter((r) => r.exit === 'SKIP').length;
-const advisory = results.filter((r) => r.advisory).length;
+async function main() {
+  const results = new Array(selected.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(CONCURRENCY, selected.length) }, async () => {
+    for (let i = next; i < selected.length; i = next) {
+      next += 1;
+      results[i] = await executeItem(selected[i]);
+    }
+  });
+  await Promise.all(workers);
 
-const summary = { stamp, scripts: SCRIPTS, timeoutMs: TIMEOUT_MS, total: results.length, green, red, skip, advisory, results };
-fs.writeFileSync(path.join(LOGDIR, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', 'utf8');
-const md = [
-  '# Global config smoke',
-  '',
-  '- time: ' + stamp,
-  '- scripts: ' + SCRIPTS,
-  '- total: ' + results.length,
-  '- green: ' + green,
-  '- red: ' + red,
-  '- skip: ' + skip,
-  '- advisory: ' + advisory,
-  '',
-  '| item | exit | ms | timeoutMs | log |',
-  '|---|---|---|---|---|',
-  ...results.map((r) => '| ' + r.name + ' | ' + r.exit + ' | ' + r.ms + ' | ' + r.timeoutMs + ' | ' + (r.log || '') + ' |'),
-  '',
-].join('\n');
-fs.writeFileSync(path.join(LOGDIR, 'summary.md'), md, 'utf8');
+  const isRed = (r) => r.exit === 'MISSING' || r.exit === 'TIMEOUT' || r.exit === 'CRASH' || (typeof r.exit === 'number' && r.exit !== 0);
+  const green = results.filter((r) => r.exit === 0).length;
+  const red = results.filter(isRed).length;
+  const skip = results.filter((r) => r.exit === 'SKIP').length;
+  const advisory = results.filter((r) => r.advisory).length;
 
-console.log('SUMMARY total=' + results.length + ' green=' + green + ' red=' + red + ' skip=' + skip + ' advisory=' + advisory);
-console.log('LOGS ' + LOGDIR);
-process.exit(red ? 1 : 0);
+  const summary = { stamp, scripts: SCRIPTS, timeoutMs: TIMEOUT_MS, concurrency: CONCURRENCY, total: results.length, green, red, skip, advisory, results };
+  fs.writeFileSync(path.join(LOGDIR, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', 'utf8');
+  const md = [
+    '# Global config smoke',
+    '',
+    '- time: ' + stamp,
+    '- scripts: ' + SCRIPTS,
+    '- concurrency: ' + CONCURRENCY,
+    '- total: ' + results.length,
+    '- green: ' + green,
+    '- red: ' + red,
+    '- skip: ' + skip,
+    '- advisory: ' + advisory,
+    '',
+    '| item | exit | ms | timeoutMs | log |',
+    '|---|---|---|---|---|',
+    ...results.map((r) => '| ' + r.name + ' | ' + r.exit + ' | ' + r.ms + ' | ' + r.timeoutMs + ' | ' + (r.log || '') + ' |'),
+    '',
+  ].join('\n');
+  fs.writeFileSync(path.join(LOGDIR, 'summary.md'), md, 'utf8');
+
+  console.log('SUMMARY total=' + results.length + ' green=' + green + ' red=' + red + ' skip=' + skip + ' advisory=' + advisory);
+  console.log('LOGS ' + LOGDIR);
+  process.exit(red ? 1 : 0);
+}
+
+main().catch((error) => {
+  console.error('ERROR ' + (error && error.stack || error));
+  process.exit(2);
+});

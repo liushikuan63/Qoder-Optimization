@@ -1,0 +1,12 @@
+{
+  "updated": "2026-12-09",
+  "note": "Known local-environment reds. Classification only: RED_SUMMARY reports these separately, but any red still exits 1. Entries must come from a real full-suite run at the listed HEAD; remove entries once they go green (stale entries are reported).",
+  "entries": [
+    {
+      "segment": "global",
+      "test": "mcp-toggle.test.js",
+      "reason": "Windows 本机每次 apply 固定 14 次 PowerShell ACL 校验（约 8 秒），全文件约 7 分钟；本地预算 120s 快速失败，CI（CI=true，360s）完整运行并通过",
+      "since": "2026-12-09"
+    }
+  ]
+}

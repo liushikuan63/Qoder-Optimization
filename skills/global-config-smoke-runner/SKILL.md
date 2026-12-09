@@ -49,6 +49,7 @@ node ~/.qoder/skills-library/global-config-smoke-runner/scripts/smoke-runner.cjs
 - `--tests-only`：只跑脚本自测，不跑体检器。
 - `--timeout-ms 300000`：调整所有项的默认超时，未指定时为 180000。
 - `--timeout-for mcp-toggle.test.js=360000`：仅覆盖精确匹配文件名的预算，其他项不变；可重复指定不同测试。文件必须已被枚举且在本次选择范围内；非法值、小于 1000 毫秒、重复或未知文件名会在执行前拒绝。
+- `--concurrency 4`：同时运行 4 个自测项（默认 1，即逐项串行；现役与人工冒烟行为不变）。结果数组、`summary.json` / `summary.md` 仍按枚举顺序输出，单项超时与日志语义不变；并发下单项耗时会略升，时序敏感的项建议保持默认或降低并发。
 
 每项日志及 `summary.json` / `summary.md` 记录实际使用的 `timeoutMs`；超时仍计红，不能以更长预算跳过断言。
 

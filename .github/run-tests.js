@@ -3,9 +3,67 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 const root = path.resolve(__dirname, '..');
+
+function fail(message) {
+  console.error('ERROR ' + message);
+  process.exit(2);
+}
+
+const argv = process.argv.slice(2);
+const valueOf = (flag) => {
+  const index = argv.indexOf(flag);
+  return index >= 0 ? argv[index + 1] : undefined;
+};
+
+// Release gate stays strict: a red segment still exits 1. SUITE_CONCURRENCY only
+// changes how many test files run at once; smoke-runner defaults to serial on its own.
+const concurrency = Number(valueOf('--concurrency') || process.env.SUITE_CONCURRENCY || '4');
+if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 16) {
+  fail('invalid concurrency (--concurrency or SUITE_CONCURRENCY): expected an integer between 1 and 16');
+}
+const ALL_SEGMENTS = ['global', 'skill', 'contracts'];
+let segments = ALL_SEGMENTS;
+const segmentsArg = valueOf('--segments');
+if (segmentsArg !== undefined) {
+  segments = String(segmentsArg).split(',').map((value) => value.trim()).filter(Boolean);
+  const unknown = segments.filter((value) => !ALL_SEGMENTS.includes(value));
+  if (!segments.length || unknown.length) {
+    fail('invalid --segments: expected a comma list of ' + ALL_SEGMENTS.join(',') + (unknown.length ? ' (unknown: ' + unknown.join(',') + ')' : ''));
+  }
+}
+
 const homeParent = process.env.RELEASE_TEST_HOME_PARENT || os.homedir();
+if (process.env.RELEASE_TEST_HOME_PARENT && !fs.existsSync(homeParent)) {
+  fail('RELEASE_TEST_HOME_PARENT does not exist: ' + homeParent);
+}
+if (segments.includes('global')) {
+  const deps = [
+    { dir: path.join(root, 'scripts/convention-runtime/node_modules'), command: 'npm ci --prefix scripts/convention-runtime --ignore-scripts' },
+    { dir: path.join(root, 'skills/office-docs/node_modules'), command: 'npm ci --prefix skills/office-docs --ignore-scripts' },
+  ];
+  const missing = deps.filter((dep) => !fs.existsSync(dep.dir));
+  if (missing.length) {
+    console.error('DEPENDENCY_MISSING: global self-tests need these directories; run from the repo root:');
+    for (const dep of missing) console.error('  ' + dep.command);
+    process.exit(2);
+  }
+}
+const dirty = [];
+if (fs.existsSync(path.join(root, 'node_modules'))) dirty.push('node_modules/');
+let bakCount = 0;
+for (const dir of [root, path.join(root, 'scripts'), path.join(root, 'skills'), path.join(root, 'skills-library')]) {
+  if (!fs.existsSync(dir)) continue;
+  try {
+    bakCount += fs.readdirSync(dir).filter((name) => /\.bak/i.test(name) && fs.statSync(path.join(dir, name)).isFile()).length;
+  } catch {}
+}
+if (bakCount) dirty.push(bakCount + ' *.bak');
+if (dirty.length) {
+  console.log('NOTICE dirty tree (' + dirty.join(', ') + '); hashing tests get slower and may differ from a clean checkout — prefer a clean worktree for release-gate runs');
+}
+
 const home = fs.mkdtempSync(path.join(homeParent, '.qo-release-home-'));
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-release-tests-'));
 const env = {};
@@ -40,36 +98,163 @@ function skillToolTests() {
   }
   return out;
 }
-const testRunner = ['--test', '--test-timeout=180000', '--test-concurrency=1'];
-const checks = [
-  ['global self-tests', [path.join(root, 'skills/global-config-smoke-runner/scripts/smoke-runner.cjs'), '--tests-only', '--timeout-for', 'mcp-toggle.test.js=360000']],
-  ['skill tool self-tests', [...testRunner, ...skillToolTests()]],
-  ['release, suggestion, scan and tiering contracts', [...testRunner, ...firstPartyTests('.github', ['.test.js'])]],
-];
-let failures = 0;
-try {
-  console.log('Runtime ' + process.version + '; isolated HOME and temp; no live client configuration inherited');
-  for (const [name, args] of checks) {
-    // 三个套件都是聚合跑（node --test / smoke-runner 自带逐文件超时）；整批再设 9 分钟上限会让后面的文件被静默跳过。
-    const result = spawnSync(process.execPath, args, { cwd: root, env, stdio: 'inherit', timeout: 0 });
-    console.log(`${name} EXIT=${result.status === null ? 'TIMEOUT/CRASH' : result.status}`);
-    if (result.status !== 0) {
-      failures++;
-      if (name === 'global self-tests') for (const dir of fs.readdirSync(temp).filter(dir => dir.startsWith('qoder-smoke-'))) {
-        const summary = path.join(temp, dir, 'summary.json');
-        if (!fs.existsSync(summary)) continue;
-        try {
-          for (const item of JSON.parse(fs.readFileSync(summary, 'utf8')).results.filter(item => item.exit !== 0 && item.exit !== 'SKIP' && item.log)) {
-            const relative = path.relative(fs.realpathSync(temp), fs.realpathSync(item.log));
-            if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('diagnostic log escaped the isolated directory');
-            console.error(`DIAGNOSTIC ${item.name}\n${fs.readFileSync(item.log, 'utf8').slice(0, 12000)}`);
+const testRunner = ['--test', '--test-timeout=180000', '--test-concurrency=' + concurrency];
+// mcp-toggle 每次 apply 在 Windows 上固定做 14 次 PowerShell ACL 校验（约 8 秒），全文件约 7 分钟；
+// 本地用短预算快速失败并由 suite-baseline.json 分类，CI 保持完整预算。
+const MCP_TOGGLE_TIMEOUT_MS = process.env.CI ? 360000 : 120000;
+const CHECKS = {
+  global: ['global self-tests', [path.join(root, 'skills/global-config-smoke-runner/scripts/smoke-runner.cjs'), '--tests-only', '--concurrency', String(concurrency), '--timeout-for', 'mcp-toggle.test.js=' + MCP_TOGGLE_TIMEOUT_MS]],
+  skill: ['skill tool self-tests', [...testRunner, ...skillToolTests()]],
+  contracts: ['release, suggestion, scan and tiering contracts', [...testRunner, ...firstPartyTests('.github', ['.test.js'])]],
+};
+const checks = segments.map((segment) => [segment, ...CHECKS[segment]]);
+
+const MAX_CAPTURE = 64 * 1024 * 1024;
+function runSegment(name, args) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const child = spawn(process.execPath, args, { cwd: root, env, windowsHide: true });
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const finish = (status, error) => {
+      if (settled) return;
+      settled = true;
+      resolve({ name, status, error, ms: Date.now() - started, stdout, stderr });
+    };
+    child.stdout.on('data', (chunk) => { process.stdout.write(chunk); if (stdout.length < MAX_CAPTURE) stdout += chunk; });
+    child.stderr.on('data', (chunk) => { process.stderr.write(chunk); if (stderr.length < MAX_CAPTURE) stderr += chunk; });
+    child.on('error', (error) => finish(null, error));
+    child.on('close', (code) => finish(code, null));
+  });
+}
+
+function parseNodeTestOutput(text) {
+  const reds = [];
+  const slowest = [];
+  for (const line of text.split(/\r?\n/)) {
+    const spec = line.match(/^\s*(✔|✖)\s+(.+?)\s+\((\d+(?:\.\d+)?)ms\)\s*$/);
+    if (spec) {
+      slowest.push({ name: spec[2], ms: Number(spec[3]) });
+      if (spec[1] === '✖') reds.push(spec[2]);
+      continue;
+    }
+    // TAP fallback in case the reporter changes or output is piped.
+    const tap = line.match(/^not ok \d+ - (.+?)(?:\s+#.*)?$/);
+    if (tap) reds.push(tap[1]);
+  }
+  return { reds, slowest };
+}
+
+function smokeDirs(tempDir) {
+  return new Set(fs.readdirSync(tempDir).filter((dir) => dir.startsWith('qoder-smoke-')));
+}
+
+function loadBaseline() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(__dirname, 'suite-baseline.json'), 'utf8'));
+    return Array.isArray(parsed.entries) ? parsed.entries : [];
+  } catch {
+    return [];
+  }
+}
+
+function unique(items) {
+  const seen = new Set();
+  return items.filter((item) => (seen.has(item) ? false : (seen.add(item), true)));
+}
+
+async function main() {
+  let failures = 0;
+  const segmentReports = [];
+  const slowestAll = [];
+  const reds = [];
+  const baseline = loadBaseline();
+  const isBaselined = (segment, test) => baseline.some((entry) => (entry.segment === 'any' || entry.segment === segment) && entry.test === test);
+  try {
+    console.log('Runtime ' + process.version + '; isolated HOME and temp; no live client configuration inherited; concurrency=' + concurrency + '; segments=' + segments.join(','));
+    for (const [kind, name, args] of checks) {
+      const beforeSmoke = kind === 'global' ? smokeDirs(temp) : null;
+      // 三个套件都是聚合跑（node --test / smoke-runner 自带逐文件超时）；整批再设整体上限会让后面的文件被静默跳过。
+      const result = await runSegment(name, args);
+      console.log(`${name} EXIT=${result.status === null ? 'TIMEOUT/CRASH' : result.status}`);
+      const segmentReds = [];
+      if (kind === 'global' && beforeSmoke) {
+        const fresh = fs.readdirSync(temp).filter((dir) => dir.startsWith('qoder-smoke-') && !beforeSmoke.has(dir)).sort();
+        for (const dir of fresh) {
+          const summaryPath = path.join(temp, dir, 'summary.json');
+          if (!fs.existsSync(summaryPath)) continue;
+          try {
+            const summary = JSON.parse(fs.readFileSync(summaryPath, 'utf8'));
+            for (const item of summary.results || []) {
+              if (typeof item.ms === 'number' && item.ms > 0) slowestAll.push({ name: item.name, ms: item.ms });
+              const red = item.exit === 'MISSING' || item.exit === 'TIMEOUT' || item.exit === 'CRASH' || (typeof item.exit === 'number' && item.exit !== 0);
+              if (red) segmentReds.push(item.name);
+              if (red && item.log && result.status !== 0 && !isBaselined(kind, item.name)) {
+                try {
+                  const relative = path.relative(fs.realpathSync(temp), fs.realpathSync(item.log));
+                  if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('diagnostic log escaped the isolated directory');
+                  console.error(`DIAGNOSTIC ${item.name}\n${fs.readFileSync(item.log, 'utf8').slice(0, 12000)}`);
+                } catch (error) { console.error('DIAGNOSTIC_ERROR ' + error.message); }
+              }
+            }
+          } catch (error) {
+            console.error('SUMMARY_PARSE_ERROR ' + dir + ': ' + error.message);
           }
-        } catch (error) { console.error('DIAGNOSTIC_ERROR ' + error.message); }
+        }
+      } else if (kind !== 'global') {
+        const parsed = parseNodeTestOutput(result.stdout + '\n' + result.stderr);
+        segmentReds.push(...parsed.reds);
+        slowestAll.push(...parsed.slowest);
       }
+      for (const testName of unique(segmentReds)) reds.push({ segment: kind, test: testName });
+      if (result.status !== 0) failures++;
+      segmentReports.push({ segment: kind, name, ms: result.ms, status: result.status, reds: unique(segmentReds).length });
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+
+  const matched = [];
+  const freshReds = [];
+  const used = new Set();
+  for (const red of reds) {
+    const hit = baseline.find((entry) => (entry.segment === 'any' || entry.segment === red.segment) && entry.test === red.test);
+    if (hit) {
+      matched.push(red);
+      used.add(hit);
+    } else {
+      freshReds.push(red);
     }
   }
-} finally {
-  fs.rmSync(home, { recursive: true, force: true });
+  const stale = baseline.filter((entry) => !used.has(entry) && (entry.segment === 'any' || segments.includes(entry.segment)));
+
+  console.log(`RED_SUMMARY baseline=${matched.length} new=${freshReds.length} stale=${stale.length}`);
+  for (const red of matched) console.log(`RED_BASELINE ${red.segment} ${red.test}`);
+  for (const red of freshReds) console.log(`RED_NEW ${red.segment} ${red.test}`);
+  for (const entry of stale) console.log(`BASELINE_STALE ${entry.segment} ${entry.test}`);
+  for (const report of segmentReports) console.log(`SUITE_TIMING ${report.segment} ms=${report.ms} status=${report.status === null ? 'TIMEOUT/CRASH' : report.status} reds=${report.reds}`);
+  slowestAll.sort((a, b) => b.ms - a.ms);
+  for (const item of slowestAll.slice(0, 10)) console.log(`SLOWEST ${(item.ms / 1000).toFixed(1)}s ${item.name}`);
+  try {
+    fs.writeFileSync(path.join(temp, 'suite-summary.json'), JSON.stringify({
+      stamp: new Date().toISOString(),
+      concurrency,
+      segments,
+      durations: segmentReports,
+      reds: { baseline: matched, new: freshReds, stale },
+      slowest: slowestAll.slice(0, 20),
+    }, null, 2) + '\n', 'utf8');
+  } catch (error) {
+    console.error('SUMMARY_WRITE_ERROR ' + error.message);
+  }
+  console.log('TEST_LOGS ' + temp);
+  process.exitCode = failures ? 1 : 0;
 }
-console.log('TEST_LOGS ' + temp);
-process.exitCode = failures ? 1 : 0;
+
+main().catch((error) => {
+  console.error('ERROR ' + (error && error.stack || error));
+  process.exit(2);
+});
