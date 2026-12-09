@@ -7,7 +7,7 @@
  "generated": "2026-12-09",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
-  "skill": 158,
+  "skill": 159,
   "script": 201,
   "command": 14,
   "agent": 3

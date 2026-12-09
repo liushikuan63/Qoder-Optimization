@@ -1,6 +1,6 @@
 # Qoder-Optimization - 0.3.8 技能清单
 
-共 158 个源码随包技能：常驻 5 / 按需 153。机器可读版见 skills-manifest.json 与 catalog.json。
+共 159 个源码随包技能：常驻 5 / 按需 154。机器可读版见 skills-manifest.json 与 catalog.json。
 
 默认按需选择安装，安装时按使用习惯询问是否常驻；层级默认值与依赖以 catalog 为准，最终常驻数量由使用者决定。
 
