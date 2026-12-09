@@ -6,6 +6,18 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-09
+
+### 中文摘要
+- 新增按需技能 `visual-parity`，仅用于明确要求视觉等价迁移、像素级一致或基于可信旧版审查 UI 重实现的任务。
+- 固定新旧实现的版本、采集条件和覆盖矩阵，保留未裁剪的原始截图与全量差异证据；仅在用户或项目明确要求时执行指定区域的零差异像素判据，获批的 mask/容差逐项记录且不隐藏原始差异。
+- 复用 `responsive-craft` 截图脚本进行受控采集，同时注明该脚本只生成并列比较页，不负责像素差异计算，避免重复建设或误报能力。
+
+### English Summary
+- Add the on-demand `visual-parity` skill for explicit visual-equivalence migrations, pixel-identical requirements, and UI reimplementations reviewed against a trusted previous version.
+- Fix version, capture conditions, and coverage matrix across both implementations, preserving uncropped source screenshots and full difference evidence. Zero-difference pixel checks apply only to regions explicitly required by the user or project. Any approved mask or tolerance is recorded without hiding the raw differences.
+- Reuse `responsive-craft` for controlled screenshot capture and state that its side-by-side page does not calculate pixel differences, avoiding duplicated or overstated tooling.
+
 ## [0.3.7] - 2026-12-08
 
 ### 中文摘要
@@ -819,7 +831,8 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.7...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.8...HEAD
+[0.3.8]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.4...v0.3.5

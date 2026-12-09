@@ -1,6 +1,6 @@
-# Qoder-Optimization - 0.3.7 技能清单
+# Qoder-Optimization - 0.3.8 技能清单
 
-共 157 个源码随包技能：常驻 5 / 按需 152。机器可读版见 skills-manifest.json 与 catalog.json。
+共 158 个源码随包技能：常驻 5 / 按需 153。机器可读版见 skills-manifest.json 与 catalog.json。
 
 默认按需选择安装，安装时按使用习惯询问是否常驻；层级默认值与依赖以 catalog 为准，最终常驻数量由使用者决定。
 
@@ -160,6 +160,7 @@
 - `verify-windows-cmd-tool`（按需）—— 改/验/发 Windows 纯批处理（.cmd/.bat）控制台工具的闭环：① GBK+CRLF 编辑链（UTF-8 副本 → CRLF → GBK → 装全部副本 → md5 比对）；② 真实控制台验收（start 启动；禁用 MCP launch_app，会剥 APPDATA 造成假故障；capture-window.ps1 截图；SendInput 每键 250–350ms）；③ 无键盘验收；④ cmd 陷阱（chcp 吞 stdin、rmdir 加 nul 断链、NT 路径前缀、选择器 1 基序号）；⑤ 打包后解压逐字节比对。触发：编辑/验收/打包 .cmd 工具。
 - `versioned-workspace-freshness-audit`（按需）—— 诊断「功能/组件不存在」或发布前，先证明版本库工作副本不落后于 HEAD（svn info、svn status -u、git fetch+status -sb），否则旧代码会造出假缺陷。含线上产物 grep 交叉验证、update 后同一 grep 命中数必须变化（0→N）、out of date 提交被拒的恢复链（update→断言改动存活→重建产物→显式路径提交）、grep|head 截断误判零引用、备份目录按 nginx root+hash 判现役。触发词：本地副本落后、svn update、svn status -u、提交被拒、功能不存在误判、零引用、工作副本新鲜度。
 - `vibecoding-doc`（常驻）—— 触发：写 vibecoding 文档、SPEC、实施规格、AGENTS.md、上下文工程、氛围编程、需求扩维后文档同步。把模糊需求变成可交 AI 实施的四层文档：AGENTS.md（地图/命令/禁区）、spec.md（what/why+验收）、plan/tasks、运行时上下文按需装载；按风险定强度，小项目只留宪法+窄契约+验收。不用于明确需求的直接实施、架构评审、代码评审。
+- `visual-parity`（按需）—— 只在用户明确要求视觉等价迁移、像素级一致，或基于可信旧版基线审查 UI 重实现等价时使用。按用户/项目判据留存完整截图与差异证据；明确要求像素一致时，指定必需区域须同尺寸且零差异像素。触发词：视觉等价迁移、像素级一致、UI 跨实现等价、基线视觉回归。不用于普通 UI 新建、视觉润色、响应式问题或一般缺陷修复。
 - `vue-expert`（按需）—— Builds Vue 3 components with Composition API patterns, configures Nuxt 3 SSR/SSG projects, sets up Pinia stores, scaffolds Quasar/Capacitor mobile apps, implements PWA features, and optimises Vite builds。中文触发：Vue Nuxt Pinia 组件 性能优化 profiling 模式规范 配置 接口
 - `wechat-miniprogram-dev`（按需）—— 微信小程序云开发完整指南。包含项目结构、云函数开发、miniprogram-ci 部署命令、常见问题处理。适用于需要开发、部署微信小程序的场景。中文触发：微信小程序 uni-app 云开发 发布
 - `why-from-record`（按需）—— 从提交/评审/文档记录回答“当初为什么这样设计”，引用作者原文、推断必须标推断，并说明记录回答不了什么。触发词：为什么这样设计、设计缘由、当初为什么、回归原因。不用于运行时行为解释（用代码与运行证据）。

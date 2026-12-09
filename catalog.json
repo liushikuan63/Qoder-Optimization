@@ -2,12 +2,12 @@
  "schema": 1,
  "package": {
   "name": "Qoder-Optimization",
-  "version": "0.3.7"
+  "version": "0.3.8"
  },
- "generated": "2026-12-08",
+ "generated": "2026-12-09",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
-  "skill": 157,
+  "skill": 158,
   "script": 197,
   "command": 14,
   "agent": 3
@@ -2381,6 +2381,21 @@
     "vibecoding-batch-append",
     "vibecoding-batch-execution"
    ]
+  },
+  {
+   "id": "skill:visual-parity",
+   "category": "skill",
+   "name": "visual-parity",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "只在用户明确要求视觉等价迁移、像素级一致，或基于可信旧版基线审查 UI 重实现等价时使用。按用户/项目判据留存完整截图与差异证据；明确要求像素一致时，指定必需区域须同尺寸且零差异像素。触发词：视觉等价迁移、像素级一致、UI 跨实现等价、基线视觉回归。不用于普通 UI 新建、视觉润色、响应式问题或一般缺陷修复。",
+   "source": "skills/visual-parity",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
   },
   {
    "id": "skill:vue-expert",

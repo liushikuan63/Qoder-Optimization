@@ -1,7 +1,7 @@
 {
  "package_name": "Qoder-Optimization",
- "version": "0.3.7",
- "generated": "2026-12-08",
+ "version": "0.3.8",
+ "generated": "2026-12-09",
  "skills": [
   {
    "name": "agent-client-network-triage",
@@ -763,6 +763,11 @@
    "name": "vibecoding-doc",
    "tier": "core",
    "files": 10
+  },
+  {
+   "name": "visual-parity",
+   "tier": "library",
+   "files": 2
   },
   {
    "name": "vue-expert",
