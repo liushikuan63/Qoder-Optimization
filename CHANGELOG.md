@@ -6,6 +6,16 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### 中文摘要
+- 开工卡文本超过 300 字时降级为 /plan 形式计划文本：新增「卡文本超限降级」规则（AGENTS 与通用规则同步），超过 kickoff-core MAX_TEXT 或 compose 报 text too long 时不再压缩硬塞，改用 /plan 生成计划文本（可落盘为计划文档）供审批，审批通过后按同一授权继续执行。
+- 新增按需技能 `benign-request-triage`（疑似敏感请求分诊）：把战争题材游戏剧情、ETL 数据迁移等正常开发请求与真实世界伤害区分开，按意图 / 语境 / 操作性三问分诊，拒绝时做「安全完成」；全局规则同步新增「疑似敏感词先分诊」条目，调研来源（OR-Bench / XSTest / COVER / Model Spec）随技能参考落盘。
+- 接续默认主动开新会话：新增「接续主动开新会话」规则（AGENTS 与通用规则同步）——会话接近上限或需接续时，用户未明确索要提示词就不再给可复制文本，改用 create_chat_session 主动开新会话，首条消息带任务ID、队列与计划路径、目标与验收；无法创建时说明阻塞与替代。
+
+### English Summary
+- Degrade oversized kickoff cards to a /plan-style plan document: when any card text exceeds 300 characters (kickoff-core MAX_TEXT) or compose reports text too long, stop compressing and instead produce the plan text (optionally written to a plan document) for approval; execution continues under the same authorization after approval.
+- Add on-demand skill `benign-request-triage`: separate normal development requests such as medieval-war game narratives or ETL migration tooling from real-world harmful uplift using intent/context/operability checks, with safe-completion guidance when refusing; the global rules gain a matching triage bullet, and research sources (OR-Bench / XSTest / COVER / Model Spec) ship with the skill references.
+- Auto-open a continuation session by default: the new "proactive continuation session" rule (synced to AGENTS and the general rules) stops handing over a copyable prompt when the user did not explicitly ask for one; instead open a new session via create_chat_session with the task id, queue/plan paths, goal and acceptance in the first message, or state the blocker and an alternative when creation is unavailable.
+
 ## [0.3.8] - 2026-12-09
 
 ### 中文摘要
