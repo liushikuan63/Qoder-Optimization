@@ -107,12 +107,21 @@ const contractsRunner = ['--test', '--test-timeout=240000', '--test-concurrency=
 // mcp-toggle 每次 apply 在 Windows 上固定做 14 次 PowerShell ACL 校验（约 8 秒），全文件约 7 分钟；
 // 本地用短预算快速失败并由 suite-baseline.json 分类，CI 保持完整预算。
 const MCP_TOGGLE_TIMEOUT_MS = process.env.CI ? 360000 : 120000;
+// 真实 Chromium 契约（design-assets / design-cli-navigation）与并行池分开跑：浏览器用例在
+// 3 路争用下会互相拖垮（2026-12-09 实测 design-assets 两个子测试假红），单跑约 3-4 分钟。
+const BROWSER_CONTRACT_FILES = new Set(['design-assets.test.js', 'design-cli-navigation.test.js']);
+const contractFiles = firstPartyTests('.github', ['.test.js']);
+const browserContracts = contractFiles.filter((file) => BROWSER_CONTRACT_FILES.has(path.basename(file)));
+const parallelContracts = contractFiles.filter((file) => !BROWSER_CONTRACT_FILES.has(path.basename(file)));
+const browserRunner = ['--test', '--test-timeout=240000', '--test-concurrency=1'];
 const CHECKS = {
-  global: ['global self-tests', [path.join(root, 'skills/global-config-smoke-runner/scripts/smoke-runner.cjs'), '--tests-only', '--concurrency', String(concurrency), '--timeout-ms', '240000', '--timeout-for', 'mcp-toggle.test.js=' + MCP_TOGGLE_TIMEOUT_MS]],
-  skill: ['skill tool self-tests', [...skillRunner, ...skillToolTests()]],
-  contracts: ['release, suggestion, scan and tiering contracts', [...contractsRunner, ...firstPartyTests('.github', ['.test.js'])]],
+  global: [['global self-tests', [path.join(root, 'skills/global-config-smoke-runner/scripts/smoke-runner.cjs'), '--tests-only', '--concurrency', String(concurrency), '--timeout-ms', '240000', '--timeout-for', 'mcp-toggle.test.js=' + MCP_TOGGLE_TIMEOUT_MS]]],
+  skill: [['skill tool self-tests', [...skillRunner, ...skillToolTests()]]],
+  contracts: [
+    ['contracts browser (serial)', [...browserRunner, ...browserContracts]],
+    ['release, suggestion, scan and tiering contracts', [...contractsRunner, ...parallelContracts]],
+  ],
 };
-const checks = segments.map((segment) => [segment, ...CHECKS[segment]]);
 
 const MAX_CAPTURE = 64 * 1024 * 1024;
 function runSegment(name, args) {
@@ -192,40 +201,46 @@ async function main() {
   const isBaselined = (segment, test) => baseline.some((entry) => (entry.segment === 'any' || entry.segment === segment) && entry.test === test);
   try {
     console.log('Runtime ' + process.version + '; isolated HOME and temp; no live client configuration inherited; concurrency=' + concurrency + '; segments=' + segments.join(','));
-    for (const [kind, name, args] of checks) {
-      const beforeSmoke = kind === 'global' ? smokeDirs(temp) : null;
-      // 三个套件都是聚合跑（node --test / smoke-runner 自带逐文件超时）；整批再设整体上限会让后面的文件被静默跳过。
-      const result = await runSegment(name, args);
-      console.log(`${name} EXIT=${result.status === null ? 'TIMEOUT/CRASH' : result.status}`);
+    for (const kind of segments) {
+      let status = 0;
+      let elapsed = 0;
       let segmentReds = [];
       const retriedOk = [];
-      if (kind === 'global' && beforeSmoke) {
-        const fresh = fs.readdirSync(temp).filter((dir) => dir.startsWith('qoder-smoke-') && !beforeSmoke.has(dir)).sort();
-        for (const dir of fresh) {
-          const summaryPath = path.join(temp, dir, 'summary.json');
-          if (!fs.existsSync(summaryPath)) continue;
-          try {
-            const summary = JSON.parse(fs.readFileSync(summaryPath, 'utf8'));
-            for (const item of summary.results || []) {
-              if (typeof item.ms === 'number' && item.ms > 0) slowestAll.push({ name: item.name, ms: item.ms });
-              const red = item.exit === 'MISSING' || item.exit === 'TIMEOUT' || item.exit === 'CRASH' || (typeof item.exit === 'number' && item.exit !== 0);
-              if (red) segmentReds.push(item.name);
-              if (red && item.log && result.status !== 0 && !isBaselined(kind, item.name)) {
-                try {
-                  const relative = path.relative(fs.realpathSync(temp), fs.realpathSync(item.log));
-                  if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('diagnostic log escaped the isolated directory');
-                  console.error(`DIAGNOSTIC ${item.name}\n${fs.readFileSync(item.log, 'utf8').slice(0, 12000)}`);
-                } catch (error) { console.error('DIAGNOSTIC_ERROR ' + error.message); }
+      for (const [name, args] of CHECKS[kind]) {
+        const beforeSmoke = kind === 'global' ? smokeDirs(temp) : null;
+        // 三个套件都是聚合跑（node --test / smoke-runner 自带逐文件超时）；整批再设整体上限会让后面的文件被静默跳过。
+        const result = await runSegment(name, args);
+        console.log(`${name} EXIT=${result.status === null ? 'TIMEOUT/CRASH' : result.status}`);
+        elapsed += result.ms;
+        if (result.status !== 0 && status === 0) status = result.status;
+        if (kind === 'global' && beforeSmoke) {
+          const fresh = fs.readdirSync(temp).filter((dir) => dir.startsWith('qoder-smoke-') && !beforeSmoke.has(dir)).sort();
+          for (const dir of fresh) {
+            const summaryPath = path.join(temp, dir, 'summary.json');
+            if (!fs.existsSync(summaryPath)) continue;
+            try {
+              const summary = JSON.parse(fs.readFileSync(summaryPath, 'utf8'));
+              for (const item of summary.results || []) {
+                if (typeof item.ms === 'number' && item.ms > 0) slowestAll.push({ name: item.name, ms: item.ms });
+                const red = item.exit === 'MISSING' || item.exit === 'TIMEOUT' || item.exit === 'CRASH' || (typeof item.exit === 'number' && item.exit !== 0);
+                if (red) segmentReds.push(item.name);
+                if (red && item.log && result.status !== 0 && !isBaselined(kind, item.name)) {
+                  try {
+                    const relative = path.relative(fs.realpathSync(temp), fs.realpathSync(item.log));
+                    if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('diagnostic log escaped the isolated directory');
+                    console.error(`DIAGNOSTIC ${item.name}\n${fs.readFileSync(item.log, 'utf8').slice(0, 12000)}`);
+                  } catch (error) { console.error('DIAGNOSTIC_ERROR ' + error.message); }
+                }
               }
+            } catch (error) {
+              console.error('SUMMARY_PARSE_ERROR ' + dir + ': ' + error.message);
             }
-          } catch (error) {
-            console.error('SUMMARY_PARSE_ERROR ' + dir + ': ' + error.message);
           }
+        } else if (kind !== 'global') {
+          const parsed = parseNodeTestOutput(result.stdout + '\n' + result.stderr);
+          segmentReds.push(...parsed.reds);
+          slowestAll.push(...parsed.slowest);
         }
-      } else if (kind !== 'global') {
-        const parsed = parseNodeTestOutput(result.stdout + '\n' + result.stderr);
-        segmentReds.push(...parsed.reds);
-        slowestAll.push(...parsed.slowest);
       }
       if (kind === 'global' && concurrency > 1) {
         const candidates = unique(segmentReds).filter((testName) => !isBaselined(kind, testName) && !EXPLICIT_BUDGETS.has(testName)).slice(0, 5);
@@ -237,8 +252,8 @@ async function main() {
       }
       for (const testName of unique(segmentReds)) reds.push({ segment: kind, test: testName });
       // 状态非零但没有红项：只有“全部由串行复跑判绿”时可不算失败；否则按崩溃处理。
-      if (result.status !== 0 && (unique(segmentReds).length > 0 || retriedOk.length === 0)) failures++;
-      segmentReports.push({ segment: kind, name, ms: result.ms, status: result.status, reds: unique(segmentReds).length, retriedOk });
+      if (status !== 0 && (unique(segmentReds).length > 0 || retriedOk.length === 0)) failures++;
+      segmentReports.push({ segment: kind, name: kind, ms: elapsed, status, reds: unique(segmentReds).length, retriedOk });
     }
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
