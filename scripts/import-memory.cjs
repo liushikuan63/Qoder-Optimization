@@ -3,8 +3,19 @@ const fs = require('fs');
 const path = require('path');
 const { archiveEntries } = require('./archive-entries.cjs');
 const { clientRoot } = require('./client-root.js');
+const { scanMemoryText, MAX_SCAN_BYTES } = require('./memory-risk.cjs');
 
-function importMemory(file, root, apply = false) {
+function scanPlan(plan) {
+  const risky = [], medium = [];
+  for (const entry of plan) {
+    const result = scanMemoryText(entry.data.subarray(0, MAX_SCAN_BYTES).toString('utf8'));
+    if (result.high.length) risky.push({ file: entry.name, types: [...new Set(result.high.map(item => item.category + ':' + item.rule))] });
+    if (result.medium.length) medium.push({ file: entry.name, types: [...new Set(result.medium.map(item => item.category + ':' + item.rule))] });
+  }
+  return { risky, medium };
+}
+
+function importMemory(file, root, apply = false, options = {}) {
   const entries = archiveEntries(file, fs.readFileSync(file));
   if (!entries) throw new Error('需要 tar.gz、tgz 或 zip 记忆归档');
   const indexes = entries.filter(e => e.name === 'MEMORY.md' || /^qoder-memory-export-[^/]+\/MEMORY\.md$/.test(e.name));
@@ -13,6 +24,10 @@ function importMemory(file, root, apply = false) {
   const memory = path.join(root, 'memory');
   const plan = entries.filter(e => e.name.startsWith(prefix)).map(e => ({ ...e, name: e.name.slice(prefix.length) }))
     .filter(e => /^[^/]+\.md$/.test(e.name) && e.name !== 'CREDENTIALS-TEMPLATE.md');
+  const risk = scanPlan(plan);
+  if (apply && risk.risky.length && options.allowRisk !== true) {
+    throw new Error('IMPORT_RISK_BLOCKED: ' + risk.risky.map(item => item.file + '(' + item.types.join(',') + ')').join('; ') + '；确认后用 --allow-risk 放行');
+  }
   for (const e of plan) {
     e.target = path.join(memory, e.name);
     if (fs.existsSync(e.target) && (fs.lstatSync(e.target).isSymbolicLink() || !fs.readFileSync(e.target).equals(e.data))) {
@@ -20,7 +35,7 @@ function importMemory(file, root, apply = false) {
     }
   }
   const fresh = plan.filter(e => !fs.existsSync(e.target));
-  console.log(JSON.stringify({ mode: apply ? 'apply' : 'preview', files: fresh.map(e => e.name), unchanged: plan.length - fresh.length }));
+  console.log(JSON.stringify({ mode: apply ? 'apply' : 'preview', files: fresh.map(e => e.name), unchanged: plan.length - fresh.length, risky: risk.risky, medium: risk.medium }));
   if (!apply || !fresh.length) return;
   if (fs.existsSync(memory) && fs.lstatSync(memory).isSymbolicLink()) throw new Error('记忆目标不能是符号链接');
   fs.mkdirSync(memory, { recursive: true });
@@ -86,10 +101,11 @@ module.exports = { importMemory };
 if (require.main === module) {
   try {
     const args = process.argv.slice(2), file = args.shift();
-    let apply = false, root = clientRoot();
+    let apply = false, allowRisk = false, root = clientRoot();
     while (args.length) {
       const flag = args.shift();
       if (flag === '--apply') apply = true;
+      else if (flag === '--allow-risk') allowRisk = true;
       else if (flag === '--client-root') {
         const value = args.shift();
         if (!value || !value.trim() || value.startsWith('-')) throw new Error('--client-root 需要一个明确目录路径');
@@ -97,7 +113,7 @@ if (require.main === module) {
       }
       else throw new Error('未知或缺值参数');
     }
-    if (!file) throw new Error('用法：node import-memory.cjs <归档> [--client-root <客户端目录>] [--apply]');
-    importMemory(path.resolve(file), root, apply);
+    if (!file) throw new Error('用法：node import-memory.cjs <归档> [--client-root <客户端目录>] [--apply] [--allow-risk]');
+    importMemory(path.resolve(file), root, apply, { allowRisk });
   } catch (error) { console.error('IMPORT_FAILED: ' + error.message); process.exitCode = 2; }
 }

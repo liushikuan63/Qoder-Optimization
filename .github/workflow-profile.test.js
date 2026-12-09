@@ -49,7 +49,7 @@ test('clean complete installation owns 18 exec hooks, deduplicated routable core
   const f = fixture(t), result = f.install();
   assert.equal(result.ready, true);
   assert.equal(result.receipt.profile, 'complete');
-  assert.equal(f.hooks().length, 21);
+  assert.equal(f.hooks().length, 23);
   assert.ok(f.hooks().every(({ hook }) => hook.command === process.execPath && Array.isArray(hook.args)));
   // 常驻数量不钉死（2026-11-30 用户口径：可继续下降，稳定召出即可）：只验去重、检索入口在内、逐项装对层。
   assert.ok(profile.CORE_SKILLS.length > 0 && profile.CORE_SKILLS.includes('skills-router'));
@@ -65,7 +65,7 @@ test('clean complete installation owns 18 exec hooks, deduplicated routable core
   const settings = fs.readFileSync(path.join(f.client, 'settings.json'));
   const second = f.install(); assert.equal(second.ready, true);
   assert.ok(fs.readFileSync(path.join(f.client, 'settings.json')).equals(settings));
-  assert.equal(f.hooks().length, 21);
+  assert.equal(f.hooks().length, 23);
   // Stop 顺序约束：采集必须先于门禁（自进化建议先于清理 R14/R15）。按落盘真实顺序断言，
   // 不 sort——HOOKS 表把 stop-gate 排回前面时本条必须红（可失败负对照）。
   const stop = f.hooks().filter(item => item.event === 'Stop').map(item => JSON.parse(Buffer.from(item.hook.args[1], 'base64url').toString()).script);
@@ -188,7 +188,7 @@ test('legacy routing remains selected until an explicit complete upgrade', t => 
   const f = fixture(t); f.install({ profile: 'routing', workflowMode: 'route' });
   const keep = f.install(); assert.equal(keep.receipt.profile, 'routing'); assert.equal(f.hooks().length, 1);
   const upgrade = f.install({ profile: 'complete' }); assert.equal(upgrade.ready, true);
-  assert.equal(f.hooks().length, 21);
+  assert.equal(f.hooks().length, 23);
   assert.equal(f.hooks().find(item => item.hook.args[0].endsWith('rules-reminder.js')).hook.args.at(-1), 'route');
   assert.throws(() => f.install({ profile: 'routing' }), /不能.*卸载/);
 });
@@ -216,7 +216,7 @@ test('legacy full hooks upgrade in place and preserve the private extra hook', t
   settings.hooks.SessionStart.push({ hooks: [{ type: 'command', command: 'PRIVATE_BYOK_SENTINEL', timeout: 10 }] });
   fs.writeFileSync(file, JSON.stringify(settings));
   assert.equal(f.install().ready, true);
-  assert.equal(f.hooks().length, 22);
+  assert.equal(f.hooks().length, 24);
   assert.equal(f.hooks().filter(item => item.hook.command === 'PRIVATE_BYOK_SENTINEL').length, 1);
   assert.equal(profile.health(f.client).status, 'READY');
 });
@@ -319,7 +319,7 @@ test('native argv hooks upgrade once without duplicates and keep private metadat
   assert.equal(profile.health(f.client).status, 'INCOMPLETE', 'native calls require the client-bound launcher upgrade');
   assert.equal(f.install().ready, true);
   const upgraded = JSON.parse(fs.readFileSync(file));
-  assert.equal(f.hooks().length, 22, 'native aliases must be upgraded in their slots, never duplicated');
+  assert.equal(f.hooks().length, 24, 'native aliases must be upgraded in their slots, never duplicated');
   assert.deepEqual(upgraded.privatePolicy, settings.privatePolicy);
   assert.deepEqual(upgraded.hooks.SessionStart[0].hooks[0], privateHook);
   const owned = f.hooks().filter(item => item.hook.args?.[0].endsWith('run-package-hook.cjs'));

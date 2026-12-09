@@ -22,6 +22,7 @@ const HOOKS = [
   ['SessionStart', 'global-config-guard.js', 15],
   ['SessionStart', 'session-budget.js', 10],
   ['PreToolUse', 'secret-vault-guard.js', 10],
+  ['PreToolUse', 'memory-risk-guard.js', 10, '^(Write|Edit|MultiEdit)$'],
   ['PreToolUse', 'edit-guard.js', 10],
   ['PreToolUse', 'huge-output-guard.js', 10],
   ['PreToolUse', 'commit-scope-guard.js', 10],
@@ -32,6 +33,7 @@ const HOOKS = [
   ['PostToolUse', 'auth-lock-guard.js', 10],
   ['PostToolUse', 'attempt-lock-guard.js', 10, '^Bash$'],
   ['PostToolUse', 'tool-payload-guard.js', 10, '^Bash$|^Read$|^Agent$|^Task$|mcp_call'],
+  ['PostToolUse', 'context-risk-guard.js', 10, '^Bash$|^Read$|^Agent$|^Task$|mcp_call'],
   ['PostToolUse', 'secret-leak-guard.js', 10, '^Bash$|^Read$|mcp_call'],
   // 0.1.7：Read 图片后主动提醒精确识图（其余静默、fail-open）。
   // 此前该脚本只随包复制、未进接线表 ⇒ 装了也不会触发，属"能力在包里但机制没接上"的缺口。

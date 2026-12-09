@@ -8,7 +8,7 @@
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
   "skill": 158,
-  "script": 197,
+  "script": 201,
   "command": 14,
   "agent": 3
  },
@@ -2970,6 +2970,21 @@
    ]
   },
   {
+   "id": "script:context-risk-guard.js",
+   "category": "script",
+   "name": "context-risk-guard.js",
+   "status": "shipped",
+   "source": "scripts/context-risk-guard.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:client-root.js",
+    "script:hook-crash-guard.js",
+    "script:memory-risk.cjs"
+   ]
+  },
+  {
    "id": "script:continuity.cjs",
    "category": "script",
    "name": "continuity.cjs",
@@ -2978,7 +2993,9 @@
    "install": {
     "mode": "copy-file"
    },
-   "dependencies": []
+   "dependencies": [
+    "script:memory-risk.cjs"
+   ]
   },
   {
    "id": "script:convention-benchmark.cjs",
@@ -3618,7 +3635,8 @@
    },
    "dependencies": [
     "script:archive-entries.cjs",
-    "script:client-root.js"
+    "script:client-root.js",
+    "script:memory-risk.cjs"
    ]
   },
   {
@@ -3766,6 +3784,47 @@
    },
    "dependencies": [
     "script:mcp-toggle.cjs"
+   ]
+  },
+  {
+   "id": "script:memory-risk-guard.js",
+   "category": "script",
+   "name": "memory-risk-guard.js",
+   "status": "shipped",
+   "source": "scripts/memory-risk-guard.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:client-root.js",
+    "script:hook-crash-guard.js",
+    "script:memory-risk.cjs"
+   ]
+  },
+  {
+   "id": "script:memory-risk.cjs",
+   "category": "script",
+   "name": "memory-risk.cjs",
+   "status": "shipped",
+   "source": "scripts/memory-risk.cjs",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:secret-patterns.cjs"
+   ]
+  },
+  {
+   "id": "script:memory-risk.test.js",
+   "category": "script",
+   "name": "memory-risk.test.js",
+   "status": "shipped",
+   "source": "scripts/memory-risk.test.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:memory-risk.cjs"
    ]
   },
   {
@@ -4046,6 +4105,7 @@
     "script:attempt-lock-guard.js",
     "script:auth-lock-guard.js",
     "script:client-root.js",
+    "script:context-risk-guard.js",
     "script:cua-cursor-guard.js",
     "script:hook-crash-guard.js",
     "script:image-detail-trigger.js",
@@ -4069,6 +4129,7 @@
     "script:edit-guard.js",
     "script:hook-crash-guard.js",
     "script:huge-output-guard.js",
+    "script:memory-risk-guard.js",
     "script:risky-match-guard.js",
     "script:secret-vault-guard.js",
     "script:win-path-guard.js"
