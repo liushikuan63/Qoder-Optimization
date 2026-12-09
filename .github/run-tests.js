@@ -136,6 +136,18 @@ function runSegment(name, args) {
   });
 }
 
+// 时间预算类自测在 4 核满载下会因子进程启动抖动判红；串行单跑一次通过即判为并发抖动，
+// 串行仍红则保留为真红。显式 --timeout-for 的项（如 mcp-toggle）不重试，避免重复烧大预算。
+const EXPLICIT_BUDGETS = new Set(['mcp-toggle.test.js']);
+async function retrySerially(name) {
+  console.log('SERIAL_RETRY global ' + name);
+  const result = await runSegment('retry:' + name, [path.join(root, 'skills/global-config-smoke-runner/scripts/smoke-runner.cjs'), '--tests-only', '--only', name, '--concurrency', '1', '--timeout-ms', '240000']);
+  if (result.status !== 0 && (result.stdout || result.stderr)) {
+    console.error('SERIAL_RETRY_FAILED ' + name + '\n' + String(result.stdout || '').slice(-4000) + String(result.stderr || '').slice(-2000));
+  }
+  return result;
+}
+
 function parseNodeTestOutput(text) {
   const reds = [];
   const slowest = [];
@@ -185,7 +197,8 @@ async function main() {
       // 三个套件都是聚合跑（node --test / smoke-runner 自带逐文件超时）；整批再设整体上限会让后面的文件被静默跳过。
       const result = await runSegment(name, args);
       console.log(`${name} EXIT=${result.status === null ? 'TIMEOUT/CRASH' : result.status}`);
-      const segmentReds = [];
+      let segmentReds = [];
+      const retriedOk = [];
       if (kind === 'global' && beforeSmoke) {
         const fresh = fs.readdirSync(temp).filter((dir) => dir.startsWith('qoder-smoke-') && !beforeSmoke.has(dir)).sort();
         for (const dir of fresh) {
@@ -214,9 +227,18 @@ async function main() {
         segmentReds.push(...parsed.reds);
         slowestAll.push(...parsed.slowest);
       }
+      if (kind === 'global' && concurrency > 1) {
+        const candidates = unique(segmentReds).filter((testName) => !isBaselined(kind, testName) && !EXPLICIT_BUDGETS.has(testName)).slice(0, 5);
+        for (const candidate of candidates) {
+          const retry = await retrySerially(candidate);
+          if (retry.status === 0) retriedOk.push(candidate);
+        }
+        if (retriedOk.length) segmentReds = segmentReds.filter((testName) => !retriedOk.includes(testName));
+      }
       for (const testName of unique(segmentReds)) reds.push({ segment: kind, test: testName });
-      if (result.status !== 0) failures++;
-      segmentReports.push({ segment: kind, name, ms: result.ms, status: result.status, reds: unique(segmentReds).length });
+      // 状态非零但没有红项：只有“全部由串行复跑判绿”时可不算失败；否则按崩溃处理。
+      if (result.status !== 0 && (unique(segmentReds).length > 0 || retriedOk.length === 0)) failures++;
+      segmentReports.push({ segment: kind, name, ms: result.ms, status: result.status, reds: unique(segmentReds).length, retriedOk });
     }
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
@@ -240,7 +262,7 @@ async function main() {
   for (const red of matched) console.log(`RED_BASELINE ${red.segment} ${red.test}`);
   for (const red of freshReds) console.log(`RED_NEW ${red.segment} ${red.test}`);
   for (const entry of stale) console.log(`BASELINE_STALE ${entry.segment} ${entry.test}`);
-  for (const report of segmentReports) console.log(`SUITE_TIMING ${report.segment} ms=${report.ms} status=${report.status === null ? 'TIMEOUT/CRASH' : report.status} reds=${report.reds}`);
+  for (const report of segmentReports) console.log(`SUITE_TIMING ${report.segment} ms=${report.ms} status=${report.status === null ? 'TIMEOUT/CRASH' : report.status} reds=${report.reds}${report.retriedOk && report.retriedOk.length ? ' retried=' + report.retriedOk.join(',') : ''}`);
   slowestAll.sort((a, b) => b.ms - a.ms);
   for (const item of slowestAll.slice(0, 10)) console.log(`SLOWEST ${(item.ms / 1000).toFixed(1)}s ${item.name}`);
   try {

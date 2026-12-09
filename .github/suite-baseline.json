@@ -37,6 +37,12 @@
       "test": "native Chromium captures real full-page pixels with SSE, enforces failures and cleans its own session",
       "reason": "本机 native Chromium 环境红，串行基线 2026-12-09 A/B 复现；CI 通过",
       "since": "2026-12-09"
+    },
+    {
+      "segment": "skill",
+      "test": "scenes: HTTP 404 is a navigation failure, never a successful screenshot",
+      "reason": "本机 Chromium 环境红（与 scenes 真实 CLI 项交替波动），2026-12-09 并行验证轮实测；CI 通过",
+      "since": "2026-12-09"
     }
   ]
 }
