@@ -58,10 +58,11 @@ function check(name, ok, detail) {
 function writeCfg(o) {
   fs.writeFileSync(CFG, JSON.stringify(o));
 }
-function pre(toolName, toolInput, cwd) {
+function pre(toolName, toolInput, cwd, sessionId) {
   const payload = {
     hook_event_name: 'PreToolUse',
-    session_id: 't' + Date.now() + Math.random(),
+    // 用例默认每次新会话；重复拦截用例显式传固定 sessionId
+    session_id: sessionId || 't' + Date.now() + Math.random(),
     cwd: cwd || REPO,
     tool_name: toolName,
     tool_input: toolInput,
@@ -173,6 +174,18 @@ o = cli(['--probe', HEAVY]);
 check('13a --probe 重依赖根→found', o.includes('"state":"found"') && o.includes('node_modules'), o);
 o = cli(['--probe', REPO + '/docs']);
 check('13b --probe docs→clean（负对照）', o.includes('"state":"clean"'), o);
+
+// 14. 同会话同根重复拦截：第 2 次起追加计数警示；换会话 / 换根均不触发（负对照）
+fs.rmSync(CACHE, { force: true });
+const SID = 'repeat-session';
+o = pre('Grep', { pattern: 'x', path: HEAVY }, REPO, SID);
+check('14a 首次拦截无重复警示', o.includes('"decision":"block"') && !o.includes('重复拦截'), o);
+o = pre('Grep', { pattern: 'x', path: HEAVY }, REPO, SID);
+check('14b 同会话同根第 2 次→带计数警示', o.includes('"decision":"block"') && o.includes('重复拦截') && o.includes('第 2 次'), o);
+o = pre('Grep', { pattern: 'x', path: HEAVY }, REPO, 'other-session');
+check('14c 换会话（负对照）→无重复警示', o.includes('"decision":"block"') && !o.includes('重复拦截'), o);
+o = pre('Grep', { pattern: 'x', path: REPO }, REPO, SID);
+check('14d 同会话换检索根（负对照）→无重复警示', o.includes('"decision":"block"') && !o.includes('重复拦截'), o);
 
 fs.rmSync(SB, { recursive: true, force: true });
 console.log(`\n合计：PASS=${pass} FAIL=${fail}`);

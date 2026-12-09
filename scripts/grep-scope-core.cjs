@@ -18,6 +18,8 @@
 //     拿不准（capped / slow）一律放行，只留台账。
 //   · Grep 的 glob 里显式排除 node_modules（`!node_modules`、`!**/node_modules/**`）→ 放行（rg 会剪枝）。
 //   · 结论按根缓存 cacheMinutes（默认 120 分钟），重复调用零开销。
+//   · 同会话同根重复被拦达 2 次起，拦截原因追加计数警示（2026-12-03）：只改提示、不改判定；
+//     实测提示层挡不住"原地换写法重试"，用计数把重复动作显式点名。计数存同目录 repeat.json。
 // 开关：~/.qoder/grep-scope-guard.json 写 {"disabled":true}；只提醒不拦：{"mode":"warn"}
 // 台账：~/.qoder/tmp/grep-scope-guard/decisions.log；缓存：同目录 roots.json
 // CLI：node grep-scope-core.cjs --status | --clear | --probe <路径>
@@ -37,6 +39,9 @@ const CLIENT_ROOT = process.env.QODER_HOME || clientRootDir;
 const CONFIG = process.env.GREP_SCOPE_GUARD_CONFIG || path.join(CLIENT_ROOT, 'grep-scope-guard.json');
 const STATE_DIR = process.env.GREP_SCOPE_GUARD_STATE_DIR || path.join(CLIENT_ROOT, 'tmp', 'grep-scope-guard');
 const CACHE = path.join(STATE_DIR, 'roots.json');
+const REPEATS = path.join(STATE_DIR, 'repeat.json');
+const REPEAT_WINDOW_MS = 12 * 60 * 60 * 1000;
+const REPEAT_MAX = 200;
 
 const DEFAULTS = { mode: 'block', ttlMinutes: 120, maxDepth: 4, maxDirs: 2000, deadlineMs: 120 };
 const TOOLS = new Set(['Grep', 'Glob']);
@@ -137,6 +142,36 @@ function saveCache(s) {
   }
 }
 
+// 同会话同根的拦截计数（只用于提示升级；无 session_id 时不计数，避免跨会话串号）。
+function bumpRepeat(sessionId, rootKey) {
+  if (!sessionId) return 0;
+  const key = sessionId + '|' + rootKey;
+  let s = {};
+  try {
+    s = JSON.parse(fs.readFileSync(REPEATS, 'utf8')) || {};
+  } catch (e) {}
+  const now = Date.now();
+  for (const k of Object.keys(s)) {
+    if (!s[k] || now - Number(s[k].at || 0) > REPEAT_WINDOW_MS) delete s[k];
+  }
+  const rec = s[key] || { count: 0 };
+  rec.count += 1;
+  rec.at = now;
+  s[key] = rec;
+  const keys = Object.keys(s);
+  if (keys.length > REPEAT_MAX) {
+    keys
+      .sort((a, b) => Number(s[a].at || 0) - Number(s[b].at || 0))
+      .slice(0, keys.length - REPEAT_MAX)
+      .forEach((drop) => delete s[drop]);
+  }
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    fs.writeFileSync(REPEATS, JSON.stringify(s));
+  } catch (e) {}
+  return rec.count;
+}
+
 function reasonFor(root, hit) {
   return (
     `[grep-scope-guard] 检索根 ${root} 内含 ${hit}。glob 只过滤结果、不阻止 rg 遍历，` +
@@ -193,7 +228,11 @@ function preCheck(payload) {
     return { decision: 'allow', reason, key: rk };
   }
   ledger(`block|${root}|${verdict.hit || ''}`);
-  return { decision: 'block', reason, key: rk };
+  const count = bumpRepeat(String((payload && (payload.session_id || payload.sessionId)) || ''), rk);
+  const repeatNote = count >= 2
+    ? `\n【重复拦截】本会话对同一检索根已第 ${count} 次被拦——原地换写法不算换路径；必须改 path/glob 或改用 SearchWorkspace。`
+    : '';
+  return { decision: 'block', reason: reason + repeatNote, key: rk };
 }
 
 module.exports = { preCheck, scanHeavy, resolveRoot, keyOf, cfg, ledger, CACHE, STATE_DIR, CONFIG, NEG_MODULE_RE, reasonFor };
