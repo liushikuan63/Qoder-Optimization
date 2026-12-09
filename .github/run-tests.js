@@ -98,14 +98,19 @@ function skillToolTests() {
   }
   return out;
 }
-const testRunner = ['--test', '--test-timeout=180000', '--test-concurrency=' + concurrency];
+// 4 逻辑核上 4 路已把每个测试文件的子进程一起抢核；契约段收一半并发并放宽单测预算吸收膨胀。
+const contractsConcurrency = Math.min(concurrency, 3);
+// 技能工具段保持串行：fail-streak-guard.test.js 与 fail-streak-merge-mutation.test.js 按设计
+// 共享同一个“真实”台账目录做逐字节比对，并发会互相污染（2026-12-09 A/B 实测新增 3 红）。
+const skillRunner = ['--test', '--test-timeout=180000', '--test-concurrency=1'];
+const contractsRunner = ['--test', '--test-timeout=240000', '--test-concurrency=' + contractsConcurrency];
 // mcp-toggle 每次 apply 在 Windows 上固定做 14 次 PowerShell ACL 校验（约 8 秒），全文件约 7 分钟；
 // 本地用短预算快速失败并由 suite-baseline.json 分类，CI 保持完整预算。
 const MCP_TOGGLE_TIMEOUT_MS = process.env.CI ? 360000 : 120000;
 const CHECKS = {
-  global: ['global self-tests', [path.join(root, 'skills/global-config-smoke-runner/scripts/smoke-runner.cjs'), '--tests-only', '--concurrency', String(concurrency), '--timeout-for', 'mcp-toggle.test.js=' + MCP_TOGGLE_TIMEOUT_MS]],
-  skill: ['skill tool self-tests', [...testRunner, ...skillToolTests()]],
-  contracts: ['release, suggestion, scan and tiering contracts', [...testRunner, ...firstPartyTests('.github', ['.test.js'])]],
+  global: ['global self-tests', [path.join(root, 'skills/global-config-smoke-runner/scripts/smoke-runner.cjs'), '--tests-only', '--concurrency', String(concurrency), '--timeout-ms', '240000', '--timeout-for', 'mcp-toggle.test.js=' + MCP_TOGGLE_TIMEOUT_MS]],
+  skill: ['skill tool self-tests', [...skillRunner, ...skillToolTests()]],
+  contracts: ['release, suggestion, scan and tiering contracts', [...contractsRunner, ...firstPartyTests('.github', ['.test.js'])]],
 };
 const checks = segments.map((segment) => [segment, ...CHECKS[segment]]);
 

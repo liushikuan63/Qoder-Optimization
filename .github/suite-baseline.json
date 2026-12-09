@@ -7,6 +7,36 @@
       "test": "mcp-toggle.test.js",
       "reason": "Windows 本机每次 apply 固定 14 次 PowerShell ACL 校验（约 8 秒），全文件约 7 分钟；本地预算 120s 快速失败，CI（CI=true，360s）完整运行并通过",
       "since": "2026-12-09"
+    },
+    {
+      "segment": "skill",
+      "test": "scenes: real CLI serves only its root, survives bad URLs, captures and cleans its child profile",
+      "reason": "本机 Chromium/Design Assets 环境红，串行基线 2026-12-09 A/B 复现；CI 通过",
+      "since": "2026-12-09"
+    },
+    {
+      "segment": "skill",
+      "test": "scenes: a scene that never announces readiness fails instead of reporting a probe result",
+      "reason": "本机 Chromium/Design Assets 环境红，串行基线 2026-12-09 A/B 复现；CI 通过",
+      "since": "2026-12-09"
+    },
+    {
+      "segment": "skill",
+      "test": "legacy user CLI is rejected and a PATH executable can run",
+      "reason": "本机 impeccable/launcher 环境红，串行基线 2026-12-09 A/B 复现；CI 通过",
+      "since": "2026-12-09"
+    },
+    {
+      "segment": "skill",
+      "test": "Windows launcher preserves arguments and validates controlled native engines",
+      "reason": "本机 impeccable/launcher 环境红，串行基线 2026-12-09 A/B 复现；CI 通过",
+      "since": "2026-12-09"
+    },
+    {
+      "segment": "skill",
+      "test": "native Chromium captures real full-page pixels with SSE, enforces failures and cleans its own session",
+      "reason": "本机 native Chromium 环境红，串行基线 2026-12-09 A/B 复现；CI 通过",
+      "since": "2026-12-09"
     }
   ]
 }
