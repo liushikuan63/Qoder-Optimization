@@ -73,6 +73,10 @@ with evidence or a reason:
   `flex:1` + last row `minmax(min-content,1fr)`), not leave a dead strip at the bottom.
 - `[ ]` **verified at the real embedded viewport sizes** (including short screens such as 1366×768)
   with fit metrics — content height vs visible height, overflow amount — not just a default desktop view.
+- `[ ]` **tables measured, not eyeballed**: single-line headers, consistent th/td alignment, action
+  buttons on one row, no fixed-column occlusion — run `verify-ui-in-browser`'s `assert-no-wrap.cjs` /
+  `assert-column-align.cjs` per its `table-layout-checklist.md`; run `--expect-fail` on the
+  old build first to prove the checks can go red.
 
 A pointed misalignment is one instance of a class: fixing only the exact spots the user flagged is a
 **fail**. Measure and fix the whole page in one pass (user reminded twice: "检查的时候要看整体效果，

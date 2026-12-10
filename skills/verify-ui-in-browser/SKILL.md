@@ -1,6 +1,6 @@
 ---
 name: verify-ui-in-browser
-description: "触发：前端验收、UI 验证、打开界面、dev server、playwright、矮屏、滚动条、贴边、内缩、布局塌陷、图标不显示。前台真实运行验收：网页/客户端/小程序/小游戏/App 必须真跑、实际操作并截图比对，单测/构建不算；网页用真实浏览器走完整路径与负向用例，SPA fallback 核 content-type，小程序/游戏用开发者工具，App 用模拟器/真机，客户端截窗口。含图标缺字（tofu＝静态资源被答成 200 text/html）等可失败判据。"
+description: "触发：前端验收、UI 验证、打开界面、dev server、playwright、矮屏、滚动条、贴边、内缩、布局塌陷、图标不显示、表格布局、操作列、按钮换行、表头换行、列对齐、数字列、固定列遮挡。前台真实运行验收：网页/客户端/小程序/小游戏/App 必须真跑、实际操作并截图比对，单测/构建不算；网页用真实浏览器走完整路径与负向用例，SPA fallback 核 content-type，小程序/游戏用开发者工具，App 用模拟器/真机，客户端截窗口。含图标缺字（tofu＝静态资源被答成 200 text/html）等可失败判据。"
 ---
 
 # 前台真实运行验收
@@ -14,7 +14,7 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 **触发**：功能验收、截图比对、多断点检查、UI 走查等任何前端检测，都先过本门，不需要用户点名“审美”。只过功能断言没做审美检查时，结论只能写“功能通过，审美未验证”。
 
 1. **结构层 rubric**（每条都要能判红）：层次与间距节奏、对齐与视觉重心、信息密度、颜色语义与对比、状态覆盖（默认 / hover / active / disabled / 主题切换）、空态 / 加载 / 错误 / 窄屏四态。按实际问题给出证据；没有问题时写已查范围与依据，不凑问题数量。
-2. **细节精修**：按需读 `better-ui`（圆角、视觉对齐、阴影层级、图标与切换、微交互精确值）与 `better-typography`（字阶、行高、换行与截断、标点）；建站审美用 `design-taste-frontend`，AI 味的确定性检测用 `impeccable detect`。
+2. **细节精修**：按需读 `better-ui`（圆角、视觉对齐、阴影层级、图标与切换、微交互精确值）与 `better-typography`（字阶、行高、换行与截断、标点）；建站审美用 `design-taste-frontend`，AI 味的确定性检测用 `impeccable detect`。**表格布局不靠肉眼**：按 [references/table-layout-checklist.md](references/table-layout-checklist.md) 量测并跑 §三 的 `assert-no-wrap.cjs` / `assert-column-align.cjs`。
 3. **负对照**：在自有隔离实例或既有缺陷量测件上确认间距 / 对比断言能失败；不为了制造负例破坏共享或生产页面。未做负对照时明确判据未验证。
 4. **落证据**：汇报写“哪项 / 证据（截图、计算样式、像素差）/ 结论”；没做就写“审美门未做 + 原因”，不得用“看起来不错”结案。
 5. **量化内缩与布局契约门**：涉及列表/表单/卡片布局时，用可失败脚本检查四向内缩、列表塌陷、分页间距、真实滚动容器的横向溢出和声明路由覆盖率。**项目布局契约优先**；12px 水平 / 8px 垂直、分页间距 8–20px、底部留白 ≤40px 是随包样例默认值，不是所有产品的通用要求，采用前记录适用契约及理由，不为通过而放宽阈值。流程见 [references/edge-gutter-layout-checklist.md](references/edge-gutter-layout-checklist.md)，脚本见 §三。负对照可用已知缺陷量测件，或在自有隔离实例使用 `probeCss` / `clearTransitionResidue:false`；报告注入范围，恢复后重测，注入轮不能当交付证据。
@@ -25,6 +25,7 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 2. 用真实浏览器走**完整用户路径**，包含**负向用例**（无权限 / 未登录 / 边界输入）。
 3. 双重取证：**页面快照 / 截图 + 后端任务事件 / 接口返回**，两者对照。
 4. HTTP 判活用对照组：本环境 SPA fallback 会把任意编造路径答成 `200 text/html`，真实 API 回 `application/json` —— 必须用 **content-type / 特征串 / 错误码**区分，否则对照组永远 200，看不出问题。
+5. **列表/表格页必跑布局判据**：`assert-no-wrap.cjs`（按钮换行 / 横向溢出）+ `assert-column-align.cjs`（表头换行 / 表头与单元格对齐 / 省略无提示 / 固定列遮挡）+ `assert-edge-gutter.cjs`（四向内缩）；先对旧构建 `--expect-fail` 证明能失败，再对新构建 `--expect-pass`；收尾逐条列出脚本名 + EXIT + 截图路径 + 比对结论。完整缺陷→判据矩阵见 [references/table-layout-checklist.md](references/table-layout-checklist.md)。
 
 ## 一·五、改动回归矩阵（防「只验了首页」）
 
@@ -80,6 +81,26 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 
 **收尾检查**：本轮每修一类缺陷，回到本表补一行（或确认已有行覆盖）；表里没有对应行的缺陷类，视为验收判据缺失。
 
+## 一·九、控件换行 / 行高异常判据（2026-12-10 补，来源＝用户点出操作列按钮换行被漏检）
+
+> **单一真源**：缺陷类→判据→脚本→量测代码与设计约定统一见 [references/table-layout-checklist.md](references/table-layout-checklist.md)；本节只留操作要点，避免两处阈值漂移。
+
+**教训**：截图里已经出现「操作列多个按钮放不下、Delete 被挤到第二行、行高忽高忽低」，验收却只核对了"元素存在"就报正常。**元素存在 ≠ 布局正确**；高密度操作列 / 标签组 / 工具栏是多按钮行，必须显式量测是否被挤换行。
+
+**要求**（凡表格列表页、含按钮组的前台验收必做）：
+
+1. 截图复核时**放大/裁剪检查高密度操作列**：按钮是否同行、行高是否一致、是否被固定列裁切；只看整图缩略不算。
+2. 运行判据脚本 `assert-no-wrap.cjs <measure.json>` 与 `assert-column-align.cjs <measure.json>`：
+   - 核心判据：每行所有可见按钮 `top` 相同（±2px）= 单行；单元格 `scrollWidth > clientWidth+1` 判红；
+   - `--check-row-height` 默认关——**文本列长内容合法换行也会让行高不同**，不能当换行判据；
+   - **必须先用旧构建/复现件跑出红**（`--expect-fail`）再对新构建跑绿（`--expect-pass`），只报绿不算建立判据；
+   - **同类扫描（用户点出一处＝扫一片）**：把**全部声明路由 × 全部页签 × 弹窗内表格**一次量测汇总成 flat measure 再整批判定；判定口径只统计「末列确有按钮」的表，指标展示等非操作列要排除，否则「无按钮」会误报；
+   - **表头换行与列内对齐**：表头文字换行会把表头行高撑成数据行的约 2 倍，看起来像列不齐；操作列 th 左对齐但按钮容器居中会差数十像素。判据 `assert-column-align.cjs`：表头行高 ≈ 各行高中位数（容差 12px，兼容组件库表头最小高与紧凑行固有差）、th/td `text-align` 一致、`thWrapped` 必须 false、同对齐内容起点差 ≤2px（左对齐比文字左缘/按钮组起点，居中比文字/按钮组中心；复合控件只查对齐方式，避免误报）。修法：全局 `th .cell { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }` + 按表头实测宽加列；`.table-actions` 与表头对齐方式一致；负对照：旧构建 `--expect-fail` 判红 → 新版 `--expect-pass` 判绿；
+   - 两个脚本都自带 `--selftest`（内置换行/对齐负例必须判红）。
+3. 量测片段（浏览器侧，配合 headless Edge/CDP `Runtime.evaluate`）见 [references/table-layout-checklist.md](references/table-layout-checklist.md) §3，含固定列 `fixedContentRight` 与 `scrolledToEnd` 前置。
+
+**根因修法**：操作列按内容实测宽度给列宽（宁宽勿挤），按钮容器加 `display:flex; flex-wrap:nowrap; white-space:nowrap;`；超过 3 个操作优先收进「更多」溢出菜单；不要靠 `show-overflow-tooltip` 掩盖换行。
+
 ## 二、browser-use 无可见视口时的处理
 
 **首要排查（2026-10-16 用户口径 —— 先查这个，不要直接降级）**：`NATIVE_BROWSER_VIEWPORT_UNAVAILABLE`、viewport=0x0 或 `visibilityState=hidden` 先检查当前页面、Browser 面板和宿主状态，不能仅凭错误推断主窗口没有激活。优先使用宿主已有的面板展示能力，**不抢系统前台焦点**、不移动真实鼠标；工具拒绝后不换通道绕过。需要用户可见窗口才能取证时，说明限制并请用户操作。
@@ -107,6 +128,8 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 - `harness-inset-probe.cjs`：内缩量测 harness（同源 iframe、settle 后取第二次；已内置「表头误入文本轴」「滚动条宽度误判贴边」两处修正的参数化版本）。
 - `assert-layout-collapse.cjs <measure.json> [--min-list 200] [--gap-min 8] [--gap-max 20] [--dead-max 40] [--overflow-wide 0] [--overflow-narrow 200]`：列表塌陷 / 分页死白 / 分页贴底 / 横向溢出 / 错误态可解释断言，兼容新旧字段名（`tableHeight`/`listHeight`、`pageFillBottom`/`containerBottom`）。面板高度规则按 `paneIsAncestor` 分叉：pane 是 list 的祖先才判「面板不该比表格矮」，否则只能按下限判塌陷（`.el-table` 含表头本就比 `.el-table__body-wrapper` 高，直接判 `pane>=list` 是反的）；错误态只在**确有 alert/错误 toast 信号**时要求可解释，真实空集显示空表不是缺陷。
 - `harness-layout-probe.cjs`：上述布局量测 harness；会校验溢出容器 `overflow-x` 确为 `auto/scroll`，不是则记 `hOverflowUnusable` 而不是产出恒 0 的假绿读数。
+- `assert-no-wrap.cjs <measure.json> [--height-tolerance 2] [--check-row-height] [--expect-pass|--expect-fail] | --selftest`：控件换行 / 单元格横向溢出断言（见「一·九」）。measure.json 含每行 rowHeight、按钮 top 列表、单元格 scrollWidth/clientWidth；默认只判按钮同 top 分组与溢出，`--check-row-height` 可选判行高（文本列合法换行会误伤，默认关）；旧构建先 `--expect-fail` 判红，新构建 `--expect-pass` 判绿。
+- `assert-column-align.cjs <measure.json> [--tolerance 2] [--height-tolerance 12] [--expect-pass|--expect-fail] | --selftest`：表头换行 / th-td 对齐（left 比左缘、right 比右缘、center 比中心）/ 表头省略无 title / 固定列遮挡 / 行高读数缺失断言（见「一·九」与 table-layout-checklist）。measure.json 字段：headerRowHeight、bodyRowHeights[]、fixedLeft、fixedContentRight、scrolledToEnd、每列 thAlign/tdAlign/thWrapped/thEllipsis/thHasTitle/thTextLeft|Right|Center、tdTextLeft|Right|Center、actionLeft|Right|Center；selftest 含 7 组正负例。
 
 **六个坑只有真跑才暴露**（A 表头进文本轴 / B 外层 `overflow-x:hidden` 恒 0 / C settle 后二次量测 / D 超时后补量必须冻结读数 / E 隐藏标签页 rAF 被节流→过渡类永久残留→读数系统性偏 20px 并造假出「壳层底边缺陷」/ F 超时定时器未 clear 会把已完成的记录标成 timeout）：细则、参数与本轮实跑数字见 [references/edge-gutter-layout-checklist.md](references/edge-gutter-layout-checklist.md)。
 

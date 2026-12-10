@@ -25,6 +25,8 @@ Where nested surfaces share a visible, even inset, the outer radius is the inner
 
 Where geometric centering looks off, nudge by eye. Give a button `2px` less padding on its icon side, shift a play triangle toward its point and fix asymmetric glyphs in the SVG itself. Recipes are in [surfaces.md](surfaces.md#optical-alignment).
 
+Optical nudges are for glyph-level polish only. Layout-level problems — table header wrapping, header/cell alignment drift, fixed-column occlusion, action buttons wrapping — are judged by scripts, not by eye: run `verify-ui-in-browser`'s `assert-no-wrap.cjs` / `assert-column-align.cjs` (defect matrix: `table-layout-checklist.md` under that skill's `references/`).
+
 ## Shadows for elevation, borders for structure
 
 Where a border exists only to create depth, replace it with layered transparent `box-shadow` values. Keep borders on dividers, separators, table cells and selected states. Keep them on form inputs too, whose boundary needs 3:1 non-text contrast under `better-accessibility`. Focus rings belong to `better-accessibility` as well.

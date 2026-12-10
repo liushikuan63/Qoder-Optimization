@@ -27,7 +27,7 @@ const ROUTES = {
   'safe-text-editing': [['修改文本'], ['编辑文件'], ['替换文本'], ['修改文件'], ['修改', '文本'], ['修改', '文档'], ['text', 'edit']],
   'structured-edit-safety': [['结构化编辑'], ['批量替换'], ['apply_patch'], ['patch']],
   'verify-before-claim': [['验证'], ['验收'], ['回归'], ['测试'], ['verify'], ['test']],
-  'verify-ui-in-browser': [['浏览器'], ['页面'], ['界面'], ['playwright'], ['browser'], ['ui'], ['审美'], ['美观'], ['样式'], ['视觉']],
+  'verify-ui-in-browser': [['浏览器'], ['页面'], ['界面'], ['playwright'], ['browser'], ['ui'], ['审美'], ['美观'], ['样式'], ['视觉'], ['表格布局'], ['按钮换行'], ['表头换行'], ['列对齐'], ['固定列'], ['操作列']],
   'ship-clean-pr': [['提交'], ['推送'], ['pull request'], ['pr'], ['commit']],
   'continuation-state-audit': [['接续'], ['继续任务'], ['恢复进度'], ['压缩'], ['continuation'], ['上次', '做完'], ['上次', '完成'], ['交付', '复核']],
   'concurrent-edit-attribution-check': [['同一文件'], ['多人编辑'], ['并发编辑'], ['并行会话'], ['共享工作区'], ['concurrent']],

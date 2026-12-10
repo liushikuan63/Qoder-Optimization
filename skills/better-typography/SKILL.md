@@ -72,11 +72,24 @@ Keep interface text at `text-align: start`. `justify` belongs only in specific e
 
 Apply `font-variant-numeric: tabular-nums` to timers, counters, prices and numeric table columns, so every digit keeps one width and nothing shifts. Leave figures in prose proportional.
 
+## Data tables
+
+Tables are the body copy of admin UIs; these type rules apply per column and header:
+
+- **Align by data type.** Right-align amounts and comparable numeric columns, with headers following the same alignment; left-align text. A centered ID or short-code column is an optional project convention, not a default. Misaligned amounts make digit columns look ragged.
+- **Single-line headers.** Headers never wrap (`white-space: nowrap`); narrow columns truncate with an ellipsis plus `title`/tooltip. A wrapped header roughly doubles the header row height and reads as a misaligned column.
+- **Measure widths, don't guess.** Size columns from the measured header and content width — wide rather than cramped — and keep the full header text reachable when it is ellipsized. For i18n'd Element Plus headers use `min-width`, not a fixed `width`.
+- **One row height.** Rows in a table share one height; legitimate wrapping in text columns changes it, so judge "abnormal" against the median row height, not the first row.
+- **Density and contrast.** 40px default rows, 32px compact; light zebra stripes and 1px dividers; in dark themes keep borders and text at ≥4.5:1 contrast.
+- **Reserve for languages.** Reserve width for the longest target language; truncate the rest with a reachable full text; never shrink the font to force a fit.
+
+Machine checks live in `verify-ui-in-browser` (`assert-no-wrap.cjs`, `assert-column-align.cjs`, and its `table-layout-checklist.md`); this skill only defines what the table should look like.
+
 ## Truncate with a way back
 
 For one line, `overflow: hidden`, `text-overflow: ellipsis` and `white-space: nowrap`, which Tailwind's `truncate` sets together. For several, `display: -webkit-box`, `-webkit-box-orient: vertical`, `-webkit-line-clamp: 3` and `overflow: hidden`, which Tailwind's `line-clamp-3` emits.
 
-A truncated value needs a way back to the full text, which `better-layout` owns.
+A truncated value needs a way back to the full text: a `title` attribute or a tooltip (acceptance guidance lives in `verify-ui-in-browser`'s table-layout checklist).
 
 ## Natural case, typographic punctuation
 
@@ -150,6 +163,8 @@ Keep text selectable by default. `::selection` can carry brand into the reading 
 | `-webkit-font-smoothing` or `antialiased` inside a component | Move it to the root |
 | Mixed-direction value such as a name, number or URL without `<bdi>` or `dir` | Wrap it in `<bdi>` |
 | `user-select: none` or `select-none` on a layout root or text container | Remove it; keep it only on a drag or gesture surface |
+| A numeric/amount column left-aligned | Right-align it; the header follows (`text-align` same as cells) |
+| Table header allowed to wrap | `white-space: nowrap` + ellipsis + `title`/tooltip |
 
 ## Reporting
 

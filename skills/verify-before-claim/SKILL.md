@@ -248,6 +248,7 @@ Windows 可只读查询 py 启动器列表与 PythonCore 注册项；分别记�
 
 - 小任务：回复里给简短清单 —— 成立项 / 未验证项 / 对照组结果，不落盘文件。
 - 大交付（PR 级）：除对话清单外，可落一份验收报告文件（如 VERIFY.md）随交付提交。
+- UI/列表页交付另加判据清单：逐条列「判据脚本名 + EXIT + 截图路径（纯文本绝对路径）+ 比对结论」，并注明负对照（旧构建 `--expect-fail`）与全站扫描范围；缺任一项视为未验证。清单口径见 `verify-ui-in-browser/references/table-layout-checklist.md`。
 
 ## 十、边界
 

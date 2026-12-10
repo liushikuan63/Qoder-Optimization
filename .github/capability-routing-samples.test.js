@@ -71,6 +71,7 @@ function fixture(t) {
 const samples = [
   { prompt: '帮我验证一下这个改动', expect: ['verify-before-claim'] },
   { prompt: '页面改好了，用浏览器验收并截图', expect: ['verify-ui-in-browser'] },
+  { prompt: '表格操作列按钮换行，帮我验收', expect: ['verify-ui-in-browser'] },
   { prompt: '把订单、用户、报表三个模块拆分开发', expect: ['parallel-orchestration'] },
   { prompt: '发布分享包 0.1.4', expect: ['share-package-release'] },
   { prompt: '提交并推送这个 PR', expect: ['ship-clean-pr'] },
