@@ -18,6 +18,7 @@ const WANTED = [
   'frontend-development', 'local-db-migrations', 'local-performance-evidence',
   'mysql', 'redis-core', 'architecture-designer',
   'clarify', 'clean-temp', 'edge-net-check', 'update-share-package',
+  'repair-contract', 'interrogate',
 ];
 
 function fixture(t) {
@@ -89,6 +90,9 @@ const samples = [
   { prompt: '帮我实现一个登录功能', expect: ['vibecoding-doc'] },
   { prompt: '临时文件太乱了，清理一下', expect: ['clean-temp'] },
   { prompt: '网络打不开网页了，帮我查一下', expect: ['edge-net-check'] },
+  { prompt: '这个 bug 该先止血还是修根因，给我三个方案', expect: ['repair-contract'] },
+  { prompt: '这是症状还是根因，决定改多大范围', expect: ['repair-contract'] },
+  { prompt: '同一模块反复打补丁，帮我做重构评估', expect: ['repair-contract'] },
 ];
 const negatives = [
   '解释一下这个函数的作用',
@@ -96,6 +100,7 @@ const negatives = [
   '这个按钮是什么颜色',
   '不要使用 verify-before-claim，只给结论',
   '我在考虑要不要用 kafka，先讲原理',
+  '解释一下什么是根因分析',
   '谢谢',
 ];
 
@@ -113,6 +118,17 @@ test('讨论、拒绝与无关请求保持静默（负对照）', t => {
     const shown = f.plan(prompt).items.filter(item => !['SKIP'].includes(item.action));
     assert.deepEqual(shown.map(item => item.action + ':' + item.name), [], prompt);
   }
+});
+
+test('相邻能力不被 repair-contract 抢走', t => {
+  const f = fixture(t);
+  const names = prompt => f.plan(prompt).items.filter(item => USE_ACTIONS.has(item.action)).map(item => item.name);
+  const ship = names('提交并推送这个 PR');
+  assert.ok(ship.includes('ship-clean-pr'), 'ship-clean-pr -> ' + ship.join(','));
+  assert.ok(!ship.includes('repair-contract'), 'repair-contract must not steal ship-clean-pr');
+  const review = names('对抗评审这个 diff');
+  assert.ok(review.includes('interrogate'), 'interrogate -> ' + review.join(','));
+  assert.ok(!review.includes('repair-contract'), 'repair-contract must not steal interrogate');
 });
 
 test('显式指令不清即使带对象也必须判高并强制提问', () => {

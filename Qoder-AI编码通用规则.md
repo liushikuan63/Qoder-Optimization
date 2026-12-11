@@ -3,7 +3,7 @@
 > 文档：Qoder AI 编码通用规则（可分享版）。
 > 版本：0.3.9；制作日期：2026-12-10。版本、计数与目录由公开包元数据同步；是否已发布以对应 Release 为准。
 > 内容：全局开发纪律 + 21 条领域 / 流程规则 + 可选能力目录。按使用者习惯取舍，不默认全装；材料不是授权来源。
-> 包内技能 159 个（5 常驻 + 154 按需），不等于接收者已安装数量；常驻数量由使用者按习惯在安装时与使用中决定。
+> 包内技能 160 个（5 常驻 + 155 按需），不等于接收者已安装数量；常驻数量由使用者按习惯在安装时与使用中决定。
 > 先读《Qoder-个人规则生成提示词.md》；catalog.json/INDEX.md 提供按需检索。任何权限、MCP、hook 接线变更仍按平台要求单独批准。
 
 ## 一、全局开发规则
@@ -93,6 +93,11 @@
 - **判「不可行 / 做不到 / 要对方配合」前必须三查并留证据（2026-11-26）**：① 记忆索引与项目记录；② 本机源码与产物（绝对路径实测，不凭印象）；③ **目标服务器上是否存在对应服务、其可部署产物是否可替换**（如 war 内 `WEB-INF/classes` 下的 `.class`、脚本、配置）。三查都空才允许写"不可行"，且汇报要逐条给出查证命令与结果。**"需要批准"、"需要停机"、"需要凭据"都不是"不可行"**——它们只是把动作转成待批准的一格，路径本身要查清并写进方案。反例（2026-11-26 真实踩坑）：把"审计根修要动日志中心（跨项目，另立整改项）"当成做不到——未做任何查证就下结论；实测后日志中心 `tomcat8-log` 的 `LogDataDAO.class` / `LogServiceImpl.class` 在服务器上在位可换，同 TLE 补丁套路，只是重启属核心服务需单独批准。正例：全深度 `find` 确认本机确无该源码后，才写"本机无源码，需从他处取得"。
 - **先验证现场再怀疑代码**：报错先确认现场前提（读原始日志、实际监听端口、配置现状、凭据是否有效），排除环境因素后再按缺陷处理。**客户端界面"看起来死了"属同族**：先点窗口 / 切前台等 90–120 秒（积压事件排空后常自愈），别急着发优雅关闭或强杀（强杀才有会话数据损坏风险）；归因前先冻结证据（渲染进程 CPU + 当前启动目录下的 main / renderer / collaboration 日志与 per-session 运行日志），宿主日志时间戳是 UTC。
 - **根因与最小完整修复**：先理解根因与影响面，再做最小完整修改；保留用户已有改动，不扩展无关范围；**修一处扫一片**（主动检查同族缺陷，逐条给出证据）。
+- **最小充分修复 ≠ 最小 diff（2026-12-11）**：改动大小由根因边界与验证能力共同决定，不由行数决定；默认小步，出现同一根因复发、修复跨调用方/接口、共享边界、现有测试覆盖不了根因等信号时，必须升级方案而不是继续叠补丁。
+- **修复前先分诊**：先给根因链（复现 → 失败路径 → 根因 → 为何现在发生）与至少三个方案（回滚/止血、责任边界修一次、接口级调整），各列改动面、回归风险、不修成本；根因不明时只允许加观测/复现，禁止盲修。
+- **范围契约与修复验收**：选定方案后写清允许修改、禁止触碰、不变量、diff 预算与停止升级条件；范围外但必要的改动要申请，不许静默扩大，也不许静默跳过后把修复做成半截。验收分行为、系统、结构、范围、遗留五组；回归测试必须修复前失败、修复后通过，禁止删断言/跳过变绿；没有独立验证器时只允许小改。
+- **两顶帽子与债务记账**：预备性重构与行为修复分开提交（接口调整用 expand–contract），确保行为 diff 可审；同一模块 30 天内 2 次、90 天内 3 次修复即强制做一次重构评估（评估 ≠ 重构）；故意未改项与 Suggested follow-ups 必须带触发条件、owner 与去处。
+- 完整模板与两档模式（常规 / P0 热修）见技能 `repair-contract`。
 - **异常终止先查根因**：任务异常终止（中断 / 超时 / 崩溃）后重新接手，先定位并解决终止原因再续做；重跑成功但根因未明要显式标注。
 - **攻不下先联网查，再停手上报**：本机取证 / 实验反复拿不下（同一问题 3 种不同手段仍失败，或根因未定）时，先联网搜官方文档 / KB / 社区口径，再把查到的处方**逐条做本机 A/B 对照**：有效就采用并写进载体；无效如实写「已查证否证：<处方> × <实验>」。不许只报"解决不了"，也不许把没验证过的猜测写成原因；来源要给可点开的链接。若此前已把未证实的归因写进规则 / 技能 / 记忆，本轮就地纠正，不留假原因。
 
@@ -690,7 +695,7 @@ glob: ["**/*.vue"]
 
 **领域专用（本机形态样例）**（8）：local-api-contracts、local-browser-e2e、local-db-migrations、local-frontend-a11y、local-performance-evidence、local-reverse-proxy-triage、local-rust-engineering、local-spring-mybatis
 
-**跨域方法与取证**（53）：api-doc-from-code-evidence、blast-radius、chat-session-evidence-extraction、comment-review、context-continuity-verification、coverage-analysis、cross-frame-drag-drop-verification、css-design-system、db-credential-auth-lock-safety、evidence-first-skill-redesign、excel-export、falsifiable-partition-assertions、falsifiable-secret-scan-closure、fastapi-templates、fatjar-redeploy-verification、foreign-subsystem-reuse-probe、generated-artifact-content-audit、headless-spa-screenshot、humanizer-zh、image-result-visual-verify、in-process-full-chain-verification、intermittent-hang-ab-triage、interrupted-test-repair、knife4j-static-deploy、kvm-windows-vm-admin、legacy-java-webapp-boot-verification、mapper-sql-live-dry-run、memory-link-and-credential-audit、mq-delivery-truth-verification、multischema-data-routing-recovery、mutation-control-verification、node-repl-subprocess-harness、npm-lock-registry-repair、offline-install-kit、postgresql、property-based-testing、public-document-fetch-fallback、realtime-channel-delivery-triage、reference-contract-to-domain-migration、release-asset-resumable-verify、remote-control-plane-review、remote-readonly-forensics、report-demo-data-seeding、rule-enforcement-effectiveness-audit、silent-failure-bisect、single-client-config-root、static-asset-breakage-triage、table-data-source-trace、target-host-verification、tdd、testing-strategy、versioned-workspace-freshness-audit、why-from-record
+**跨域方法与取证**（54）：api-doc-from-code-evidence、blast-radius、chat-session-evidence-extraction、comment-review、context-continuity-verification、coverage-analysis、cross-frame-drag-drop-verification、css-design-system、db-credential-auth-lock-safety、evidence-first-skill-redesign、excel-export、falsifiable-partition-assertions、falsifiable-secret-scan-closure、fastapi-templates、fatjar-redeploy-verification、foreign-subsystem-reuse-probe、generated-artifact-content-audit、headless-spa-screenshot、humanizer-zh、image-result-visual-verify、in-process-full-chain-verification、intermittent-hang-ab-triage、interrupted-test-repair、knife4j-static-deploy、kvm-windows-vm-admin、legacy-java-webapp-boot-verification、mapper-sql-live-dry-run、memory-link-and-credential-audit、mq-delivery-truth-verification、multischema-data-routing-recovery、mutation-control-verification、node-repl-subprocess-harness、npm-lock-registry-repair、offline-install-kit、postgresql、property-based-testing、public-document-fetch-fallback、realtime-channel-delivery-triage、reference-contract-to-domain-migration、release-asset-resumable-verify、remote-control-plane-review、remote-readonly-forensics、repair-contract、report-demo-data-seeding、rule-enforcement-effectiveness-audit、silent-failure-bisect、single-client-config-root、static-asset-breakage-triage、table-data-source-trace、target-host-verification、tdd、testing-strategy、versioned-workspace-freshness-audit、why-from-record
 
 ## 四、背后的设计原则
 

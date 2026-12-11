@@ -595,6 +595,11 @@
    "files": 2
   },
   {
+   "name": "repair-contract",
+   "tier": "library",
+   "files": 1
+  },
+  {
    "name": "report-demo-data-seeding",
    "tier": "library",
    "files": 2

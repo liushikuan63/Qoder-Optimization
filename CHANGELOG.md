@@ -6,6 +6,14 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### 中文摘要
+- 新增按需技能 `repair-contract`：修复前先分诊（根因链 + 回滚/止血、责任边界修一次、接口级调整三方案与成本表），选定后按范围契约执行，按行为/系统/结构/范围/遗留五组验收；补充同模块补丁热点触发重构评估、预备性重构与行为修复分提交、后续建议带触发条件与去向。
+- 通用规则「排查纪律」同步新增最小充分修复、修复分诊、范围契约、两顶帽子与债务记账条款，并接线 `repair-contract`。
+
+### English Summary
+- Add the on-demand `repair-contract` skill: triage before touching code (evidence-backed causal chain plus stopgap / root-boundary / interface-level options with cost columns), a scope contract after selection, and five acceptance groups (behavior, system, structure, scope, leftovers); add patch-hotspot refactor assessments, preparatory refactor vs behavior-fix commits, and follow-ups with triggers and destinations.
+- Extend the general rules' troubleshooting section with minimal-sufficient-fix, triage, scope-contract, two-hats, and debt-accounting clauses, and wire them to `repair-contract`.
+
 ## [0.3.9] - 2026-12-10
 
 ### 中文摘要
@@ -859,7 +867,7 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.8...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.9...HEAD
 [0.3.9]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.6...v0.3.7

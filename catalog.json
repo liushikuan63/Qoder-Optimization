@@ -7,7 +7,7 @@
  "generated": "2026-12-10",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
-  "skill": 159,
+  "skill": 160,
   "script": 201,
   "command": 14,
   "agent": 3
@@ -1836,6 +1836,21 @@
    },
    "dependencies": [],
    "aliases": []
+  },
+  {
+   "id": "skill:repair-contract",
+   "category": "skill",
+   "name": "repair-contract",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "触发：修复分诊、症状还是根因、最小修复、最小充分修复、止血方案、修复范围契约、修复验收、重构评估、补丁热点、Suggested follow-ups。修复前先给根因链与方案对比（回滚/止血、责任边界修一次、接口级调整）及改动面、回归风险、不修成本；选定后按范围契约执行，行为/系统/结构/范围/遗留五组验收，独立验证器才允许扩大改动，故意未改与后续建议单列。不用于纯评审（interrogate）或交付流程（ship-clean-pr）。",
+   "source": "skills/repair-contract",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
   },
   {
    "id": "skill:report-demo-data-seeding",
