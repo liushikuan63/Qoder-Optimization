@@ -190,7 +190,7 @@ Details: [installation and tiers](README-安装说明.md), [working rules](Qoder
 
 ### Catalog snapshot
 
-In the catalog generated on 2026-12-10, 5 core skill descriptions total 970 characters; all 159 skill descriptions total 34,114 characters. The core descriptions are 2.8% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
+In the catalog generated on 2026-12-10, 5 core skill descriptions total 984 characters; all 159 skill descriptions total 34,128 characters. The core descriptions are 2.9% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
 
 ### Requirements and limits
 
@@ -409,7 +409,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 
 ### 目录快照
 
-截至 2026-12-10 生成的目录，5 个常驻技能的描述共 970 字符；159 个技能的描述共 34,114 字符。常驻描述占全部技能描述文本的 2.8%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
+截至 2026-12-10 生成的目录，5 个常驻技能的描述共 984 字符；159 个技能的描述共 34,128 字符。常驻描述占全部技能描述文本的 2.9%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
 
 ### 环境与限制
 
