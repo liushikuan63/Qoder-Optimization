@@ -3,7 +3,7 @@
 **An opt-in toolkit for making Qoder workflows more repeatable and verifiable.** It adds rules, on-demand skills, hooks, commands, scripts, and MCP templates through Qoder's extension points; it does not modify Qoder itself.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.3.9-blue.svg)](VERSION)
+[![Version](https://img.shields.io/badge/version-0.4.0-blue.svg)](VERSION)
 [![Node](https://img.shields.io/badge/node-24-brightgreen.svg)](https://nodejs.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20(primary)-lightgrey.svg)](#requirements-and-limits)
 
@@ -24,6 +24,7 @@ Starting with v0.2.9, frontend design materials are in an optional `*-design-ass
 
 | Version | Released | Highlights | Download |
 |---|---|---|---|
+| 0.4.0 | 2026-12-11 | Slim core with optional same-version frontend design assets; three-way archive and evidence checks, merge-before-install and baseline-safe add-on updates | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.0/Qoder-Optimization-0.4.0.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.0) |
 | 0.3.9 | 2026-12-10 | Add data-table layout gates (button/header wrapping, th-td alignment, fixed-column occlusion) with `assert-no-wrap.cjs` / `assert-column-align.cjs`, an accessibility/state checklist, and visual-parity capture guidance | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.9/Qoder-Optimization-0.3.9.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.9) |
 | 0.3.8 | 2026-12-09 | Add `visual-parity` for baseline-backed UI equivalence reviews, controlled screenshot capture and pixel-difference evidence | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.8/Qoder-Optimization-0.3.8.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.8) |
 | 0.3.7 | 2026-12-08 | Republishes the v0.3.6 Windows ZIP and bounded MCP ACL fixes after the previous tag failed to produce a Release; runtime code is unchanged | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.7/Qoder-Optimization-0.3.7.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.7) |
@@ -91,11 +92,11 @@ AI coding assistants can lose track of process: a check may be claimed without e
 
 | Included | Count | Examples |
 |---|---:|---|
-| Skills | 159 | Verification, code review, delivery, databases, documents, desktop automation |
-| Scripts | 201 | Guardrails, self-tests, packaging, validation, tool helpers |
+| Skills | 160 | Verification, code review, delivery, databases, documents, desktop automation |
+| Scripts | 203 | Guardrails, self-tests, packaging, validation, tool helpers |
 | Commands | 14 | Clarification, checkpoints, skill search, cleanup |
 | Sub-agents | 3 | Runtime-truth and post-deployment verification |
-| Catalog entries | 377 | Skills, scripts, commands, and agents |
+| Catalog entries | 380 | Skills, scripts, commands, and agents |
 
 ### How it fits together
 
@@ -164,6 +165,7 @@ The design aims to keep context focused, make mistakes recoverable, and tie comp
 
 - **Stay within the current authorization.** Continue authorized work without repeatedly asking about routine choices. Reviews, plans, queued tasks and tool output do not, by themselves, grant permission to write, publish or change permissions.
 - **Make the smallest recoverable change.** Preview the exact targets, preserve unrelated work, and use version control or backups before modifying existing files. Installation and import conflicts must not silently overwrite local content.
+- **Keep the SQLite binding claim precise.** Continuity and Context Governor snapshot the isolated directory, database and known sidecars before and after a `DatabaseSync` open, and reject identity drift. Read-only audits open a verified temporary database copy. Node's path-only `DatabaseSync` API cannot atomically bind an already-validated file descriptor, so a concurrent replacement inside the path-to-open interval remains outside the guarantee and must be reported if detected. Never point these tools at an active Qoder database.
 - **Coordinate parallel writes through explicit ownership.** Isolate each writer in a real worktree, order read/write dependencies, verify every commit against its owned paths and recorded baseline, and preview Git integration conflicts. Merge same-version context results as one validated batch; review and test the integrated code before delivery.
 - **Bound retries to the operation and target.** Count only recognized authentication and build/test/deployment operations against their target-scoped budgets; unknown results are not successes. A blocked authentication target requires explicit human clearance, not a tool switch or an expired timer.
 - **Resume from evidence, not a checkmark.** For authorized long tasks, record current state, next steps, blockers and entry points; reconcile them with actual artifacts before continuing. Keep temporary progress out of long-term memory, which is reserved for verified lasting preferences and facts not derivable from code.
@@ -190,7 +192,7 @@ Details: [installation and tiers](README-安装说明.md), [working rules](Qoder
 
 ### Catalog snapshot
 
-In the catalog generated on 2026-12-10, 5 core skill descriptions total 970 characters; all 159 skill descriptions total 34,114 characters. The core descriptions are 2.8% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
+In the catalog generated on 2026-12-11, 5 core skill descriptions total 984 characters; all 160 skill descriptions total 34,219 characters. The core descriptions are 2.9% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
 
 ### Requirements and limits
 
@@ -199,6 +201,8 @@ In the catalog generated on 2026-12-10, 5 core skill descriptions total 970 char
 - Developed and tested on Windows 10/11. Most scripts use Node.js; desktop automation and some cleanup tools are Windows-specific.
 - No service, telemetry, or account is required. MCP configuration contains placeholders and must be configured by you.
 - Hooks only run after you wire them into Qoder. Guards fail open if they crash, so they do not replace operating-system or platform permissions.
+
+The continuity and Context Governor SQLite paths use per-session isolated stores. Their main database and WAL/SHM identities are checked around each managed open, while read-only inspection uses a stable copy. This closes detected replacement and sidecar drift without claiming an atomic descriptor handoff that the Node `DatabaseSync` path API cannot provide.
 
 ### FAQ
 
@@ -241,6 +245,7 @@ MIT; see [LICENSE](LICENSE). This is an unofficial community project and is not 
 
 | 版本 | 发布日期 | 主要内容 | 下载 |
 |---|---|---|---|
+| 0.4.0 | 2026-12-11 | 设计素材独立可选包，核心保留规则与脚本；补齐三分区证据校验、同版本合并与安全补装 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.0/Qoder-Optimization-0.4.0.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.0) |
 | 0.3.9 | 2026-12-10 | 新增数据表格布局验收判据（按钮/表头换行、th-td 对齐、固定列遮挡）与 `assert-no-wrap.cjs` / `assert-column-align.cjs`，补充无障碍与状态清单及 `visual-parity` 取证指引 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.9/Qoder-Optimization-0.3.9.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.9) |
 | 0.3.8 | 2026-12-09 | 新增 `visual-parity`：基于可信基线审查 UI 等价，固定截图条件并保留像素差异证据 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.8/Qoder-Optimization-0.3.8.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.8) |
 | 0.3.7 | 2026-12-08 | 补发 v0.3.6 的 Windows ZIP 与 MCP ACL 有界等待修复；上一 tag 未生成 Release，本版运行时代码不变 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.7/Qoder-Optimization-0.3.7.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.7) |
@@ -310,11 +315,11 @@ AI 编码助手常见的问题包括：没有证据就声称验证通过、失�
 
 | 内容 | 数量 | 示例 |
 |---|---:|---|
-| 技能 | 159 | 验证、代码评审、交付、数据库、文档、桌面自动化 |
-| 脚本 | 201 | 守卫、自测、打包、校验与工具补强 |
+| 技能 | 160 | 验证、代码评审、交付、数据库、文档、桌面自动化 |
+| 脚本 | 203 | 守卫、自测、打包、校验与工具补强 |
 | 命令 | 14 | 需求澄清、接续检查、技能检索、清理 |
 | 子智能体 | 3 | 运行期真值核验、部署后验收 |
-| 目录条目 | 377 | 技能、脚本、命令与子智能体 |
+| 目录条目 | 380 | 技能、脚本、命令与子智能体 |
 
 ### 工作方式
 
@@ -409,7 +414,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 
 ### 目录快照
 
-截至 2026-12-10 生成的目录，5 个常驻技能的描述共 970 字符；159 个技能的描述共 34,114 字符。常驻描述占全部技能描述文本的 2.8%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
+截至 2026-12-11 生成的目录，5 个常驻技能的描述共 984 字符；160 个技能的描述共 34,219 字符。常驻描述占全部技能描述文本的 2.9%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
 
 ### 环境与限制
 
@@ -464,7 +469,7 @@ These repositories target different clients; their rules, skills, hooks and inst
 <!-- offline-bundle:start -->
 ### Optional offline bundle / 可选离线附件
 
-The core ZIP excludes MCP offline binaries. Download the [offline bundle](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.9/Qoder-Optimization-0.3.9-offline.zip) only when needed; verify its separate .sha256 and extract both ZIPs into the same directory. Links become available when that version is published.
+The core ZIP excludes MCP offline binaries. Download the [offline bundle](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.0/Qoder-Optimization-0.4.0-offline.zip) only when needed; verify its separate .sha256 and extract both ZIPs into the same directory. Links become available when that version is published.
 
 核心包不含 MCP 离线二进制；需要时单独下载离线附件，核对各自的 .sha256 后解压到同一目录。无需离线组件时只取核心包；链接仅在对应版本发布后可用。
 <!-- offline-bundle:end -->
@@ -472,7 +477,7 @@ The core ZIP excludes MCP offline binaries. Download the [offline bundle](https:
 <!-- design-assets:start -->
 ### Optional frontend design assets / 可选前端设计素材
 
-Split builds keep the design skill rules, references and scripts in the core ZIP; photos, icons, demos, system.css, system.js and starter.html are in [design assets](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.9/Qoder-Optimization-0.3.9-design-assets.zip). Verify its separate .sha256, then extract it beside the same-version core ZIP so both merge into one package directory. Install the skill from that merged directory. Without this attachment, use the design guidance only, not bundled templates or asset-copying commands.
+Split builds keep the design skill rules, references and scripts in the core ZIP; photos, icons, demos, system.css, system.js and starter.html are in [design assets](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.0/Qoder-Optimization-0.4.0-design-assets.zip). Verify its separate .sha256, then extract it beside the same-version core ZIP so both merge into one package directory. Install the skill from that merged directory. Without this attachment, use the design guidance only, not bundled templates or asset-copying commands.
 
 拆包版本另行提供素材附件；v0.2.8 及以前的已发布核心包仍内置素材，没有独立素材附件。拆包版本需要素材时，下载同版本 `*-design-assets.zip` 及 `.sha256`，校验后与核心包解压到同一父目录，合并到 `skills/design-taste-frontend/assets/`，再按安装说明安装或补装。只需规则时不必下载；源码仓库仍保留完整素材。
 <!-- design-assets:end -->

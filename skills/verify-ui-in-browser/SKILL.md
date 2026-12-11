@@ -1,6 +1,6 @@
 ---
 name: verify-ui-in-browser
-description: "触发：前端验收、UI 验证、打开界面、dev server、playwright、矮屏、滚动条、贴边、内缩、布局塌陷、图标不显示、表格布局、操作列、按钮换行、表头换行、列对齐、数字列、固定列遮挡。前台真实运行验收：网页/客户端/小程序/小游戏/App 必须真跑、实际操作并截图比对，单测/构建不算；网页用真实浏览器走完整路径与负向用例，SPA fallback 核 content-type，小程序/游戏用开发者工具，App 用模拟器/真机，客户端截窗口。含图标缺字（tofu＝静态资源被答成 200 text/html）等可失败判据。"
+description: "触发：前端验收、UI 验证、打开界面、dev server、playwright、矮屏、滚动条、贴边、内缩、控件落位、悬浮条、独占一行、布局塌陷、图标不显示、表格布局、操作列、按钮换行、表头换行、列对齐、数字列、固定列遮挡。前台真实运行验收：网页/客户端/小程序/小游戏/App 必须真跑、实际操作并截图比对，单测/构建不算；网页用真实浏览器走完整路径与负向用例，SPA fallback 核 content-type，小程序/游戏用开发者工具，App 用模拟器/真机，客户端截窗口。含图标缺字（tofu＝静态资源被答成 200 text/html）等可失败判据。"
 ---
 
 # 前台真实运行验收
@@ -18,6 +18,7 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 3. **负对照**：在自有隔离实例或既有缺陷量测件上确认间距 / 对比断言能失败；不为了制造负例破坏共享或生产页面。未做负对照时明确判据未验证。
 4. **落证据**：汇报写“哪项 / 证据（截图、计算样式、像素差）/ 结论”；没做就写“审美门未做 + 原因”，不得用“看起来不错”结案。
 5. **量化内缩与布局契约门**：涉及列表/表单/卡片布局时，用可失败脚本检查四向内缩、列表塌陷、分页间距、真实滚动容器的横向溢出和声明路由覆盖率。**项目布局契约优先**；12px 水平 / 8px 垂直、分页间距 8–20px、底部留白 ≤40px 是随包样例默认值，不是所有产品的通用要求，采用前记录适用契约及理由，不为通过而放宽阈值。流程见 [references/edge-gutter-layout-checklist.md](references/edge-gutter-layout-checklist.md)，脚本见 §三。负对照可用已知缺陷量测件，或在自有隔离实例使用 `probeCss` / `clearTransitionResidue:false`；报告注入范围，恢复后重测，注入轮不能当交付证据。
+6. **控件落位检查**：元素存在、页面不报错，不等于位置合理。对本次新增或移动的每个控件，先记录它应与哪组控件同行，或应独立成块，再量测 DOM 几何。控件条带高度至少为控件高度 + 8px；同组控件按垂直中心差 ≤2px 判断同行；独立控件到最近相邻区块的间距至少 8px。8px / 2px 是样例默认值，使用前按项目契约确认。运行 `scripts/assert-control-placement.cjs --selftest`；负例应判红，正例应判绿。量测件必须同时提供 `siblings` 和 `neighbors` 数组，独立成块时至少提供一个有效相邻区块矩形。真实 UI 验收记录量测文件路径和退出码。
 
 ## 一、标准验收流程
 
@@ -25,7 +26,7 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 2. 用真实浏览器走**完整用户路径**，包含**负向用例**（无权限 / 未登录 / 边界输入）。
 3. 双重取证：**页面快照 / 截图 + 后端任务事件 / 接口返回**，两者对照。
 4. HTTP 判活用对照组：本环境 SPA fallback 会把任意编造路径答成 `200 text/html`，真实 API 回 `application/json` —— 必须用 **content-type / 特征串 / 错误码**区分，否则对照组永远 200，看不出问题。
-5. **列表/表格页必跑布局判据**：`assert-no-wrap.cjs`（按钮换行 / 横向溢出）+ `assert-column-align.cjs`（表头换行 / 表头与单元格对齐 / 省略无提示 / 固定列遮挡）+ `assert-edge-gutter.cjs`（四向内缩）；先对旧构建 `--expect-fail` 证明能失败，再对新构建 `--expect-pass`；收尾逐条列出脚本名 + EXIT + 截图路径 + 比对结论。完整缺陷→判据矩阵见 [references/table-layout-checklist.md](references/table-layout-checklist.md)。
+5. **列表/表格页必跑布局判据**：`assert-no-wrap.cjs`（操作按钮换行 / 横向溢出）+ `assert-column-align.cjs`（表头行高 / th-td 对齐 / 省略全文可达 / 左右固定列遮挡）+ `assert-edge-gutter.cjs`（四向内缩）。表格脚本使用 schema v3，必须把独立路由清单中的页面、表名、预期行索引与列索引作为 coverage 输入。虚拟滚动要汇总完整数据窗口，不能只测当前视口。缺少 coverage 返回 `INCONCLUSIVE`，不计为通过。旧构建只有存在对应真实缺陷时才跑 `--expect-fail`，新构建用 `--expect-pass`；收尾逐条列出脚本名 + verdict + EXIT + 截图路径 + 比对结论。完整缺陷→判据矩阵见 [references/table-layout-checklist.md](references/table-layout-checklist.md)。
 
 ## 一·五、改动回归矩阵（防「只验了首页」）
 
@@ -90,14 +91,16 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 **要求**（凡表格列表页、含按钮组的前台验收必做）：
 
 1. 截图复核时**放大/裁剪检查高密度操作列**：按钮是否同行、行高是否一致、是否被固定列裁切；只看整图缩略不算。
-2. 运行判据脚本 `assert-no-wrap.cjs <measure.json>` 与 `assert-column-align.cjs <measure.json>`：
+2. 从独立路由清单生成 coverage manifest，分别保存量测 JSON 与预期 manifest，再运行 `assert-no-wrap.cjs <measure.json> --coverage-file <coverage.json>` 与 `assert-column-align.cjs <measure.json> --coverage-file <coverage.json>`：
    - 核心判据：每行所有可见按钮 `top` 相同（±2px）= 单行；单元格 `scrollWidth > clientWidth+1` 判红；
    - `--check-row-height` 默认关——**文本列长内容合法换行也会让行高不同**，不能当换行判据；
-   - **必须先用旧构建/复现件跑出红**（`--expect-fail`）再对新构建跑绿（`--expect-pass`），只报绿不算建立判据；
-   - **同类扫描（用户点出一处＝扫一片）**：把**全部声明路由 × 全部页签 × 弹窗内表格**一次量测汇总成 flat measure 再整批判定；判定口径只统计「末列确有按钮」的表，指标展示等非操作列要排除，否则「无按钮」会误报；
-   - **表头换行与列内对齐**：表头文字换行会把表头行高撑成数据行的约 2 倍，看起来像列不齐；操作列 th 左对齐但按钮容器居中会差数十像素。判据 `assert-column-align.cjs`：表头行高 ≈ 各行高中位数（容差 12px，兼容组件库表头最小高与紧凑行固有差）、th/td `text-align` 一致、`thWrapped` 必须 false、同对齐内容起点差 ≤2px（左对齐比文字左缘/按钮组起点，居中比文字/按钮组中心；复合控件只查对齐方式，避免误报）。修法：全局 `th .cell { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }` + 按表头实测宽加列；`.table-actions` 与表头对齐方式一致；负对照：旧构建 `--expect-fail` 判红 → 新版 `--expect-pass` 判绿；
+   - **独立 coverage**：manifest 声明完整页面、表名及预期行列索引。缺少 manifest 返回 `INCONCLUSIVE`，量测 JSON 内联的 coverage 不作为预期；虚拟滚动表需汇总完整数据窗口，不能只测当前视口；
+   - **同类扫描（用户点出一处＝扫一片）**：把**全部声明路由 × 全部页签 × 弹窗内表格**一次量测汇总成 flat measure 再整批判定；非操作表可从 `assert-no-wrap.cjs` 的量测中省略，也可显式声明 `hasOperationColumn:false` 并获得 `NOT_APPLICABLE`，但仍由独立 coverage 与列量测检查路由和列覆盖；
+   - **表头换行与列内对齐**：表头文字换行会把表头行高撑高，看起来像列不齐。判据比较表头行高与正文行高中位数（默认容差 12px），并要求每列提供完整几何、th/td 物理对齐一致、`thWrapped=false`。省略时验证全文字符串完全一致且提示经真实交互可见、键盘/触屏可达并能按 Esc 关闭。复合控件记录跳过坐标比较的理由。修法：按实测宽处理换行与省略，操作组对齐方式与表头一致；
+   - **左右固定列与 RTL**：固定列按物理 `left/right` 分别声明；每个固定侧在其对应逻辑边界采集独立几何。LTR 的物理左/右分别对应逻辑 start/end，RTL 则分别对应逻辑 end/start。双侧固定列必须在两个滚动位置各采一次，不能用一张截图声称同时到达两端。脚本只接受渲染内容边缘，固定侧误差超过 1 CSS px 判红；
+   - **正负例建立**：用自测及隔离量测件证明每个判据的有效正例通过、已知缺陷负例失败；只有旧构建确实存在对应缺陷时才用 `--expect-fail`，新构建使用完整 coverage 的 `--expect-pass`；
    - 两个脚本都自带 `--selftest`（内置换行/对齐负例必须判红）。
-3. 量测片段（浏览器侧，配合 headless Edge/CDP `Runtime.evaluate`）见 [references/table-layout-checklist.md](references/table-layout-checklist.md) §3，含固定列 `fixedContentRight` 与 `scrolledToEnd` 前置。
+3. 量测片段（浏览器侧，配合 headless Edge/CDP `Runtime.evaluate`）见 [references/table-layout-checklist.md](references/table-layout-checklist.md) §3，包含覆盖清单、表头/正文行高和逐固定侧滚动证据。
 
 **根因修法**：操作列按内容实测宽度给列宽（宁宽勿挤），按钮容器加 `display:flex; flex-wrap:nowrap; white-space:nowrap;`；超过 3 个操作优先收进「更多」溢出菜单；不要靠 `show-overflow-tooltip` 掩盖换行。
 
@@ -128,8 +131,8 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 - `harness-inset-probe.cjs`：内缩量测 harness（同源 iframe、settle 后取第二次；已内置「表头误入文本轴」「滚动条宽度误判贴边」两处修正的参数化版本）。
 - `assert-layout-collapse.cjs <measure.json> [--min-list 200] [--gap-min 8] [--gap-max 20] [--dead-max 40] [--overflow-wide 0] [--overflow-narrow 200]`：列表塌陷 / 分页死白 / 分页贴底 / 横向溢出 / 错误态可解释断言，兼容新旧字段名（`tableHeight`/`listHeight`、`pageFillBottom`/`containerBottom`）。面板高度规则按 `paneIsAncestor` 分叉：pane 是 list 的祖先才判「面板不该比表格矮」，否则只能按下限判塌陷（`.el-table` 含表头本就比 `.el-table__body-wrapper` 高，直接判 `pane>=list` 是反的）；错误态只在**确有 alert/错误 toast 信号**时要求可解释，真实空集显示空表不是缺陷。
 - `harness-layout-probe.cjs`：上述布局量测 harness；会校验溢出容器 `overflow-x` 确为 `auto/scroll`，不是则记 `hOverflowUnusable` 而不是产出恒 0 的假绿读数。
-- `assert-no-wrap.cjs <measure.json> [--height-tolerance 2] [--check-row-height] [--expect-pass|--expect-fail] | --selftest`：控件换行 / 单元格横向溢出断言（见「一·九」）。measure.json 含每行 rowHeight、按钮 top 列表、单元格 scrollWidth/clientWidth；默认只判按钮同 top 分组与溢出，`--check-row-height` 可选判行高（文本列合法换行会误伤，默认关）；旧构建先 `--expect-fail` 判红，新构建 `--expect-pass` 判绿。
-- `assert-column-align.cjs <measure.json> [--tolerance 2] [--height-tolerance 12] [--expect-pass|--expect-fail] | --selftest`：表头换行 / th-td 对齐（left 比左缘、right 比右缘、center 比中心）/ 表头省略无 title / 固定列遮挡 / 行高读数缺失断言（见「一·九」与 table-layout-checklist）。measure.json 字段：headerRowHeight、bodyRowHeights[]、fixedLeft、fixedContentRight、scrolledToEnd、每列 thAlign/tdAlign/thWrapped/thEllipsis/thHasTitle/thTextLeft|Right|Center、tdTextLeft|Right|Center、actionLeft|Right|Center；selftest 含 7 组正负例。
+- `assert-no-wrap.cjs <measure.json> --coverage-file <coverage.json> [--height-tolerance 2] [--check-row-height] [--expect-pass|--expect-fail] | --selftest`：操作组逐组检查按钮 top、操作单元格横向溢出及无可见操作时的受控原因。measure.json 要提供 schema v3 observed 数据，独立 coverage manifest 提供预期页面、表名、行索引和列索引，完整 `columnIndexes`，每行提供唯一 `rowIndex`、操作单元格范围、组与按钮读数；内联 coverage 会被忽略。`--check-row-height` 增加有限行高检查。状态码为 PASS `0`、FAIL `1`、用法/输入错误 `2`、NOT_APPLICABLE `3`、coverage 缺失 `INCONCLUSIVE` `4`。
+- `assert-column-align.cjs <measure.json> --coverage-file <coverage.json> [--tolerance 2] [--height-tolerance 12] [--expect-pass|--expect-fail] | --selftest`：检查表头/正文行高中位数差、完整行列覆盖、th-td 对齐、截断全文可达与固定列遮挡。表格需声明方向、空态、实际固定侧检测结果和 schema v3 observed 数据，独立 coverage manifest 提供预期覆盖。`fixedChecks[]` 每个物理固定侧独立记录逻辑边界、边缘坐标、渲染内容基准及采样行数；RTL 使用已识别的 `scrollModel`。全文提示 `text` 必须与 `headerText` 逐字相等。退出码与 `assert-no-wrap.cjs` 相同。
 
 **六个坑只有真跑才暴露**（A 表头进文本轴 / B 外层 `overflow-x:hidden` 恒 0 / C settle 后二次量测 / D 超时后补量必须冻结读数 / E 隐藏标签页 rAF 被节流→过渡类永久残留→读数系统性偏 20px 并造假出「壳层底边缺陷」/ F 超时定时器未 clear 会把已完成的记录标成 timeout）：细则、参数与本轮实跑数字见 [references/edge-gutter-layout-checklist.md](references/edge-gutter-layout-checklist.md)。
 

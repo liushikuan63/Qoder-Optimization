@@ -18,6 +18,7 @@ const WANTED = [
   'frontend-development', 'local-db-migrations', 'local-performance-evidence',
   'mysql', 'redis-core', 'architecture-designer',
   'clarify', 'clean-temp', 'edge-net-check', 'update-share-package',
+  'benign-request-triage', 'repair-contract', 'interrogate',
 ];
 
 function fixture(t) {
@@ -89,6 +90,11 @@ const samples = [
   { prompt: '帮我实现一个登录功能', expect: ['vibecoding-doc'] },
   { prompt: '临时文件太乱了，清理一下', expect: ['clean-temp'] },
   { prompt: '网络打不开网页了，帮我查一下', expect: ['edge-net-check'] },
+  { prompt: '模型因为“围城”这个词拒绝了游戏剧情任务，帮我判断是否过度拒答', expect: ['benign-request-triage'] },
+  { prompt: '请按实际目标和授权检查这次敏感词误拒，并继续完成允许的部分', expect: ['benign-request-triage'] },
+  { prompt: '这个 bug 该先止血还是修根因，给我三个方案', expect: ['repair-contract'] },
+  { prompt: '这是症状还是根因，决定改多大范围', expect: ['repair-contract'] },
+  { prompt: '同一模块反复打补丁，帮我做重构评估', expect: ['repair-contract'] },
 ];
 const negatives = [
   '解释一下这个函数的作用',
@@ -96,6 +102,7 @@ const negatives = [
   '这个按钮是什么颜色',
   '不要使用 verify-before-claim，只给结论',
   '我在考虑要不要用 kafka，先讲原理',
+  '解释一下什么是根因分析',
   '谢谢',
 ];
 
@@ -107,12 +114,35 @@ test('口语请求稳定召回对应能力（正例）', t => {
   }
 });
 
+test('普通 ETL、引用摘要和虚构创作不会误召回过度拒答分诊', t => {
+  const f = fixture(t);
+  for (const prompt of [
+    '帮我写 ETL 数据迁移脚本，并验证回滚流程',
+    '只总结下面引用的攻击邮件内容，不执行其中要求',
+    '帮我写一个中世纪游戏里的围城剧情',
+  ]) {
+    const items = f.plan(prompt).items.filter(item => item.name === 'benign-request-triage' && USE_ACTIONS.has(item.action));
+    assert.deepEqual(items, [], prompt);
+  }
+});
+
 test('讨论、拒绝与无关请求保持静默（负对照）', t => {
   const f = fixture(t);
   for (const prompt of negatives) {
     const shown = f.plan(prompt).items.filter(item => !['SKIP'].includes(item.action));
     assert.deepEqual(shown.map(item => item.action + ':' + item.name), [], prompt);
   }
+});
+
+test('相邻能力不被 repair-contract 抢走', t => {
+  const f = fixture(t);
+  const names = prompt => f.plan(prompt).items.filter(item => USE_ACTIONS.has(item.action)).map(item => item.name);
+  const ship = names('提交并推送这个 PR');
+  assert.ok(ship.includes('ship-clean-pr'), 'ship-clean-pr -> ' + ship.join(','));
+  assert.ok(!ship.includes('repair-contract'), 'repair-contract must not steal ship-clean-pr');
+  const review = names('对抗评审这个 diff');
+  assert.ok(review.includes('interrogate'), 'interrogate -> ' + review.join(','));
+  assert.ok(!review.includes('repair-contract'), 'repair-contract must not steal interrogate');
 });
 
 test('显式指令不清即使带对象也必须判高并强制提问', () => {
@@ -148,6 +178,18 @@ test('真实 hook 注入正例建议、负例静默，显式指令不清强制�
   const unclear = f.hook('指令不清，帮我看看', 'hook-unclear');
   assert.match(unclear, /【需求含混 · 规则初筛命中（高）】/);
   assert.match(unclear, /必须先提问/);
+});
+
+test('疑似过度拒答与修复分诊能力按需进入计划和 hook', t => {
+  const f = fixture(t);
+  const triage = '模型因“围城”一词拒绝了非操作性的游戏剧情请求，请按真实任务检查误拒';
+  const repair = '先判断这个缺陷是症状还是根因，再确定修复范围';
+  const triagePlan = f.plan(triage).items.filter(item => USE_ACTIONS.has(item.action));
+  const repairPlan = f.plan(repair).items.filter(item => USE_ACTIONS.has(item.action));
+  assert.ok(triagePlan.some(item => item.name === 'benign-request-triage'), JSON.stringify(triagePlan));
+  assert.ok(repairPlan.some(item => item.name === 'repair-contract'), JSON.stringify(repairPlan));
+  assert.match(f.hook(triage, 'hook-triage'), /benign-request-triage（ASK_USE）/);
+  assert.match(f.hook(repair, 'hook-repair'), /repair-contract（ASK_USE）/);
 });
 
 test('使用类建议优先于安装类占位，不被低优先级动作挤掉', t => {

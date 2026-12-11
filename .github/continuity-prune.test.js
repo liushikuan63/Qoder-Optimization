@@ -11,8 +11,16 @@ const { DatabaseSync } = require('node:sqlite');
 const c = require('../scripts/continuity.cjs');
 const script = path.join(__dirname, '..', 'scripts', 'continuity.cjs');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-continuity-prune-'));
+const previousTranscriptRoots = process.env.CONTINUITY_TRANSCRIPT_ROOTS;
+process.env.CONTINUITY_TRANSCRIPT_ROOTS = root;
 process.env.CONTINUITY_PRUNE_TMP = root;
-after(() => fs.rmSync(root, { recursive: true, force: true }));
+after(() => {
+  try { fs.rmSync(root, { recursive: true, force: true }); }
+  finally {
+    if (previousTranscriptRoots === undefined) delete process.env.CONTINUITY_TRANSCRIPT_ROOTS;
+    else process.env.CONTINUITY_TRANSCRIPT_ROOTS = previousTranscriptRoots;
+  }
+});
 let seq = 0;
 
 function pruneConfig(store, value = {}) {
@@ -141,7 +149,7 @@ test('新鲜 capture.lock 阻止清理，陈旧锁不阻止', () => {
   assert.deepEqual(c.prune({ store }).candidates.map(item => item.sessionHash), [hashOf(locked)]);
 });
 
-test('空档与零字节坏库按宽限期清掉，无法读取的非空库受保护', () => {
+test('真正不存在的空档按宽限期清掉，零字节或不可读数据库受保护', () => {
   const base = path.join(root, 'prune-empty-' + (++seq));
   const store = path.join(base, 'store');
   pruneConfig(store, { retentionDays: 90, orphanGraceDays: 7 });
@@ -162,9 +170,67 @@ test('空档与零字节坏库按宽限期清掉，无法读取的非空库受�
   const dry = c.prune({ store });
   const hashes = dry.candidates.map(item => item.sessionHash);
   assert.ok(hashes.includes(hashOf(empty)));
-  assert.ok(hashes.includes(hashOf(broken)));
+  assert.equal(hashes.includes(hashOf(broken)), false);
   assert.equal(hashes.includes(hashOf(corrupt)), false);
 });
+
+test('rollback journal 存在时数据库无法判空并且不会进入清理候选', () => {
+  const base = path.join(root, 'prune-rollback-journal-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 1, orphanGraceDays: 0 });
+  const item = session(store, base, '12121212-3434-4567-8989-121212121212', 'ROLLBACK-JOURNAL', { days: 10 });
+  const database = c.databasePath(c.location(item));
+  fs.writeFileSync(database + '-journal', 'fixture rollback journal');
+
+  const dry = c.prune({ store });
+  assert.equal(dry.candidates.some(candidate => candidate.sessionHash === hashOf(item)), false,
+    JSON.stringify(c.planPrune(store, c.prunePolicy(store)).sessions.filter(candidate => candidate.sessionHash === hashOf(item))));
+  assert.equal(fs.readFileSync(database + '-journal', 'utf8'), 'fixture rollback journal');
+});
+
+for (const changedFile of ['database', 'wal']) {
+  test('database snapshot rejects source ' + changedFile + ' changes before prune decisions', () => {
+    const base = path.join(root, 'prune-snapshot-change-' + changedFile + '-' + (++seq));
+    const store = path.join(base, 'store');
+    pruneConfig(store, { retentionDays: 1, orphanGraceDays: 0 });
+    const item = session(store, base, '13131313-4545-4678-9a9a-131313131313', 'SNAPSHOT-CHANGE');
+    const database = c.databasePath(c.location(item));
+    const source = changedFile === 'database' ? database : database + '-wal';
+    let liveDatabase;
+    const originalWriteFileSync = fs.writeFileSync;
+    let changed = false;
+    try {
+      if (changedFile === 'wal') {
+        liveDatabase = new DatabaseSync(database);
+        liveDatabase.exec('PRAGMA journal_mode = WAL');
+        liveDatabase.exec('CREATE TABLE snapshot_wal_probe (value TEXT NOT NULL)');
+        liveDatabase.prepare('INSERT INTO snapshot_wal_probe (value) VALUES (?)').run('stable wal fixture');
+        assert.ok(fs.existsSync(source));
+      }
+      // Opening the writer refreshes WAL/SHM activity. Age the finished fixture
+      // so the retention policy reaches the snapshot in both halves of the test.
+      ageSession(item, 10);
+      const stable = c.prune({ store });
+      assert.deepEqual(stable.candidates.map(candidate => candidate.sessionHash), [hashOf(item)]);
+
+      fs.writeFileSync = function (file, ...args) {
+        const result = originalWriteFileSync.call(this, file, ...args);
+        if (!changed && path.basename(String(file)) === 'copy.sqlite') {
+          if (liveDatabase) liveDatabase.prepare('INSERT INTO snapshot_wal_probe (value) VALUES (?)').run('committed during copy');
+          else fs.appendFileSync(source, 'changed');
+          changed = true;
+        }
+        return result;
+      };
+      const dry = c.prune({ store });
+      assert.equal(changed, true, 'the synthetic source must change after the private copy is written');
+      assert.equal(dry.candidates.some(candidate => candidate.sessionHash === hashOf(item)), false);
+    } finally {
+      fs.writeFileSync = originalWriteFileSync;
+      if (liveDatabase) liveDatabase.close();
+    }
+  });
+}
 
 test('hook 在 SessionStart 自动清理并每日节流，配置关闭时完全不执行', () => {
   const base = path.join(root, 'prune-hook-' + (++seq));
@@ -205,15 +271,17 @@ test('隔离区最多保留配置批次，非本工具目录不动', () => {
   const rootDir = path.join(base, 'quarantine');
   pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 3, quarantineDays: 7 });
   fs.mkdirSync(rootDir, { recursive: true });
-  for (const stamp of ['20260101T000000Z-aaaa', '20260102T000000Z-bbbb', '20260103T000000Z-cccc', '20260104T000000Z-dddd']) {
+  for (const stamp of ['20260101T000000Z-aaaaaa', '20260102T000000Z-bbbbbb', '20260103T000000Z-cccccc', '20260104T000000Z-dddddd']) {
     fs.mkdirSync(path.join(rootDir, stamp), { recursive: true });
-    fs.writeFileSync(path.join(rootDir, stamp, 'manifest.json'), JSON.stringify({ schema: 1, tool: 'continuity-prune' }));
+    fs.writeFileSync(path.join(rootDir, stamp, 'manifest.json'), JSON.stringify({
+      schema: 1, tool: 'continuity-prune', status: 'complete', store, sessions: [],
+    }));
   }
   fs.mkdirSync(path.join(rootDir, 'unrelated'), { recursive: true });
   const result = c.prune({ store, apply: true });
-  assert.deepEqual(result.quarantineCleanup, ['20260101T000000Z-aaaa']);
-  assert.ok(fs.existsSync(path.join(rootDir, '20260102T000000Z-bbbb')));
-  assert.ok(fs.existsSync(path.join(rootDir, '20260104T000000Z-dddd')));
+  assert.deepEqual(result.quarantineCleanup, ['20260101T000000Z-aaaaaa']);
+  assert.ok(fs.existsSync(path.join(rootDir, '20260102T000000Z-bbbbbb')));
+  assert.ok(fs.existsSync(path.join(rootDir, '20260104T000000Z-dddddd')));
   assert.ok(fs.existsSync(path.join(rootDir, 'unrelated')));
 });
 
@@ -325,6 +393,147 @@ test('未完成隔离批次可通过 recover 移回，list 能列出批次', () 
   assert.equal(recovered.restored.length, 1);
   assert.ok(fs.existsSync(c.location(old).dir));
 });
+
+test('recover rejects manifest path traversal before constructing source or target paths', () => {
+  const base = path.join(root, 'prune-recover-traversal-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 30 });
+  const old = session(store, base, '57575757-eeee-4eee-8eee-575757575757', 'RECOVER-TRAVERSAL', { days: 60 });
+  const applied = c.prune({ store, apply: true });
+  assert.equal(applied.deleted.length, 1);
+  const manifestFile = path.join(applied.quarantineBatch, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  manifest.status = 'incomplete';
+  manifest.sessions[0].cwdHash = '../../outside';
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+  const outside = path.join(base, 'outside');
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, 'sentinel.txt'), 'must remain untouched');
+
+  const recovered = c.recoverQuarantine(store);
+  assert.equal(recovered.status, 'RECOVERED');
+  assert.deepEqual(recovered.restored, []);
+  assert.equal(recovered.errors.length, 0);
+  assert.equal(fs.readFileSync(path.join(outside, 'sentinel.txt'), 'utf8'), 'must remain untouched');
+  assert.equal(fs.existsSync(c.location(old).dir), false);
+  assert.deepEqual(c.listQuarantine(store).batches, []);
+});
+
+test('quarantine manifests are bound to the selected store before cleanup or recovery', () => {
+  const base = path.join(root, 'prune-recover-store-binding-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 30 });
+  const old = session(store, base, '58585858-eeee-4eee-8eee-585858585858', 'RECOVER-STORE', { days: 60 });
+  const applied = c.prune({ store, apply: true });
+  const manifestFile = path.join(applied.quarantineBatch, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  manifest.status = 'incomplete';
+  manifest.store = path.join(base, 'another-store');
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+
+  const recovered = c.recoverQuarantine(store);
+  assert.equal(recovered.status, 'RECOVERED');
+  assert.deepEqual(recovered.restored, []);
+  assert.equal(fs.existsSync(c.location(old).dir), false);
+  assert.deepEqual(c.listQuarantine(store).batches, []);
+});
+
+test('recover refuses to read a manifest after its batch parent is replaced', t => {
+  const base = path.join(root, 'prune-recover-parent-swap-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 30 });
+  const old = session(store, base, '59595959-eeee-4eee-8eee-595959595959', 'RECOVER-PARENT-SWAP', { days: 60 });
+  const applied = c.prune({ store, apply: true });
+  const batch = applied.quarantineBatch;
+  const manifestFile = path.join(batch, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  manifest.status = 'incomplete';
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+
+  const outside = path.join(base, 'external-batch');
+  fs.mkdirSync(outside);
+  const junctionProbe = path.join(base, 'junction-probe');
+  try {
+    fs.symlinkSync(outside, junctionProbe, 'junction');
+    fs.rmdirSync(junctionProbe);
+  } catch (error) {
+    if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
+      t.skip('platform does not permit creating a junction fixture');
+      return;
+    }
+    throw error;
+  }
+  const outsideManifest = path.join(outside, 'manifest.json');
+  fs.writeFileSync(outsideManifest, JSON.stringify({ schema: 1, tool: 'continuity-prune', sessions: [] }));
+  const outsideIdentity = fs.statSync(outsideManifest);
+  const movedBatch = batch + '.trusted';
+  const originalOpenSync = fs.openSync;
+  const originalReadSync = fs.readSync;
+  const originalFstatSync = fs.fstatSync;
+  let replaced = false;
+  let externalManifestRead = false;
+  let recovered;
+  try {
+    fs.openSync = function (file, ...args) {
+      const openedPath = path.resolve(String(file));
+      const expectedPath = path.resolve(manifestFile);
+      if (!replaced && (process.platform === 'win32'
+        ? openedPath.toLowerCase() === expectedPath.toLowerCase()
+        : openedPath === expectedPath)) {
+        replaced = true;
+        fs.renameSync(batch, movedBatch);
+        fs.symlinkSync(outside, batch, 'junction');
+      }
+      return originalOpenSync.call(this, file, ...args);
+    };
+    fs.readSync = function (fd, ...args) {
+      const opened = originalFstatSync.call(fs, fd);
+      if (opened.dev === outsideIdentity.dev && opened.ino === outsideIdentity.ino) externalManifestRead = true;
+      return originalReadSync.call(this, fd, ...args);
+    };
+    recovered = c.recoverQuarantine(store);
+  } finally {
+    fs.openSync = originalOpenSync;
+    fs.readSync = originalReadSync;
+    try { fs.rmdirSync(batch); } catch {}
+    try { fs.renameSync(movedBatch, batch); } catch {}
+  }
+
+  assert.equal(replaced, true);
+  assert.equal(externalManifestRead, false);
+  assert.deepEqual(recovered.restored, []);
+  assert.equal(fs.existsSync(c.location(old).dir), false);
+  assert.ok(fs.existsSync(path.join(batch, manifest.sessions[0].cwdHash, manifest.sessions[0].sessionHash)));
+});
+
+for (const [label, setup] of [
+  ['quarantine root symlink', (base, target) => fs.symlinkSync(target, path.join(base, 'quarantine-link'), 'junction')],
+  ['quarantine ancestor junction', (base, target) => {
+    fs.symlinkSync(target, path.join(base, 'quarantine-parent'), 'junction');
+  }],
+]) {
+  test(label + ' is rejected before pruning', t => {
+    const base = path.join(root, 'prune-unsafe-root-' + (++seq));
+    const store = path.join(base, 'store');
+    const target = path.join(base, 'outside-quarantine');
+    fs.mkdirSync(target, { recursive: true });
+    try { setup(base, target); }
+    catch (error) {
+      if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
+        t.skip('platform does not permit creating a junction fixture');
+        return;
+      }
+      throw error;
+    }
+    const quarantineRoot = label.includes('ancestor')
+      ? path.join(base, 'quarantine-parent', 'nested')
+      : path.join(base, 'quarantine-link');
+    pruneConfig(store, { quarantineRoot });
+    const policy = c.prunePolicy(store);
+    assert.equal(policy.invalid, 'INVALID_QUARANTINE');
+    assert.equal(c.prune({ store }).status, 'INVALID_CONFIG');
+  });
+}
 
 test('scope.json 的 mtime 不会给旧会话续命', () => {
   const base = path.join(root, 'prune-activity-' + (++seq));

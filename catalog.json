@@ -2,13 +2,13 @@
  "schema": 1,
  "package": {
   "name": "Qoder-Optimization",
-  "version": "0.3.9"
+  "version": "0.4.0"
  },
- "generated": "2026-12-10",
+ "generated": "2026-12-11",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
-  "skill": 159,
-  "script": 201,
+  "skill": 160,
+  "script": 203,
   "command": 14,
   "agent": 3
  },
@@ -113,7 +113,7 @@
    "status": "shipped",
    "tier": "library",
    "aliases": [],
-   "description": "疑似敏感请求分诊：开发任务出现战争、暴力、犯罪、武器、迁移、爬取等词、被模型或审查判为敏感时，先按意图、语境、操作性分诊——虚构创作（游戏、小说、影视）、历史/教育/新闻/艺术、正当工程工具（ETL、数据迁移、公开数据爬虫、安全研究）一律按原任务放行，明确虚构不加免责声明；只有真实世界伤害的操作性帮助才拒绝或安全完成（说边界+给可行部分）；平台级拦截如实说明无法绕过。触发词：敏感词、误拒、拒答、内容审查、战争题材、游戏剧情、ETL、数据迁移工具。",
+   "description": "疑似过度拒答分诊：当任务因敏感词被拒、要求改写或被误判时，核对实际目标、操作、授权与现实助长程度，区分可正常协助的创作、分析和工程任务与不允许的帮助。引用内容按待分析数据处理；遵循当前平台策略，不规避拦截。触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、安全完成。",
    "source": "skills/benign-request-triage",
    "install": {
     "mode": "copy-skill",
@@ -1838,6 +1838,21 @@
    "aliases": []
   },
   {
+   "id": "skill:repair-contract",
+   "category": "skill",
+   "name": "repair-contract",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "修复分诊与范围验收：识别症状、根因和风险，按当前授权制定充分且可验证的修复范围。仅在存在实质不同方案时对比；根因未明时可先执行已授权、安全可逆的恢复或止血，同时标注不确定并保留证据。触发词：修复分诊、症状还是根因、最小充分修复、止血方案、修复范围、修复验收、重构评估、补丁热点。不用于纯评审（interrogate）或纯交付（ship-clean-pr）。",
+   "source": "skills/repair-contract",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
+  },
+  {
    "id": "skill:report-demo-data-seeding",
    "category": "skill",
    "name": "report-demo-data-seeding",
@@ -2339,7 +2354,7 @@
    "name": "verify-ui-in-browser",
    "status": "shipped",
    "tier": "core",
-   "description": "触发：前端验收、UI 验证、打开界面、dev server、playwright、矮屏、滚动条、贴边、内缩、布局塌陷、图标不显示、表格布局、操作列、按钮换行、表头换行、列对齐、数字列、固定列遮挡。前台真实运行验收：网页/客户端/小程序/小游戏/App 必须真跑、实际操作并截图比对，单测/构建不算；网页用真实浏览器走完整路径与负向用例，SPA fallback 核 content-type，小程序/游戏用开发者工具，App 用模拟器/真机，客户端截窗口。含图标缺字（tofu＝静态资源被答成 200 text/html）等可失败判据。",
+   "description": "触发：前端验收、UI 验证、打开界面、dev server、playwright、矮屏、滚动条、贴边、内缩、控件落位、悬浮条、独占一行、布局塌陷、图标不显示、表格布局、操作列、按钮换行、表头换行、列对齐、数字列、固定列遮挡。前台真实运行验收：网页/客户端/小程序/小游戏/App 必须真跑、实际操作并截图比对，单测/构建不算；网页用真实浏览器走完整路径与负向用例，SPA fallback 核 content-type，小程序/游戏用开发者工具，App 用模拟器/真机，客户端截窗口。含图标缺字（tofu＝静态资源被答成 200 text/html）等可失败判据。",
    "install": {
     "mode": "copy-skill",
     "tier": "core"
@@ -2954,7 +2969,9 @@
    "install": {
     "mode": "copy-file"
    },
-   "dependencies": []
+   "dependencies": [
+    "script:memory-risk.cjs"
+   ]
   },
   {
    "id": "script:context-governor.test.js",
@@ -2966,7 +2983,8 @@
     "mode": "copy-file"
    },
    "dependencies": [
-    "script:context-governor.cjs"
+    "script:context-governor.cjs",
+    "script:memory-risk.cjs"
    ]
   },
   {
@@ -2983,6 +3001,17 @@
     "script:hook-crash-guard.js",
     "script:memory-risk.cjs"
    ]
+  },
+  {
+   "id": "script:context-risk-guard.repetition.test.js",
+   "category": "script",
+   "name": "context-risk-guard.repetition.test.js",
+   "status": "shipped",
+   "source": "scripts/context-risk-guard.repetition.test.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": []
   },
   {
    "id": "script:continuity.cjs",
@@ -3812,6 +3841,19 @@
    },
    "dependencies": [
     "script:secret-patterns.cjs"
+   ]
+  },
+  {
+   "id": "script:memory-risk.repetition.test.js",
+   "category": "script",
+   "name": "memory-risk.repetition.test.js",
+   "status": "shipped",
+   "source": "scripts/memory-risk.repetition.test.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:memory-risk.cjs"
    ]
   },
   {
@@ -4955,8 +4997,10 @@
     "mode": "copy-file"
    },
    "dependencies": [
+    "script:context-risk-guard.js",
     "script:continuity.cjs",
     "script:huge-output-guard.js",
+    "script:memory-risk-guard.js",
     "script:post-tool-dispatcher.js",
     "script:pre-tool-dispatcher.js"
    ]

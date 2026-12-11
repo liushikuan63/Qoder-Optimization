@@ -1,4 +1,4 @@
-# Qoder-Optimization-0.3.9 安装说明
+# Qoder-Optimization-0.4.0 安装说明
 
 ## 包内容与落点
 
@@ -121,7 +121,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 
 - 自动绑定策略开启后，任何新会话在首个提示时绑定任务 `AUTO-<日期>-<目录名>`，任务结束可在该会话运行 `disable`；**显式 `disable` 的会话不会被自动重开**，包括首次 hook 前关闭的会话。自动绑定与显式启停共用会话锁，锁被占用时不覆盖其他写入者的选择。
 - 想整体关闭自动绑定：把 `<存储目录>/auto-bind.json` 改成 `{"schema":1,"enabled":false}` 或删除该文件；安装器**不会**把你显式设为 `enabled:false` 的策略重开。
-- 存储目录：Windows 且存在 `D:` 时为 `D:/qoder-data/context-continuity`，否则 `~/.qoder/context-continuity`；`CONTINUITY_STORE` 环境变量优先。每个会话一个 SQLite（FTS5 trigram 检索），不读 Qoder 内部数据库、不上传。
+- 存储目录：Windows 且存在 `D:` 时为 `D:/qoder-data/context-continuity`，否则 `~/.qoder/context-continuity`；`CONTINUITY_STORE` 环境变量优先。每个会话一个 SQLite（FTS5 trigram 检索），不读 Qoder 内部数据库、不上传。Continuity 与 Context Governor 在受管打开前后复核隔离目录、主库和 WAL/SHM 身份，发现替换即失败关闭；只读审计只打开稳定临时副本。Node `DatabaseSync` 只接受路径，不能把已核验文件描述符原子绑定到打开调用，因此文档不承诺覆盖路径检查到打开之间的并发替换窗口。
 - 采集边界不变：只存用户正文与 `决策：` / `已否证：` / `验证结论：` / `证据引用：` / `授权边界：` 前缀的助手段落，写入前脱敏。检索与手工启停见 `/checkpoint`。
 
 ## 安装
@@ -163,7 +163,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 - **按使用记录给建议，不自动改层级**：`skill-load --record` 记录一次检索需求，实际采用后运行 `skill-usage.cjs log <名> --source use`；`skill-usage.cjs report` 查看 30/90 天使用，`suggest` 按阈值给建议——按需技能 30 天 ≥3 次或 90 天 ≥5 次建议晋升；用户自选常驻且 90 天未用建议降级；包内 CORE 默认常驻不建议降级。建议必须先用 `AskUserQuestion` 确认，再运行 `tier-skills --promote/--demote --apply`。原生 Skill 调用无法被脚本自动观测，未显式 log 的使用不进入统计。
 - 包内 5 个常驻只是**默认起点**（基础路由与跨域元技能），不是要求接收者照搬的数量。常驻越多，每轮注入的描述越长；以「这条技能是否靠描述自动命中」为准，不靠堆数量。
 
-包内实物：159 个技能（5 常驻 + 154 按需）；常驻描述 970 字符，全部技能描述 34114 字符，占比 2.8%。按 catalog 计算，不是接收者的已安装数量；5 只是默认起点，常驻数量由使用者按习惯在安装时与使用中决定。
+包内实物：160 个技能（5 常驻 + 155 按需）；常驻描述 984 字符，全部技能描述 34219 字符，占比 2.9%。按 catalog 计算，不是接收者的已安装数量；5 只是默认起点，常驻数量由使用者按习惯在安装时与使用中决定。
 
 ## 按需加装（分享包索引）
 
@@ -180,7 +180,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 
 索引：`catalog.json`（机器可读）/ `INDEX.md`（人读），状态区分随包 / 外部 / 模板 / 已停用。
 
-记忆归档导入使用 `node scripts/import-memory.cjs <归档> [--client-root <客户端目录>]` 预演，批准后加 `--apply`。导入先暂存完整输入；失败遇到并发改写时保留目标、暂存内容与可写入时生成的 `RECOVERY.json`，错误中给出恢复目录。不要把该目录当垃圾清理；核对首次错误和冲突后再处理。
+记忆归档导入使用 `node scripts/import-memory.cjs <归档> [--client-root <客户端目录>]` 预演，批准后加 `--apply`。新批次写入 `.memory-quarantine/<archive-sha256>/`，历史 `.memory-quarantine/imports/<archive-sha256>/` 只用于校验后回放，不会被迁移或改写。导入失败时仅在客户端根目录和隔离目录身份仍稳定的条件下尝试清理未发布暂存目录；任何路径身份变化都会停止处理，不会写入正式记忆。
 
 ## 需求澄清与提示词优化
 

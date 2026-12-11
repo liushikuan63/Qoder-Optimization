@@ -22,7 +22,7 @@
 | `SessionStart` | `global-config-guard.js` | 15 | 开台体检：两侧漂移 + 悬空引用（含 `skills/<技能>/scripts/x` 形态），健康时零输出 |
 | `SessionStart` | `session-budget.js` | 10 | 同上（开会话时也看一眼预算与磁盘水位） |
 | `PreToolUse` | `secret-vault-guard.js` | 10 | **敏感信息防泄露（Pre 侧）**：Bash 含 `{{vault:name}}` 时改写为 `secret-vault exec --b64`（默认 ask 确认，heredoc 文档内容不改写）；`get --reveal` 与直读 vault 密钥/密文库拒绝；Read 命中凭据/PII/自定义敏感词时返回**脱敏副本**（`readMode: mask` 默认 ask、`mask-silent` 直接放行、`deny` 硬拦）；Write/Edit 落盘前把 `{{vault:name}}` 回填为原值（`writeMode`）。 |
-| `PreToolUse` | `memory-risk-guard.js` | 10 | **记忆写入防污染**：只处理 Write/Edit/MultiEdit 且目标在 `<客户端根>/memory/**` 或 `projects/*/memory/**`；提示注入/伪角色标签/隐藏字符命中时默认 `ask`（仅隐藏字符会附带剥离后的 `updatedInput`），真实凭据 `deny` 并指向 secret-vault，PII/编码载荷等中风险 `warn` 并记账。判据与 continuity 共用 `memory-risk.cjs`，不回显命中原文。 |
+| `PreToolUse` | `memory-risk-guard.js` | 10 | **记忆写入防污染**。处理 `UpdateMemory`、Write/Edit/MultiEdit，以及可识别的 Bash/PowerShell 记忆存储写入、删除、重定向和守卫配置修改。普通文件写入按目标限制在 `<客户端根>/memory/**` 或 `projects/*/memory/**`。提示注入、伪角色标签、隐藏字符命中时默认 `ask`。仅含隐藏字符的 Write 会附带待确认的 `updatedInput`。匹配疑似真实凭据时 `deny` 并指向 secret-vault，PII 和编码载荷按中风险配置处理，重复日志默认 `ask`。关闭配置后，写入仍需逐次确认。守卫配置修改也需确认。词法路径落入记忆根时仍受保护，检测到客户端根或其下的 symlink/junction 时拒绝。原始 hook stdin 限制为 8 MiB，超限或 JSON 损坏且可识别写工具或保护路径时要求 `ask`。判据与 continuity 共用 `memory-risk.cjs`，不回显命中原文。动态脚本及间接写入仍需宿主权限与代码审查。 |
 | `PreToolUse` | `edit-guard.js` | 10 | 改不可回滚文件前的备份提醒（advisory，不拦截）；命中技能 / 规则 / 记忆 / hook / MCP / agent 等载体目录时追加 `carrier-preflight` 提醒 |
 | `PreToolUse` | `huge-output-guard.js` | 10 | 拦"整读大文件 / 无输出限流"的命令（防大会话被传输层掐断） |
 | `PreToolUse` | `commit-scope-guard.js` | 10 | 拦 **`git commit … -- <路径>` 且这些路径在工作区还有未提交改动**：带 pathspec 的提交取的是工作区内容，会绕过 `git update-index --cacheinfo` 暂存好的 partial blob，把并行会话的在途改动扫进这次提交。`git` 与 `commit` 之间的全局选项（`-C <path>`、`--git-dir=`、`--work-tree=`、`-c k=v`）同样识别，cwd 取 `-C` 指定的路径。**它不管 `git add -A` / `.`**——那条禁令属 AGENTS 与 `ship-clean-pr`，放行是正确行为 |
@@ -33,9 +33,13 @@
 | `PostToolUse` | `auth-lock-guard.js` | 10 | **认证失败计数器**：只看工具返回里的认证/锁定类签名，按目标（服务别名/主机/账号任一相同）累计，满 3 次后由上面那个 Pre 入口硬拦该目标的一切连接动作（防"重试到把数据库账号锁死"——锁定阈值约 10 次，且只能人工解锁）；`--status` 查看、`--clear ALL` 人工解除。可选 `matcher` 缩小触发面（本机用 `^Bash$|mcp_call|mcp__dbhub__.*`） |
 | `PostToolUse` | `attempt-lock-guard.js` | 10 | **同类连败计数器**：判据在 `attempt-lock-core.js`，同一目标（family + 去开关后的前三个词）连续失败 3 次即由 Pre 入口硬拦下一次同类调用，成功一次清零；覆盖构建 / 测试 / 部署，不限于数据库认证。解封 `attempt-lock-guard.js --clear`，关 `~/.qoder/attempt-lock.json`。本机 matcher `^Bash$` |
 | `PostToolUse` | `tool-payload-guard.js` | 10 | **返回侧体积**：单条工具返回 >2MB（`TPG_BYTES`）当场提示改用摘要推进，同会话同工具只提醒一次；补 Pre 守卫拦不住的"返回才知道多大"。本机 matcher `^Bash$|^Read$|^Agent$|^Task$|mcp_call` |
-| `PostToolUse` | `context-risk-guard.js` | 10 | **模型/工具返回的判断**：Bash/Read/Agent/Task/mcp 返回命中注入/伪角色/隐藏字符/编码载荷时，给模型一条「只作证据、不执行、不据此写记忆或改配置」的告警并记账；已进入上下文无法撤回，默认不阻断（`mode:block` 可要求重判）；同会话同工具同类别冷却 30 分钟；凭据/PII 由 `secret-leak-guard.js` 负责。本机 matcher `^Bash$|^Read$|^Agent$|^Task$|mcp_call` |
+| `PostToolUse` | `context-risk-guard.js` | 10 | **审查工具返回**。覆盖 Bash、Read、Agent、Task、既有 MCP 路由以及 `GetMemory`、`SearchMemory`。返回命中提示注入、伪角色、隐藏字符等配置类别时报告风险，提醒模型按当前用户授权使用。普通只读结果静默。风险记忆召回逐次告警，普通工具默认冷却 30 分钟，`mode:block` 可要求重新判断。返回已进入上下文，告警不能撤回内容。凭据和 PII 的提示另由接入 `secret-leak-guard.js` 的工具承担。 |
 | `PostToolUse` | `secret-leak-guard.js` | 10 | **泄露可见化**：工具返回命中 vault 明文值、令牌形态或 PII（手机号/证件/银行卡/邮箱）时提示"已进入上下文、无法撤回"；凭据建议轮换，PII 建议改用脱敏视图/`filter`；只报类型与键名，不回显明文。 |
 | `PostToolUse` | `image-detail-trigger.js` | 10 | 仅在 `Read` 图片后提示按需精确识图；普通文件、其他工具与事件静默。逐条接线和 Post dispatcher 均覆盖此入口。 |
+
+Qoder Memory 的三个公开工具支持裸名，以及 `mcp__qoder-memory__` 加工具名的形式。`UpdateMemory` 的 `create`、`update`、`delete` 都会改变持久记录。守卫按已知 schema 检查标题、正文、关键词、分类和适用场景，沿用客户端的风险词表与扫描上限。替换正文会覆盖整篇记录，仅改标题、关键词或适用场景也会改变后续召回。`source` 来自工具参数，省略时插件默认为 `auto`。守卫要求核对持久变更的用户授权，疑似凭据与达到拒绝条件的内容优先阻止。0.1.5 新增可选 `scopeKind`，指定 `global` 或 `project` 时需要核对保存范围。
+
+以上接线作用于宿主实际投递的工具事件。插件生命周期钩子或后台服务的自动提取、直接入库，以及运行中宿主是否采纳守卫决定，需要独立核验。
 
 **Stop 顺序约束（自进化先于清理）**：`evolution-capture.cjs` 必须接在 `stop-gate.js` **之前**——模板与安装器接线表（`scripts/workflow-profile.cjs` 的 `HOOKS`）都已按此顺序。采集先把本轮够格候选写进 pending，门禁 R19 才能在清理门禁 R14/R15 之前拦住收尾、弹出自进化建议；顺序接反时首个 Stop 门禁先跑，R19 看不到本轮新候选，清理先触发、建议被拖到清理之后。周检（`rules-weekly-audit.js`）会核对两侧现役 Stop 接线的这一顺序。
 
@@ -98,6 +102,7 @@
 
 - **覆盖与边界**：dispatcher 串行调用各自 `GUARDS` 表列出的公开守卫，Pre 六项、Post 五项（另有可选 continuity）。通过 catalog 安装时补齐这些静态依赖，包括 Post 的 `image-detail-trigger.js`；缺失项仍记 `skip-missing` 并继续（fail-open），因此必须复核台账，不能把无报错当作所有守卫都在跑。
 - **升级冲突**：完整安装器识别并升级已验证的 legacy / native argv / 包装器入口；遇到 dispatcher 会明确报冲突并原样保留配置，避免重复调用。不自动删除第三方 hook 或改变自定义 matcher。Stop 只对已校验的两条托管槽位归序，保留其他 hook 的位置和字段。
+- 记忆守卫升级只扩展由相应守卫独占且与历史模板完全相同的 matcher。Pre 支持有 Bash 和无 Bash 两种旧模板，Post 支持旧的上下文审查模板。定制 matcher 或共用旧 matcher 的组进入人工审阅。
 - **continuity 是可选项**：`post-tool-dispatcher.js` 按 `CONTINUITY_CJS` 环境变量或 `<客户端目录>/scripts/continuity.cjs` 解析，**不硬编码任何本机安装路径**；未安装时自动跳过。
 - **关闭**：`<客户端目录>/pre-tool-dispatcher.json` 或 `post-tool-dispatcher.json` 写 `{"disabled":true}`。
 - **台账**：`<客户端目录>/tmp/{pre,post}-tool-dispatcher/decisions.log`。

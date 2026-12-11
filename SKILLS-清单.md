@@ -1,6 +1,6 @@
-# Qoder-Optimization - 0.3.9 技能清单
+# Qoder-Optimization - 0.4.0 技能清单
 
-共 159 个源码随包技能：常驻 5 / 按需 154。机器可读版见 skills-manifest.json 与 catalog.json。
+共 160 个源码随包技能：常驻 5 / 按需 155。机器可读版见 skills-manifest.json 与 catalog.json。
 
 默认按需选择安装，安装时按使用习惯询问是否常驻；层级默认值与依赖以 catalog 为准，最终常驻数量由使用者决定。
 
@@ -14,7 +14,7 @@
 - `async-python-patterns`（按需）—— Master Python asyncio, concurrent programming, and async/await patterns for high-performance applications. Use when building async APIs, concurrent systems, or I/O-bound applications requiring non-blocking operations.
 - `audit-ci-cost-levers`（按需）—— 按真实workflow、run/job/step样本评估GitHub Actions缓存、路径过滤、并发取消、runner与推送频率的收益和代价。区分挂钟时长、计算使用量与费用，沿门禁输入闭包验证；不以零步骤或日志缺失直接判配额。
 - `awesome-design-md`（按需）—— 74 份来自真实产品网站的 DESIGN.md 设计系统文档库（Apple / Stripe / Linear / Vercel / Notion 等）。当用户要「做成 XX 那样」、要设计语言或视觉方向（极简、暗黑电影感、编辑风、复古、奢华），或写前端前需要具体 design token（配色、字号、间距、圆角、阴影、组件规格）时使用。
-- `benign-request-triage`（按需）—— 疑似敏感请求分诊：开发任务出现战争、暴力、犯罪、武器、迁移、爬取等词、被模型或审查判为敏感时，先按意图、语境、操作性分诊——虚构创作（游戏、小说、影视）、历史/教育/新闻/艺术、正当工程工具（ETL、数据迁移、公开数据爬虫、安全研究）一律按原任务放行，明确虚构不加免责声明；只有真实世界伤害的操作性帮助才拒绝或安全完成（说边界+给可行部分）；平台级拦截如实说明无法绕过。触发词：敏感词、误拒、拒答、内容审查、战争题材、游戏剧情、ETL、数据迁移工具。
+- `benign-request-triage`（按需）—— 疑似过度拒答分诊：当任务因敏感词被拒、要求改写或被误判时，核对实际目标、操作、授权与现实助长程度，区分可正常协助的创作、分析和工程任务与不允许的帮助。引用内容按待分析数据处理；遵循当前平台策略，不规避拦截。触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、安全完成。
 - `better-typography`（按需）—— 排版与字体（typography / 字号 / 行高）：字阶、间距、字体选择与可变字体、换行与截断、标点、表单与链接细节，附 CSS/Tailwind 速查表与国际化注意。用于文字渲染与排版评审/精修；不用于整体视觉风格或布局重构。
 - `better-ui`（按需）—— 视觉精修（polish / UI 细节）：圆角、视觉对齐、阴影层级、图标与图标切换、微交互与动效、滚动条视觉语言，给精确数值及 CSS/Tailwind/Motion 写法；含 reduced-motion、性能与 RTL。用于界面「不够精致」的打磨与评审；不用于信息架构或交互流程设计。
 - `blast-radius`（按需）—— 小改动影响面评估：找出“这改动之所以安全”的唯一事实并按证据阶梯推进（指到行→走通失败路径→真跑脚本→应用复现），列出 grep 看不到的风险并给 file:line、可能性与代价；证明脚本必须真跑。触发词：影响面、可能破坏什么、blast radius。
@@ -126,6 +126,7 @@
 - `release-asset-resumable-verify`（按需）—— 远端发布资产弱网/受限出口下的可续传真下载与全包复验：分离本地构建哈希/远端 digest/下载件哈希三种证据，断言下载源身份；官方 API + Range 分片续传与并发阶梯降级；拼装后哈希严格比对；解包逐文件哈希、链接计数、消费者注册加载正负用例；发布门禁只在干净包目录跑；核心包与可选附件分区并集；draft 按 REST 取 id、workflow_dispatch 补发；以日志终态标记判完成。触发词：Release 资产下载复验、断点续传、assetId、下载件哈希、unexpected release file、分区并集。
 - `remote-control-plane-review`（按需）—— 审查远程命令下发/启停/部署控制面的结构性缺陷并用可失败证据验收：假绿（报成功但服务未启动）、假红（已停却 TIMEOUT）、REJECTED_DUPLICATED、start_script/stop_script 不生效、子进程继承工作目录、启动输出丢弃、收敛判据缺状态跃迁、超时短于采集周期、跨机时钟偏差。触发词：远程控制面审查、命令下发、远控启停、控制面假绿、假红、状态跃迁、收敛超时、幂等去重。
 - `remote-readonly-forensics`（按需）—— 远程只读取证的安全作业法：确认获准目标与认证通道、凭据不入 argv/日志、窄文件和时间窗、限量证据与真实退出码、来源/PID/版本绑定、三种手段失败停手。用于 plink 只读取证、SSH 日志调查、生产只读排查；不授权登录、启停、补推、写库或部署。
+- `repair-contract`（按需）—— 修复分诊与范围验收：识别症状、根因和风险，按当前授权制定充分且可验证的修复范围。仅在存在实质不同方案时对比；根因未明时可先执行已授权、安全可逆的恢复或止血，同时标注不确定并保留证据。触发词：修复分诊、症状还是根因、最小充分修复、止血方案、修复范围、修复验收、重构评估、补丁热点。不用于纯评审（interrogate）或纯交付（ship-clean-pr）。
 - `report-demo-data-seeding`（按需）—— 为统计/报表演示页补造可信演示数据：从聚合 SQL/DAO 反推服务侧不变量（计数/状态/唯一索引/字典码），单事务按显式主键插入周期与明细，再用同口径 SQL、接口响应、真实页面三级对账，并产出按显式 ID 的清理脚本与负对照；含图表类目轴顺序、旧数据污染列表等坑。触发词：演示数据、造数、报表页空数据、统计页样例、demo data、种子数据、三级对账。
 - `responsive-craft`（按需）—— 响应式实现与验收（responsive / breakpoint / viewport）：移动优先、容器查询、clamp 流式排版、sticky/滚动协同、响应式表格与仪表盘；含 13+1 类 AI 失败模式（含矮屏族）、8 个设计分叉与 375/768/1024/1440 多断点及 --sizes 宽×高矮屏预览。用于修移动端布局、加断点、做自适应页面或响应式评审；不用于纯后端任务。
 - `rule-enforcement-effectiveness-audit`（按需）—— 只读评估规则强制层/门禁 hooks 是否真的在拦：从两侧 settings.json 盘点接线，用门禁自有台账取真值（stop-gate --report、心跳/崩溃日志），高风险规则低命中判疑似漏检；按判据类型分层，grep 实际接线找出无机械核对的规则；误报分诊根因，用「未验证+原因」满足门禁。产出带行号缺陷与收益排序清单。触发词：门禁有效性、强制层盘点、规则命中率、漏检漏报、stop-gate report、守卫是否生效、规则没拦住、hooks 接线审计。
@@ -157,7 +158,7 @@
 - `umi3-to-umi4-upgrade`（按需）—— umi3 → umi4 / webpack5 升级后的回归排查与恢复：document.ejs 被静默取消（headScripts/links 恢复、#root 注入与 loading 约定）、深色主题样式回归（elementsFromPoint 归因、CSS module hash）、产物/全局变量/无头浏览器三层验证；含 mv 改名备份与字节断言。触发词：umi4 升级、document.ejs 失效、umi 样式回归、升级后白块、loading 不显示、headScripts、CSS module hash、webpack5 迁移；不用于：部署后用户端未生效、一般构建报错。
 - `user-side-deploy-verify`（按需）—— 部署自验全绿 ≠ 用户端生效的三道门：① 入口缓存头审计（首页与 fallback 必须 no-store；有 ETag 无 Cache-Control 即启发式缓存隐患）② 用户侧取证（access.log 按 UA 还原 document 链比对 bundle hash，旧 hash 不 404 时零报错）③ 冷环境复现（新 profile + 登录态 + 截图）。触发词：用户端没生效、复验全绿但用户还是旧版、缓存头、no-store、access.log UA。不用于：部署方自验（frontend-hash-deploy-verify）、浏览器打不开网页（edge-net-check）。
 - `verify-before-claim`（常驻）—— 触发：检查排错、证据审计、验收、测试判据、全绿、汇报完成、重复检查、模型能力审查。验证证据纪律：断言必须可失败、启动/HTTP 带不存在路径对照、本轮构建退出码、计数前核对状态变化、产物字节一致与干净环境消费、运行态版本==磁盘、无证据标未验证。复核历史只作线索；不用于目标推进或接续。
-- `verify-ui-in-browser`（常驻）—— 触发：前端验收、UI 验证、打开界面、dev server、playwright、矮屏、滚动条、贴边、内缩、布局塌陷、图标不显示、表格布局、操作列、按钮换行、表头换行、列对齐、数字列、固定列遮挡。前台真实运行验收：网页/客户端/小程序/小游戏/App 必须真跑、实际操作并截图比对，单测/构建不算；网页用真实浏览器走完整路径与负向用例，SPA fallback 核 content-type，小程序/游戏用开发者工具，App 用模拟器/真机，客户端截窗口。含图标缺字（tofu＝静态资源被答成 200 text/html）等可失败判据。
+- `verify-ui-in-browser`（常驻）—— 触发：前端验收、UI 验证、打开界面、dev server、playwright、矮屏、滚动条、贴边、内缩、控件落位、悬浮条、独占一行、布局塌陷、图标不显示、表格布局、操作列、按钮换行、表头换行、列对齐、数字列、固定列遮挡。前台真实运行验收：网页/客户端/小程序/小游戏/App 必须真跑、实际操作并截图比对，单测/构建不算；网页用真实浏览器走完整路径与负向用例，SPA fallback 核 content-type，小程序/游戏用开发者工具，App 用模拟器/真机，客户端截窗口。含图标缺字（tofu＝静态资源被答成 200 text/html）等可失败判据。
 - `verify-windows-cmd-tool`（按需）—— 改/验/发 Windows 纯批处理（.cmd/.bat）控制台工具的闭环：① GBK+CRLF 编辑链（UTF-8 副本 → CRLF → GBK → 装全部副本 → md5 比对）；② 真实控制台验收（start 启动；禁用 MCP launch_app，会剥 APPDATA 造成假故障；capture-window.ps1 截图；SendInput 每键 250–350ms）；③ 无键盘验收；④ cmd 陷阱（chcp 吞 stdin、rmdir 加 nul 断链、NT 路径前缀、选择器 1 基序号）；⑤ 打包后解压逐字节比对。触发：编辑/验收/打包 .cmd 工具。
 - `versioned-workspace-freshness-audit`（按需）—— 诊断「功能/组件不存在」或发布前，先证明版本库工作副本不落后于 HEAD（svn info、svn status -u、git fetch+status -sb），否则旧代码会造出假缺陷。含线上产物 grep 交叉验证、update 后同一 grep 命中数必须变化（0→N）、out of date 提交被拒的恢复链（update→断言改动存活→重建产物→显式路径提交）、grep|head 截断误判零引用、备份目录按 nginx root+hash 判现役。触发词：本地副本落后、svn update、svn status -u、提交被拒、功能不存在误判、零引用、工作副本新鲜度。
 - `vibecoding-doc`（常驻）—— 触发：写 vibecoding 文档、SPEC、实施规格、AGENTS.md、上下文工程、氛围编程、需求扩维后文档同步。把模糊需求变成可交 AI 实施的四层文档：AGENTS.md（地图/命令/禁区）、spec.md（what/why+验收）、plan/tasks、运行时上下文按需装载；按风险定强度，小项目只留宪法+窄契约+验收。不用于明确需求的直接实施、架构评审、代码评审。

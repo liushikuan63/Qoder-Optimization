@@ -22,7 +22,7 @@ const HOOKS = [
   ['SessionStart', 'global-config-guard.js', 15],
   ['SessionStart', 'session-budget.js', 10],
   ['PreToolUse', 'secret-vault-guard.js', 10],
-  ['PreToolUse', 'memory-risk-guard.js', 10, '^(Write|Edit|MultiEdit)$'],
+  ['PreToolUse', 'memory-risk-guard.js', 10, '^(?:Write|Edit|MultiEdit|Bash|mcp_call|mcp__.*|(?:mcp__qoder-memory__)?UpdateMemory)$'],
   ['PreToolUse', 'edit-guard.js', 10],
   ['PreToolUse', 'huge-output-guard.js', 10],
   ['PreToolUse', 'commit-scope-guard.js', 10],
@@ -33,7 +33,7 @@ const HOOKS = [
   ['PostToolUse', 'auth-lock-guard.js', 10],
   ['PostToolUse', 'attempt-lock-guard.js', 10, '^Bash$'],
   ['PostToolUse', 'tool-payload-guard.js', 10, '^Bash$|^Read$|^Agent$|^Task$|mcp_call'],
-  ['PostToolUse', 'context-risk-guard.js', 10, '^Bash$|^Read$|^Agent$|^Task$|mcp_call'],
+  ['PostToolUse', 'context-risk-guard.js', 10, '^(?:Bash|Read|Agent|Task|web_search|web_fetch|WebSearch|WebFetch|Fetch|Browser|OpenUrl|Search|mcp__.*|(?:mcp__qoder-memory__)?(?:GetMemory|SearchMemory))$|mcp_call'],
   ['PostToolUse', 'secret-leak-guard.js', 10, '^Bash$|^Read$|mcp_call'],
   // 0.1.7：Read 图片后主动提醒精确识图（其余静默、fail-open）。
   // 此前该脚本只随包复制、未进接线表 ⇒ 装了也不会触发，属"能力在包里但机制没接上"的缺口。
@@ -211,7 +211,20 @@ function completeSettings(bytes, client) {
       valid = native || validLegacy;
     }
     const [expectedEvent, script, timeout, matcher] = spec, key = expectedEvent + '/' + script;
-    if (!valid || owned.has(key) || group.matcher !== matcher || hook.type !== 'command' || hook.env || hook.shell || !(localHookTimeout(hook.timeout, timeout) || (script === 'stop-gate.js' && (hook.timeout === 10 || hook.timeout === 15)))) throw new Error('完整工作流 hook 冲突，保留供审阅：' + event + '/' + script);
+    const preMemory = event === 'PreToolUse' && script === 'memory-risk-guard.js';
+    const postMemory = event === 'PostToolUse' && script === 'context-risk-guard.js';
+    const legacyMemoryMatcher = (preMemory && [
+      '^(Write|Edit|MultiEdit)$',
+      '^(Write|Edit|MultiEdit|Bash)$',
+      '^(Write|Edit|MultiEdit|Bash|(mcp__qoder-memory__)?UpdateMemory)$',
+    ].includes(group.matcher))
+      || (postMemory && [
+        '^Bash$|^Read$|^Agent$|^Task$|mcp_call',
+        '^Bash$|^Read$|^Agent$|^Task$|mcp_call|^(mcp__qoder-memory__)?(GetMemory|SearchMemory)$',
+      ].includes(group.matcher));
+    if ((preMemory || legacyMemoryMatcher) && group.hooks.length !== 1) throw new Error('完整工作流 hook 冲突：记忆守卫 matcher 与本地 hook 共组，保留供审阅');
+    if (!valid || owned.has(key) || (group.matcher !== matcher && !legacyMemoryMatcher) || hook.type !== 'command' || hook.env || hook.shell || !(localHookTimeout(hook.timeout, timeout) || (script === 'stop-gate.js' && (hook.timeout === 10 || hook.timeout === 15)))) throw new Error('完整工作流 hook 冲突，保留供审阅：' + event + '/' + script);
+    if (legacyMemoryMatcher) group.matcher = matcher;
     owned.set(key, { group, hook });
   }
   // The installer has validated the one routing hook before this conversion.

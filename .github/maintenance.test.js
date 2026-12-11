@@ -5,8 +5,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
+const crypto = require('node:crypto');
 const { spawnSync } = require('child_process');
 const { encodeTar, archiveEntries } = require('../scripts/archive-entries.cjs');
+const { metadataFor } = require('../scripts/pack-share-extras.cjs');
 const { createNonSystemTemp } = require('./helpers/non-system-temp.cjs');
 const source = path.resolve(__dirname, '..');
 
@@ -33,19 +35,58 @@ for (const prefix of ['', 'qoder-memory-export-demo/']) {
     assert.equal(fs.existsSync(f.client), false);
     const r = f.run('import-memory.cjs', [file, '--apply']);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(fs.readFileSync(path.join(f.client, 'memory/a.md'), 'utf8'), 'approved memory');
+    assert.equal(fs.existsSync(f.memory), false);
+    const archiveSha256 = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    const quarantineItems = path.join(f.client, '.memory-quarantine', archiveSha256, 'items');
+    for (const [name, text] of [['MEMORY.md', '- [A](a.md)'], ['a.md', 'approved memory']]) {
+      const itemSha256 = crypto.createHash('sha256').update(text).digest('hex');
+      assert.equal(fs.readFileSync(path.join(quarantineItems, itemSha256 + '.bin'), 'utf8'), text);
+    }
     assert.equal(f.run('import-memory.cjs', [file, '--apply']).status, 0);
   }));
 }
 
-test('memory conflict rejects the entire import, including new files', () => fixture(f => {
+test('memory import leaves active files untouched and quarantines all imported files', () => fixture(f => {
   const file = f.archive([['MEMORY.md', 'new index'], ['a.md', 'new memory']]);
   fs.mkdirSync(path.join(f.client, 'memory'), { recursive: true });
-  fs.writeFileSync(path.join(f.client, 'memory/MEMORY.md'), 'existing index');
+  const existingIndex = path.join(f.client, 'memory/MEMORY.md');
+  fs.writeFileSync(existingIndex, 'existing index');
   const r = f.run('import-memory.cjs', [file, '--apply']);
-  assert.equal(r.status, 2);
-  assert.equal(fs.readFileSync(path.join(f.client, 'memory/MEMORY.md'), 'utf8'), 'existing index');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(existingIndex, 'utf8'), 'existing index');
   assert.equal(fs.existsSync(path.join(f.client, 'memory/a.md')), false);
+  const archiveSha256 = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const quarantineItems = path.join(f.client, '.memory-quarantine', archiveSha256, 'items');
+  for (const text of ['new index', 'new memory']) {
+    const itemSha256 = crypto.createHash('sha256').update(text).digest('hex');
+    assert.equal(fs.readFileSync(path.join(quarantineItems, itemSha256 + '.bin'), 'utf8'), text);
+  }
+}));
+
+test('generic memory export includes a runnable importer and its risk-scanner dependencies', () => fixture(f => {
+  const generated = metadataFor(source).files['qoder-memory-export-generic.tar.gz'];
+  const packagedFiles = new Map(archiveEntries('qoder-memory-export-generic.tar.gz', generated).map(entry => [entry.name, entry.data]));
+  const required = [
+    'import-memory.cjs', 'archive-entries.cjs', 'client-root.js', 'capability-roots.cjs',
+    'memory-risk.cjs', 'secret-patterns.cjs',
+  ];
+  for (const name of required) {
+    const relative = 'scripts/' + name;
+    assert.deepEqual(packagedFiles.get(relative), fs.readFileSync(path.join(source, relative)), relative);
+    const target = path.join(f.base, relative);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, packagedFiles.get(relative));
+  }
+
+  const input = f.archive([['MEMORY.md', 'safe preview']]);
+  const result = spawnSync(process.execPath, [path.join(f.base, 'scripts/import-memory.cjs'), input, '--client-root', f.client], {
+    cwd: f.base,
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).items[0].reviewStatus, 'preview-only');
+  assert.equal(fs.existsSync(f.client), false);
 }));
 
 test('archive path traversal and corrupted headers are rejected before import', () => fixture(f => {

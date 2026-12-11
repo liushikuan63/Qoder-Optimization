@@ -35,8 +35,11 @@ const m4 = cutBetween(src, '    // 跨设备复制后必须逐文件核字节', 
 // M5：缓存键、缓存条目、活动判定三处一起退回不看 sidecar
 const m5 = (() => {
   let out = replaceOnce(src,
-    '    if (cached && cached.dbMtime === dbMtime && cached.dbSize === dbSize && cached.legacyMtime === legacyMtime\n'
+    '    if (cached && cached.safeSnapshotVersion === 1 && cached.dbMtime === dbMtime && cached.dbSize === dbSize\n'
+    + '      && cached.dbIno === (dbStat?.ino || 0) && cached.dbDev === (dbStat?.dev || 0)\n'
+    + '      && cached.legacyMtime === legacyMtime\n'
     + '      && cached.walMtime === walMtime && cached.walSize === walSize\n'
+    + '      && cached.walIno === (walStat?.ino || 0) && cached.walDev === (walStat?.dev || 0)\n'
     + '      && cached.shmMtime === shmMtime && cached.shmSize === shmSize) {',
     '    if (cached && cached.dbMtime === dbMtime && cached.dbSize === dbSize && cached.legacyMtime === legacyMtime) {');
   out = replaceOnce(out, '        dbMtime, dbSize, legacyMtime, walMtime, walSize, shmMtime, shmSize,\n', '        dbMtime, dbSize, legacyMtime,\n');
@@ -45,13 +48,13 @@ const m5 = (() => {
 })();
 // M6：摘掉 quota 的年龄下限
 const m6 = replaceOnce(src,
-  '    const evictable = sessions.filter(item => !item.manual && item.reasons.length === 0\n'
+  '    const evictable = sessions.filter(item => !item.manual && !item.databaseUnavailable && item.reasons.length === 0\n'
   + '      && (item.lastActivity ? (now - item.lastActivity) / 86400000 : Infinity) > policy.orphanGraceDays)\n'
   + '      .sort((a, b) => a.lastActivity - b.lastActivity);',
   '    const evictable = sessions.filter(item => !item.manual && item.reasons.length === 0).sort((a, b) => a.lastActivity - b.lastActivity);');
 
 for (const [name, text, absent] of [
-  ['M4', m4, 'COPY_VERIFY_FAILED'],
+  ['M4', m4, "throw new Error('COPY_VERIFY_FAILED')"],
   ['M5', m5, 'cached.walMtime'],
   ['M5', m5, 'legacyMtime, walMtime'],
   ['M5', m5, '// WAL 未 checkpoint 时主库 mtime 不变'],
@@ -240,7 +243,7 @@ for (const [label, run] of [['正常跨设备复制仍成功', copyStillWorks], 
 }
 
 test('变异确实改到了目标代码', () => {
-  assert.equal(m4.includes('COPY_VERIFY_FAILED'), false);
+  assert.equal(m4.includes("throw new Error('COPY_VERIFY_FAILED')"), false);
   assert.equal(m5.includes('cached.walMtime'), false);
   assert.equal(m5.includes('legacyMtime, walMtime'), false);
   assert.equal(m5.includes('// WAL 未 checkpoint 时主库 mtime 不变'), false);

@@ -338,6 +338,53 @@ test('native argv hooks upgrade once without duplicates and keep private metadat
   assert.ok(fs.readFileSync(file).equals(bytes));
 });
 
+test('completeSettings migrates only exclusive historical matchers for memory writes and reads', t => {
+  const f = fixture(t); f.install();
+  const baseline = fs.readFileSync(path.join(f.client, 'settings.json'));
+  const find = (settings, event, script) => settings.hooks[event].find(item => item.hooks.some(hook => {
+    if (!Array.isArray(hook.args) || hook.args[0] !== path.join(f.client, 'scripts/run-package-hook.cjs')) return false;
+    return JSON.parse(Buffer.from(hook.args[1], 'base64url')).script === script;
+  }));
+  const cases = [
+    ['PreToolUse', 'memory-risk-guard.js', [
+      '^(Write|Edit|MultiEdit)$',
+      '^(Write|Edit|MultiEdit|Bash)$',
+      '^(Write|Edit|MultiEdit|Bash|(mcp__qoder-memory__)?UpdateMemory)$',
+    ],
+      ['Write', 'Edit', 'MultiEdit', 'Bash', 'UpdateMemory', 'mcp__qoder-memory__UpdateMemory', 'mcp__other__UpdateMemory'], ['GetMemory', 'SearchMemory', 'OtherUpdateMemory']],
+    ['PostToolUse', 'context-risk-guard.js', [
+      '^Bash$|^Read$|^Agent$|^Task$|mcp_call',
+      '^Bash$|^Read$|^Agent$|^Task$|mcp_call|^(mcp__qoder-memory__)?(GetMemory|SearchMemory)$',
+    ],
+      ['Bash', 'Read', 'Agent', 'Task', 'mcp_call', 'GetMemory', 'SearchMemory', 'mcp__qoder-memory__GetMemory', 'mcp__qoder-memory__SearchMemory', 'mcp__other__GetMemory'], ['UpdateMemory', 'SearchMemoryPreview', 'OtherGetMemory']],
+  ];
+  for (const [event, script, oldMatchers, positives, negatives] of cases) {
+    for (const old of oldMatchers) {
+      const settings = JSON.parse(baseline);
+      const group = find(settings, event, script);
+      group.matcher = old;
+      group.localNote = 'PRESERVE_GROUP';
+      group.hooks[0].localNote = 'PRESERVE_HOOK';
+      const upgraded = profile.completeSettings(Buffer.from(JSON.stringify(settings)), f.client);
+      const migrated = find(JSON.parse(upgraded.bytes), event, script);
+      assert.equal(upgraded.state, 'UPDATE');
+      assert.equal(migrated.localNote, 'PRESERVE_GROUP');
+      assert.equal(migrated.hooks[0].localNote, 'PRESERVE_HOOK');
+      const regex = new RegExp(migrated.matcher);
+      for (const name of positives) assert.ok(regex.test(name), name);
+      for (const name of negatives) assert.equal(regex.test(name), false, name);
+      assert.equal(profile.completeSettings(upgraded.bytes, f.client).state, 'KEEP');
+
+      group.hooks.push({ type: 'command', command: 'PRIVATE_EXTRA', timeout: 30 });
+      assert.throws(() => profile.completeSettings(Buffer.from(JSON.stringify(settings)), f.client), /完整工作流 hook 冲突/);
+      group.hooks.pop();
+      group.matcher = old + '|^LOCAL_ONLY$';
+      assert.throws(() => profile.completeSettings(Buffer.from(JSON.stringify(settings)), f.client), /完整工作流 hook 冲突/);
+    }
+  }
+  assert.ok(fs.readFileSync(path.join(f.client, 'settings.json')).equals(baseline));
+});
+
 test('native argv hook conflicts refuse before publication and preserve settings bytes', async t => {
   const f = fixture(t); f.install();
   const file = path.join(f.client, 'settings.json'), baseline = JSON.parse(fs.readFileSync(file));

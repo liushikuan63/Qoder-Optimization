@@ -10,7 +10,7 @@ function memoryArchiveFor(root) {
   const name = 'qoder-memory-export-generic.tar.gz';
   const entries = new Map(archiveEntries(name, fs.readFileSync(path.join(root, name))).map(e => [e.name, e.data]));
   entries.set('scripts/import-memory.sh', Buffer.from('#!/bin/bash\nset -euo pipefail\nSCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"\nexec node "$SCRIPT_DIR/import-memory.cjs" "$@"\n'));
-  for (const file of ['import-memory.cjs', 'archive-entries.cjs', 'client-root.js', 'capability-roots.cjs']) entries.set('scripts/' + file, fs.readFileSync(path.join(root, 'scripts', file)));
+  for (const file of ['import-memory.cjs', 'archive-entries.cjs', 'client-root.js', 'capability-roots.cjs', 'memory-risk.cjs', 'secret-patterns.cjs']) entries.set('scripts/' + file, fs.readFileSync(path.join(root, 'scripts', file)));
   return normalizeGzipHeader(gzipSync(encodeTar([...entries].sort(([a], [b]) => a.localeCompare(b, 'en')).map(([name, data]) => ({ name, data }))), { level: 9 }));
 }
 
@@ -183,7 +183,7 @@ function metadataFor(root, options = {}) {
       if (!line.startsWith('| ' + originalVersion + ' |')) return [line];
       // 这两行是**本次发版**的编辑性摘要，生产者无法从代码推导，每次升版必须手工更新；
       // 留着上一版的文案会让 README 新版本行描述旧内容（四道包契约门禁抓不到这种漂移）。
-      const summary = row++ === 0 ? 'Slim core with optional same-version frontend design assets; three-way archive and evidence checks, merge-before-install and baseline-safe add-on updates' : '设计素材独立可选包，核心保留规则与脚本；补齐三分区证据校验、同版本合并与安全补装';
+      const summary = row++ === 0 ? 'Memory write and recall safeguards, isolated Continuity and Context Governor recovery, source-trust checks, repair triage, and measured UI placement contracts' : '加固记忆写入与召回来源，隔离 Continuity / Context Governor 恢复路径，补齐修复与敏感请求分诊及 UI 控件量测契约';
       const url = 'https://github.com/liushikuan63/Qoder-Optimization/releases/';
       return [`| ${version} | ${date} | ${summary} | [zip](${url}download/v${version}/${name}-${version}.zip) · [notes](${url}tag/v${version}) |`, line];
     }).join('\n');
