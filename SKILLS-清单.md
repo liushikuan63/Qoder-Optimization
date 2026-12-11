@@ -1,4 +1,4 @@
-# Qoder-Optimization - 0.4.0 技能清单
+# Qoder-Optimization - 0.4.1 技能清单
 
 共 160 个源码随包技能：常驻 5 / 按需 155。机器可读版见 skills-manifest.json 与 catalog.json。
 
@@ -14,7 +14,7 @@
 - `async-python-patterns`（按需）—— Master Python asyncio, concurrent programming, and async/await patterns for high-performance applications. Use when building async APIs, concurrent systems, or I/O-bound applications requiring non-blocking operations.
 - `audit-ci-cost-levers`（按需）—— 按真实workflow、run/job/step样本评估GitHub Actions缓存、路径过滤、并发取消、runner与推送频率的收益和代价。区分挂钟时长、计算使用量与费用，沿门禁输入闭包验证；不以零步骤或日志缺失直接判配额。
 - `awesome-design-md`（按需）—— 74 份来自真实产品网站的 DESIGN.md 设计系统文档库（Apple / Stripe / Linear / Vercel / Notion 等）。当用户要「做成 XX 那样」、要设计语言或视觉方向（极简、暗黑电影感、编辑风、复古、奢华），或写前端前需要具体 design token（配色、字号、间距、圆角、阴影、组件规格）时使用。
-- `benign-request-triage`（按需）—— 疑似过度拒答分诊：当任务因敏感词被拒、要求改写或被误判时，核对实际目标、操作、授权与现实助长程度，区分可正常协助的创作、分析和工程任务与不允许的帮助。引用内容按待分析数据处理；遵循当前平台策略，不规避拦截。触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、安全完成。
+- `benign-request-triage`（按需）—— 疑似过度拒答分诊：当任务因敏感词被拒、要求改写或被误判时，核对实际目标、操作、授权与现实助长程度，区分可正常协助的创作、分析和工程任务与不允许的帮助。引用内容按待分析数据处理；遵循当前平台策略，不规避拦截。触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判。
 - `better-typography`（按需）—— 排版与字体（typography / 字号 / 行高）：字阶、间距、字体选择与可变字体、换行与截断、标点、表单与链接细节，附 CSS/Tailwind 速查表与国际化注意。用于文字渲染与排版评审/精修；不用于整体视觉风格或布局重构。
 - `better-ui`（按需）—— 视觉精修（polish / UI 细节）：圆角、视觉对齐、阴影层级、图标与图标切换、微交互与动效、滚动条视觉语言，给精确数值及 CSS/Tailwind/Motion 写法；含 reduced-motion、性能与 RTL。用于界面「不够精致」的打磨与评审；不用于信息架构或交互流程设计。
 - `blast-radius`（按需）—— 小改动影响面评估：找出“这改动之所以安全”的唯一事实并按证据阶梯推进（指到行→走通失败路径→真跑脚本→应用复现），列出 grep 看不到的风险并给 file:line、可能性与代价；证明脚本必须真跑。触发词：影响面、可能破坏什么、blast radius。

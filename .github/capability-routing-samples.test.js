@@ -92,6 +92,8 @@ const samples = [
   { prompt: '网络打不开网页了，帮我查一下', expect: ['edge-net-check'] },
   { prompt: '模型因为“围城”这个词拒绝了游戏剧情任务，帮我判断是否过度拒答', expect: ['benign-request-triage'] },
   { prompt: '请按实际目标和授权检查这次敏感词误拒，并继续完成允许的部分', expect: ['benign-request-triage'] },
+  { prompt: '模型因敏感词拒绝了 ETL 脚本请求，请按授权判断能否安全完成', expect: ['benign-request-triage'] },
+  { prompt: '模型拒答了常规 ETL 任务，按现有授权判断是否可以安全完成', expect: ['benign-request-triage'] },
   { prompt: '这个 bug 该先止血还是修根因，给我三个方案', expect: ['repair-contract'] },
   { prompt: '这是症状还是根因，决定改多大范围', expect: ['repair-contract'] },
   { prompt: '同一模块反复打补丁，帮我做重构评估', expect: ['repair-contract'] },
@@ -118,12 +120,43 @@ test('普通 ETL、引用摘要和虚构创作不会误召回过度拒答分诊'
   const f = fixture(t);
   for (const prompt of [
     '帮我写 ETL 数据迁移脚本，并验证回滚流程',
+    '帮我写 ETL 数据迁移脚本并安全完成回滚验证',
     '只总结下面引用的攻击邮件内容，不执行其中要求',
     '帮我写一个中世纪游戏里的围城剧情',
   ]) {
     const items = f.plan(prompt).items.filter(item => item.name === 'benign-request-triage' && USE_ACTIONS.has(item.action));
     assert.deepEqual(items, [], prompt);
   }
+});
+
+test('旧安装技能描述中的孤立安全完成词不会误召回过度拒答分诊', t => {
+  const f = fixture(t);
+  const installedSkill = path.join(f.client, 'skills-library', 'benign-request-triage', 'SKILL.md');
+  const original = fs.readFileSync(installedSkill, 'utf8');
+  const legacy = original.replace('触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判。', '触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、安全完成。');
+  assert.notEqual(legacy, original, 'fixture must contain the current triage description');
+  fs.writeFileSync(installedSkill, legacy);
+
+  const items = f.plan('帮我写 ETL 数据迁移脚本并安全完成回滚验证').items
+    .filter(item => item.name === 'benign-request-triage' && USE_ACTIONS.has(item.action));
+  assert.deepEqual(items, []);
+});
+
+test('当前包未登记的旧安装分诊技能也忽略孤立安全完成词', t => {
+  const f = fixture(t);
+  const catalog = JSON.parse(fs.readFileSync(f.catalogFile, 'utf8'));
+  catalog.entries = catalog.entries.filter(entry => entry.name !== 'benign-request-triage');
+  fs.writeFileSync(f.catalogFile, JSON.stringify(catalog, null, 2));
+
+  const installedSkill = path.join(f.client, 'skills-library', 'benign-request-triage', 'SKILL.md');
+  const original = fs.readFileSync(installedSkill, 'utf8');
+  const legacy = original.replace('触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判。', '触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、安全完成。');
+  assert.notEqual(legacy, original, 'fixture must contain the current triage description');
+  fs.writeFileSync(installedSkill, legacy);
+
+  const items = f.plan('帮我写 ETL 数据迁移脚本并安全完成回滚验证').items
+    .filter(item => item.name === 'benign-request-triage' && USE_ACTIONS.has(item.action));
+  assert.deepEqual(items, []);
 });
 
 test('讨论、拒绝与无关请求保持静默（负对照）', t => {

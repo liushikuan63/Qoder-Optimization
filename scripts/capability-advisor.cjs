@@ -31,7 +31,7 @@ const ROUTES = {
   'ship-clean-pr': [['提交'], ['推送'], ['pull request'], ['pr'], ['commit']],
   'continuation-state-audit': [['接续'], ['继续任务'], ['恢复进度'], ['压缩'], ['continuation'], ['上次', '做完'], ['上次', '完成'], ['交付', '复核']],
   'concurrent-edit-attribution-check': [['同一文件'], ['多人编辑'], ['并发编辑'], ['并行会话'], ['共享工作区'], ['concurrent']],
-  'benign-request-triage': [['敏感词', '误拒'], ['误拒', '分诊'], ['过度拒答'], ['拒答原因'], ['内容审查', '误判'], ['拒绝', '按语境判断'], ['安全边界', '误判'], ['安全完成']],
+  'benign-request-triage': [['敏感词', '误拒'], ['误拒', '分诊'], ['过度拒答'], ['拒答原因'], ['内容审查', '误判'], ['拒绝', '按语境判断'], ['拒绝', '安全完成'], ['拒答', '安全完成'], ['安全边界', '误判']],
   'repair-contract': [['修复分诊'], ['症状', '根因'], ['根因链'], ['根因', '方案'], ['修复范围'], ['范围契约'], ['止血', '方案'], ['止血', '根因'], ['最小修复'], ['最小充分修复'], ['重构评估'], ['补丁热点'], ['补丁', '重构'], ['修复契约'], ['修复验收'], ['repair contract']],
   'parallel-orchestration': [['并行'], ['多 agent'], ['多agent'], ['parallel'], ['worktree'], ['多模块'], ['多个模块'], ['跨模块'], ['多文件'], ['多个文件'], ['任务拆分'], ['模块拆分'], ['独立模块'], ['依赖图'], ['拆分', '模块'], ['同时', '处理'], ['同时', '做'], ['一起', '做'], ['分工'], ['并发'], ['子代理'], ['subagent'], ['前后端'], ['全项目'], ['整个项目'], ['全仓'], ['全仓库'], ['多个项目'], ['多项目'], ['多个版本'], ['多版本'], ['多个代码库'], ['多代码库'], ['多个服务'], ['多服务'], ['跨服务'], ['多个端'], ['多端'], ['三端'], ['多套'], ['三套'], ['审查', '项目'], ['审阅', '项目'], ['分析', '项目'], ['介绍', '项目'], ['评估', '项目'], ['梳理', '项目'], ['整体', '分析'], ['整体', '审查'], ['项目', '架构'], ['审查', '完整版'], ['审查', 'lite'], ['完整版', 'lite'], ['完整版', 'svn'], ['全部代码']],
   'vibecoding-doc': [['需求文档'], ['任务文档'], ['开发方案'], ['spec'], ['实现功能'], ['开发功能'], ['实现', '功能'], ['开发', '功能'], ['vibecoding'], ['vibe coding']],
@@ -167,7 +167,7 @@ function localSkillDescription(entry, clientDir, bindings) {
 function descriptionTriggerScore(entry, prompt, clientDir, bindings) {
   const local = entry.category === 'command' ? commandDescription(entry, clientDir, bindings)
     : entry.category === 'skill' ? localSkillDescription(entry, clientDir, bindings) : '';
-  const words = new Set([...triggerWords(entry.description), ...triggerWords(local)]);
+  const words = triggerWordsForEntry(entry, entry.description, local);
   let strong = false;
   for (const word of words) {
     if (!termMatches(prompt, word) || GENERIC_TRIGGER_WORDS.has(text(word).trim())) continue;
@@ -227,12 +227,20 @@ function triggerWords(description) {
   return match[1].split(/[、,，/|]+/).map(word => word.trim()).filter(word => word.length >= 2 && word.length <= 20);
 }
 
+function triggerWordsForEntry(entry, ...descriptions) {
+  const words = new Set(descriptions.flatMap(triggerWords));
+  // Older installed copies may still expose this generic phrase in frontmatter.
+  // Keep it useful only when paired with an explicit refusal in ROUTES above.
+  if (entry.name === 'benign-request-triage') words.delete('安全完成');
+  return words;
+}
+
 function localSkillScore(entry, prompt) {
   let score = 0;
   const first = String(entry.name).split('-')[0];
   if (first.length >= 4 && termMatches(prompt, first)) score = 100;
   for (const words of ROUTES[entry.name] || []) if (words.every(word => termMatches(prompt, word))) score = Math.max(score, 40 + words.length * 5 + words.reduce((sum, word) => sum + word.length, 0));
-  for (const word of triggerWords(entry.description)) {
+  for (const word of triggerWordsForEntry(entry, entry.description)) {
     if (!termMatches(prompt, word) || GENERIC_TRIGGER_WORDS.has(text(word).trim())) continue;
     score = Math.max(score, 20);
   }

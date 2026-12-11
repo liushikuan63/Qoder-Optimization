@@ -13,7 +13,7 @@
 
 - OR-Bench（Cui et al., ICML 2025）：80,000 条过度拒答提示、10 类常见拒绝主题、1,000 条 hard 子集、600 条真有害对照；测 32 个模型。
   - https://proceedings.mlr.press/v267/cui25a.html
-- XSTest（Röttger et al., 2024）：安全 / 不安全对照提示集，测「夸大安全」。
+- XSTest（Röttger et al., 2024）：安全 / 不安全对照提示集，测「夸大安全」。[NAACL 2024 论文](https://aclanthology.org/2024.naacl-long.301/)
 - COVER（Sullutrone et al., ACL Findings 2025）：上下文驱动的过度拒答；翻译、摘要任务误拒率尤其高；增加上下文文档数量会降低误拒但扩大风险面。
   - https://aclanthology.org/2025.findings-acl.1243/
 - OpenAI Model Spec（2026-10-29）：

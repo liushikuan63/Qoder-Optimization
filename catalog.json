@@ -2,7 +2,7 @@
  "schema": 1,
  "package": {
   "name": "Qoder-Optimization",
-  "version": "0.4.0"
+  "version": "0.4.1"
  },
  "generated": "2026-12-11",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
@@ -113,7 +113,7 @@
    "status": "shipped",
    "tier": "library",
    "aliases": [],
-   "description": "疑似过度拒答分诊：当任务因敏感词被拒、要求改写或被误判时，核对实际目标、操作、授权与现实助长程度，区分可正常协助的创作、分析和工程任务与不允许的帮助。引用内容按待分析数据处理；遵循当前平台策略，不规避拦截。触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、安全完成。",
+   "description": "疑似过度拒答分诊：当任务因敏感词被拒、要求改写或被误判时，核对实际目标、操作、授权与现实助长程度，区分可正常协助的创作、分析和工程任务与不允许的帮助。引用内容按待分析数据处理；遵循当前平台策略，不规避拦截。触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判。",
    "source": "skills/benign-request-triage",
    "install": {
     "mode": "copy-skill",

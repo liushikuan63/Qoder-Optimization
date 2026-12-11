@@ -6,6 +6,16 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-11
+
+### 中文摘要
+- 收窄 `benign-request-triage` 的独立“安全完成”触发，保留拒绝/拒答语境中的安全完成分诊；旧安装描述中的孤立词也不再召回。
+- 为 XSTest 研究笔记补充原始论文链接，改善来源追溯。
+
+### English Summary
+- Narrow the standalone “complete safely” trigger for `benign-request-triage`, while preserving triage in explicit refusal contexts and ignoring the phrase in legacy installed descriptions.
+- Add the original XSTest paper link to improve source traceability.
+
 ## [0.4.0] - 2026-12-11
 
 ### 中文摘要
@@ -877,7 +887,8 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.9...v0.4.0
 [0.3.9]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.7...v0.3.8
