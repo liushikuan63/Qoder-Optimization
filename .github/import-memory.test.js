@@ -534,7 +534,7 @@ test('imports replacement immediately before publish cannot redirect the new bat
   const probe = path.join(f.base, 'imports-probe');
   try {
     fs.symlinkSync(external, probe, 'junction');
-    fs.rmdirSync(probe);
+    fs.rmSync(probe, { recursive: true, force: true });
   } catch (error) {
     if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
       t.skip('platform does not permit creating a junction fixture');
@@ -558,7 +558,7 @@ test('imports replacement immediately before publish cannot redirect the new bat
     assert.doesNotThrow(() => importMemory(f.archive, f.client, true));
   } finally {
     fs.renameSync = originalRename;
-    try { fs.rmdirSync(imports); } catch {}
+    try { fs.rmSync(imports, { recursive: true, force: true }); } catch {}
     try { fs.renameSync(movedImports, imports); } catch {}
   }
 
@@ -596,7 +596,7 @@ test('a matching batch behind a replaced imports junction cannot win the new pub
   const probe = path.join(f.base, 'imports-collision-probe');
   try {
     fs.symlinkSync(external, probe, 'junction');
-    fs.rmdirSync(probe);
+    fs.rmSync(probe, { recursive: true, force: true });
   } catch (error) {
     if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
       t.skip('platform does not permit creating a junction fixture');
@@ -621,7 +621,7 @@ test('a matching batch behind a replaced imports junction cannot win the new pub
     assert.doesNotThrow(() => importMemory(f.archive, f.client, true));
   } finally {
     fs.renameSync = originalRename;
-    try { fs.rmdirSync(imports); } catch {}
+    try { fs.rmSync(imports, { recursive: true, force: true }); } catch {}
     try { fs.renameSync(movedImports, imports); } catch {}
   }
 
@@ -693,7 +693,7 @@ test('legacy replay fails closed when imports is replaced during lookup', t => f
   const probe = path.join(f.base, 'legacy-imports-probe');
   try {
     fs.symlinkSync(external, probe, 'junction');
-    fs.rmdirSync(probe);
+    fs.rmSync(probe, { recursive: true, force: true });
   } catch (error) {
     if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
       t.skip('platform does not permit creating a junction fixture');
@@ -718,7 +718,7 @@ test('legacy replay fails closed when imports is replaced during lookup', t => f
     assert.throws(() => importMemory(f.archive, f.client, true), { code: 'QUARANTINE_DIRECTORY_CHANGED' });
   } finally {
     fs.lstatSync = originalLstat;
-    try { fs.rmdirSync(imports); } catch {}
+    try { fs.rmSync(imports, { recursive: true, force: true }); } catch {}
     try { fs.renameSync(movedImports, imports); } catch {}
   }
 

@@ -848,7 +848,7 @@ test('context-governor core', async (t) => {
       }
       assert.throws(() => operation(c), /ledger directory is unsafe/, name);
       assert.deepEqual(fs.readdirSync(outside), [], name + ' must not write outside the managed data root');
-      fs.rmdirSync(managed);
+      fs.rmSync(managed, { recursive: true, force: true });
       fs.rmSync(outside, { recursive: true, force: true });
     }
 
@@ -868,7 +868,7 @@ test('context-governor core', async (t) => {
       session: 'fixture-session', text: 'A neutral reference.', source: 'fixture-source', dataDir: c.dataDir,
     }), /ledger directory is unsafe/);
     assert.deepEqual(fs.readdirSync(outside), [], 'a linked data root must not receive ledger files');
-    fs.rmdirSync(c.dataDir);
+    fs.rmSync(c.dataDir, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   });
 

@@ -167,7 +167,7 @@ test('source-state lookup rejects a transcript parent swap before reading the re
   }) + '\n');
   try {
     fs.symlinkSync(externalProject, project + '.probe', 'junction');
-    fs.rmdirSync(project + '.probe');
+    fs.rmSync(project + '.probe', { recursive: true, force: true });
   } catch (error) {
     if (error.code === 'EPERM' || error.code === 'EACCES' || error.code === 'ENOTSUP') {
       t.skip('platform does not permit creating a junction fixture');
@@ -201,7 +201,7 @@ test('source-state lookup rejects a transcript parent swap before reading the re
   } finally {
     fs.openSync = originalOpenSync;
     fs.readSync = originalReadSync;
-    try { fs.rmdirSync(project); } catch {}
+    try { fs.rmSync(project, { recursive: true, force: true }); } catch {}
     try { fs.renameSync(movedProject, project); } catch {}
   }
 
@@ -363,7 +363,7 @@ test('queue checkpoint rejects a workspace parent swap before reading replacemen
 
   try {
     fs.symlinkSync(outside, f.cwd + '.probe', 'junction');
-    fs.rmdirSync(f.cwd + '.probe');
+    fs.rmSync(f.cwd + '.probe', { recursive: true, force: true });
   } catch (error) {
     if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
       t.skip('platform does not permit creating a junction fixture');
@@ -399,7 +399,7 @@ test('queue checkpoint rejects a workspace parent swap before reading replacemen
   } finally {
     fs.openSync = originalOpenSync;
     fs.readSync = originalReadSync;
-    try { fs.rmdirSync(f.cwd); } catch {}
+    try { fs.rmSync(f.cwd, { recursive: true, force: true }); } catch {}
     try { fs.renameSync(movedWorkspace, f.cwd); } catch {}
   }
 

@@ -455,7 +455,7 @@ test('recover refuses to read a manifest after its batch parent is replaced', t 
   const junctionProbe = path.join(base, 'junction-probe');
   try {
     fs.symlinkSync(outside, junctionProbe, 'junction');
-    fs.rmdirSync(junctionProbe);
+    fs.rmSync(junctionProbe, { recursive: true, force: true });
   } catch (error) {
     if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
       t.skip('platform does not permit creating a junction fixture');
@@ -495,7 +495,7 @@ test('recover refuses to read a manifest after its batch parent is replaced', t 
   } finally {
     fs.openSync = originalOpenSync;
     fs.readSync = originalReadSync;
-    try { fs.rmdirSync(batch); } catch {}
+    try { fs.rmSync(batch, { recursive: true, force: true }); } catch {}
     try { fs.renameSync(movedBatch, batch); } catch {}
   }
 
