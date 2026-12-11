@@ -114,7 +114,7 @@ const cases = [
         fs.writeFileSync(p, JSON.stringify(c, null, 2));
       }
     },
-    expect: /指向不存在的脚本[\s\S]{0,160}从未运行过/,
+    expect: /指向不存在的脚本[^\r\n]*从未运行过/,
   },
   {
     name: 'V20 另一侧 scripts/ 与 skills/ 整个不存在 → 报"两侧不对等"（2026-10-06 实测：CN 重装后链接丢失，此前无任何检查出声）',
@@ -303,7 +303,7 @@ const cases = [
         fs.writeFileSync(p, JSON.stringify(c, null, 2));
       }
     },
-    expect: /指向不存在的脚本[\s\S]{0,160}从未运行过/,
+    expect: /指向不存在的脚本[^\r\n]*从未运行过/,
   },
   {
     name: 'V27 同名脚本两侧开关不同 → 报 INFO 但不判红（行为口径分叉要可见）',
