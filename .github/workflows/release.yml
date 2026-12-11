@@ -211,6 +211,25 @@ jobs:
           npm ci --prefix skills/office-docs --ignore-scripts --no-audit --no-fund
           npm ci --prefix scripts/convention-runtime --ignore-scripts --no-audit --no-fund
 
+      - name: Verify the Windows runner can start headless Chrome
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          $browser = @($env:ProgramFiles, ${env:ProgramFiles(x86)}) |
+            ForEach-Object { Join-Path $_ 'Google/Chrome/Application/chrome.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+            Select-Object -First 1
+          if (-not $browser) { throw 'Chrome is required for the Windows browser checks.' }
+          $profile = Join-Path $env:RUNNER_TEMP ('chrome-readiness-' + [guid]::NewGuid())
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          $document = & $browser --headless=new --no-first-run --no-default-browser-check --disable-gpu "--user-data-dir=$profile" --dump-dom 'data:text/html,<title>release-ready</title>' | Out-String
+          $browserExit = $LASTEXITCODE
+          if ($browserExit -ne 0 -or $document -notmatch '<title>release-ready</title>') {
+            throw "Headless Chrome did not render the readiness document (exit $browserExit)."
+          }
+          Write-Host "Chrome $((Get-Item -LiteralPath $browser).VersionInfo.ProductVersion) rendered the first document in $($timer.ElapsedMilliseconds) ms."
+          "DESIGN_ASSETS_BROWSER=$browser" >> $env:GITHUB_ENV
+
       - name: Isolated self-tests and release contracts
         # Cua install fixtures require a non-system drive. GitHub's Windows
         # runner workspace/temp are on D:, unlike the default user TEMP on C:.
