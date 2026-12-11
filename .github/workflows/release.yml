@@ -83,6 +83,52 @@ jobs:
           EXPECTED_COMMIT: ${{ needs.source.outputs.commit }}
         run: node -e "const cp=require('node:child_process');const actual=cp.execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();if(actual!==process.env.EXPECTED_COMMIT)throw new Error('checkout differs from frozen source commit');"
 
+      - name: Apply pinned Linux fixture cleanup for the existing v0.4.0 tag
+        id: test_overlay
+        if: github.event_name == 'workflow_dispatch' && inputs.tag == 'v0.4.0'
+        env:
+          SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const source = process.env.SOURCE_COMMIT;
+          const harness = process.env.GITHUB_SHA;
+          const git = (...args) => cp.execFileSync('git', args, { encoding: 'utf8' }).trim();
+          if (source !== '150c86a1d099911ccb38c83b002cee8ce2d2890d' || !/^[a-f0-9]{40}$/.test(harness)) {
+            throw new Error('unexpected v0.4.0 source or test harness commit');
+          }
+          const fixtures = new Map([
+            ['.github/continuity-prune.test.js', ['b476a64a0572395406a4393c45b8dee0d224123d', '222dc8ae57acede0db5ec9c442c823780825edfe']],
+            ['.github/continuity-risk.test.js', ['71ce6c590187404f256b0fc4adeada980c034b1e', '084e62bbd887a7c2d287e42e0c72487e8727612f']],
+            ['.github/import-memory.test.js', ['8d71b2ca432d19f95418a04d58f56c8f8951840b', '16678ce347d7c930536d7aa14afbd92120814c26']],
+            ['scripts/context-governor.test.js', ['24f4234bcac52f24ac8d488da079940255c02a0d', '55d2420e21b9085f6514afd8ea7aef5adf116f40']],
+          ]);
+          const allowed = new Set(['.github/workflows/release.yml', ...fixtures.keys()]);
+          const changed = git('diff', '--name-only', '--no-renames', '-z', source, harness).split('\0').filter(Boolean);
+          if (changed.length !== allowed.size || changed.some(file => !allowed.has(file))) {
+            throw new Error('test harness contains changes outside the reviewed fixture cleanup');
+          }
+          if (git('status', '--porcelain', '--untracked-files=no')) throw new Error('frozen checkout has tracked modifications');
+          const blobs = [];
+          for (const [file, [before, after]] of fixtures) {
+            if (git('rev-parse', `${source}:${file}`) !== before || git('rev-parse', `${harness}:${file}`) !== after) {
+              throw new Error('fixture blob differs from reviewed content: ' + file);
+            }
+            const content = cp.execFileSync('git', ['cat-file', 'blob', after]);
+            if (cp.execFileSync('git', ['hash-object', '--stdin'], { input: content, encoding: 'utf8' }).trim() !== after) {
+              throw new Error('fixture content hash mismatch: ' + file);
+            }
+            blobs.push([file, content]);
+          }
+          // Linux unlink semantics differ for symlinks. Product code and all
+          // assertions remain pinned to the existing release source.
+          for (const [file, content] of blobs) fs.writeFileSync(file, content);
+          const receipt = { source, harness, fixtures: Object.fromEntries([...fixtures].map(([file, [, blob]]) => [file, blob])) };
+          console.log('REVIEWED_TEST_OVERLAY ' + JSON.stringify(receipt));
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## v0.4.0 Linux test fixtures\n\nSource commit \`${source}\`\n\nTest harness commit \`${harness}\`\n\nOnly four pinned fixture-cleanup blobs are overlaid for tests. The build exports the unchanged tag tree.\n\n\`\`\`json\n${JSON.stringify(receipt, null, 2)}\n\`\`\`\n`);
+          NODE
+
       - name: Install locked test dependencies
         shell: bash
         env:
@@ -98,6 +144,14 @@ jobs:
       - name: Isolated self-tests and release contracts
         id: self_tests
         run: node .github/run-tests.js
+
+      - name: Restore the frozen tree after the Linux fixture tests
+        if: always() && steps.test_overlay.outcome == 'success'
+        env:
+          SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
+        run: |
+          git restore --source="${SOURCE_COMMIT}" --worktree -- .github/continuity-prune.test.js .github/continuity-risk.test.js .github/import-memory.test.js scripts/context-governor.test.js
+          git diff --exit-code
 
       - name: Gate, build and independently verify the committed package
         id: committed_build
