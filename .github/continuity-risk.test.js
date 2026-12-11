@@ -535,36 +535,44 @@ test('SQLite open rejects a sidecar injected during the post-connect snapshot', 
   const database = c.databasePath(loc);
   const wal = database + '-wal';
   const injectedBytes = Buffer.from('untrusted post-connect sidecar fixture');
-  const originalLstat = fs.lstatSync;
-  let journalProbes = 0;
-  let injected = false;
-  let failure;
-  try {
-    fs.lstatSync = function(file, ...args) {
-      try {
-        return originalLstat.call(this, file, ...args);
-      } catch (error) {
-        if (error.code === 'ENOENT' && path.resolve(String(file)) === path.resolve(database + '-journal')) {
-          journalProbes += 1;
-          if (!injected && journalProbes === 3) {
-            injected = true;
-            fs.writeFileSync(wal, injectedBytes, { flag: 'wx' });
-          }
+  const preload = path.join(f.dir, 'inject-after-sqlite-connect.cjs');
+  const marker = path.join(f.dir, 'sqlite-connect-returned.marker');
+  fs.writeFileSync(preload, `
+    const Module = require('node:module');
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const load = Module._load;
+    Module._load = function(request, ...args) {
+      const loaded = load.call(this, request, ...args);
+      if (request !== 'node:sqlite') return loaded;
+      const NativeDatabaseSync = loaded.DatabaseSync;
+      class InjectedDatabaseSync extends NativeDatabaseSync {
+        constructor(...databaseArgs) {
+          super(...databaseArgs);
+          if (path.resolve(String(databaseArgs[0])) !== path.resolve(process.env.QODER_TEST_SQLITE_DATABASE)) return;
+          fs.writeFileSync(process.env.QODER_TEST_SQLITE_WAL, Buffer.from(process.env.QODER_TEST_SQLITE_BYTES, 'base64'), { flag: 'wx' });
+          fs.writeFileSync(process.env.QODER_TEST_SQLITE_MARKER, 'DatabaseSync constructor returned');
         }
-        throw error;
       }
+      return { ...loaded, DatabaseSync: InjectedDatabaseSync };
     };
-    try {
-      c.search({ ...f.options, query: '连接后' });
-    } catch (error) {
-      failure = error;
-    }
-  } finally {
-    fs.lstatSync = originalLstat;
-  }
+  `);
+  const result = spawnSync(process.execPath, ['-r', preload, runtime, 'search', '--store', loc.store,
+    '--cwd', loc.cwd, '--session', loc.session, '--query', '连接后'], {
+    encoding: 'utf8',
+    timeout: 30000,
+    env: {
+      ...process.env,
+      QODER_TEST_SQLITE_DATABASE: database,
+      QODER_TEST_SQLITE_WAL: wal,
+      QODER_TEST_SQLITE_BYTES: injectedBytes.toString('base64'),
+      QODER_TEST_SQLITE_MARKER: marker,
+    },
+  });
 
-  assert.equal(injected, true, 'the fixture must inject after DatabaseSync connects');
-  assert.match(String(failure), /DATABASE_CHANGED_DURING_OPEN/);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'DatabaseSync constructor returned', 'the fixture must inject only after the SQLite connection constructor returns');
+  assert.equal(result.status, 2, result.stderr || result.stdout);
+  assert.match(result.stderr, /DATABASE_CHANGED_DURING_OPEN/);
   assert.deepEqual(fs.readFileSync(wal), injectedBytes, 'SQLite must not consume or alter the injected sidecar');
 });
 
