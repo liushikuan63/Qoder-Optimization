@@ -1,4 +1,4 @@
-# Qoder-Optimization - 0.4.1 技能清单
+# Qoder-Optimization - 0.4.2 技能清单
 
 共 160 个源码随包技能：常驻 5 / 按需 155。机器可读版见 skills-manifest.json 与 catalog.json。
 

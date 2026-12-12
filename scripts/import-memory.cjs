@@ -277,6 +277,15 @@ function itemFile(batchDirectory, itemSha256) {
 
 function verifyBatch(batchDirectory, expected) {
   assertDirectory(batchDirectory);
+  let batchEntries;
+  try { batchEntries = fs.readdirSync(batchDirectory, { withFileTypes: true }); }
+  catch { throw codedError('QUARANTINE_ITEM_UNAVAILABLE'); }
+  if (batchEntries.length !== 2 || batchEntries.some(entry =>
+    (entry.name === 'manifest.json' && (!entry.isFile() || entry.isSymbolicLink()))
+    || (entry.name === 'items' && (!entry.isDirectory() || entry.isSymbolicLink()))
+    || !['manifest.json', 'items'].includes(entry.name))) {
+    throw codedError('QUARANTINE_BATCH_MISMATCH');
+  }
   const manifest = readManifest(batchDirectory);
   if (manifest.sourceSha256 !== expected.sourceSha256 || manifest.archiveSha256 !== expected.archiveSha256) {
     throw codedError('SOURCE_CHANGED');

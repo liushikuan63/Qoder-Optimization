@@ -970,13 +970,16 @@ test('context-governor core', async (t) => {
     const summaryPath = writeJson(c, 'summary-handoff-source.json', makeSummary(c, 'f-2', 'f-15'));
     const folded = gov.cmdFold({ summary: summaryPath, transcript: c.transcriptPath, dataDir: c.dataDir, json: true });
     assert.equal(folded.code, 0, JSON.stringify(folded));
+    const segmentId = folded.receipt.segmentIds[0];
     const shown = gov.cmdShow({
-      id: folded.receipt.id,
+      range: segmentId,
       session: 'fixture-session',
       dataDir: c.dataDir,
+      full: true,
+      ackCost: true,
       json: true,
     });
-    const segmentId = folded.receipt.segmentIds[0];
+    assert.equal(shown.code, 0, JSON.stringify(shown));
     const input = {
       taskId: 'task-handle',
       cwd: 'D:/project/Qoder-Optimization',
@@ -987,18 +990,51 @@ test('context-governor core', async (t) => {
       constraints: [{ text: 'Keep fixture constraints', source: 'user' }],
       decisions: [],
       open: [],
-      sources: [{ handle: segmentId, text: 'fixture folded body', sourceHash: shown.result.sourceRange.rangeHash }],
+      sources: [{ handle: segmentId, text: shown.result.text, sourceHash: shown.result.rangeHash }],
       next: [{ action: 'verify handle', acceptance: 'exit 0' }],
     };
+    const mismatchedInput = { ...input, sources: [{ ...input.sources[0], text: 'caller supplied unrelated body' }] };
+    const mismatchedPath = writeJson(c, 'handoff-handle-mismatch.json', mismatchedInput);
+    const mismatchedOut = path.join(c.dir, 'handoff-handle-mismatch.md');
+    const mismatched = gov.cmdHandoff({
+      task: input.taskId,
+      input: mismatchedPath,
+      out: mismatchedOut,
+      dataDir: c.dataDir,
+      json: true,
+    });
+    assert.equal(mismatched.code, 2);
+    assert.match(mismatched.error, /source content mismatch/);
+    assert.equal(fs.existsSync(mismatchedOut), false);
+
     const inputPath = writeJson(c, 'handoff-handle.json', input);
+    const outputPath = path.join(c.dir, 'handoff-handle.md');
     const ok = gov.cmdHandoff({
       task: input.taskId,
       input: inputPath,
-      out: path.join(c.dir, 'handoff-handle.md'),
+      out: outputPath,
       dataDir: c.dataDir,
       json: true,
     });
     assert.equal(ok.code, 0, JSON.stringify(ok));
+    const output = fs.readFileSync(outputPath, 'utf8');
+    assert.ok(output.includes(shown.result.text)
+      || output.includes(`[body omitted; use ${segmentId}]`));
+    assert.equal(output.includes('caller supplied unrelated body'), false);
+
+    fs.writeFileSync(c.transcriptPath, fs.readFileSync(c.transcriptPath, 'utf8').replace('f-2', 'f-2x'));
+    const stalePath = writeJson(c, 'handoff-handle-stale.json', input);
+    const staleOut = path.join(c.dir, 'handoff-handle-stale.md');
+    const stale = gov.cmdHandoff({
+      task: input.taskId,
+      input: stalePath,
+      out: staleOut,
+      dataDir: c.dataDir,
+      json: true,
+    });
+    assert.equal(stale.code, 2);
+    assert.match(stale.error, /source content unavailable/);
+    assert.equal(fs.existsSync(staleOut), false);
 
     const bad = { ...input, sources: [{ handle: 'seg-deadbeefdeadbeef', text: 'missing' }] };
     const badPath = writeJson(c, 'handoff-bad-handle.json', bad);
@@ -1052,6 +1088,21 @@ test('context-governor core', async (t) => {
         assert.equal(JSON.stringify(result).includes(payload), false);
         assert.equal(fs.existsSync(c.dataDir), false, 'rejected input must have no persistent side effects');
       }
+    }
+  });
+
+  await t.test('report, snapshot and fold reject mixed session transcripts before any ledger write', () => {
+    for (const command of [gov.cmdReport, gov.cmdSnapshot, gov.cmdFold]) {
+      const c = makeCase();
+      const rows = fs.readFileSync(c.transcriptPath, 'utf8').trim().split('\n').map(JSON.parse);
+      rows[3].sessionId = 'different-fixture-session';
+      fs.writeFileSync(c.transcriptPath, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+      c.parsed = gov.readTranscript(c.transcriptPath);
+      const summary = writeJson(c, 'mixed-session-summary.json', makeSummary(c, 'f-2', 'f-15'));
+      const result = command({ transcript: c.transcriptPath, summary, dataDir: c.dataDir });
+      assert.equal(result.code, 1, JSON.stringify(result));
+      assert.match(result.error, /MULTIPLE_SESSION_IDS/);
+      assert.equal(fs.existsSync(c.dataDir), false, 'mixed session input must have no persistent side effects');
     }
   });
 
@@ -1250,16 +1301,22 @@ test('context-governor core', async (t) => {
 
   await t.test('load manifest reuses resident sources and records only on request', () => {
     const c = makeCase();
-    const residentHash = 'a'.repeat(64);
+    const residentPath = path.join(c.dir, 'resident-spec.md');
+    const residentBytes = Buffer.from('Current fixture specification body.');
+    fs.writeFileSync(residentPath, residentBytes);
+    const residentHash = sha256(residentBytes);
+    const changedPath = path.join(c.dir, 'changed-spec.md');
+    fs.writeFileSync(changedPath, 'Changed bytes that do not match the claimed digest.');
+    const changedSourceHash = 'b'.repeat(64);
     const input = {
       taskId: 'task-load',
       activeACs: ['AC-02'],
       sources: [
-        { id: 'spec-4.2', path: 'docs/proactive-context-compaction/spec.md', sourceHash: residentHash, currentHash: residentHash, resident: true, coveredRange: '§4.2', acs: ['AC-02'], asOf: '2026-11-06' },
-        { id: 'tasks-T-02', path: 'docs/proactive-context-compaction/tasks.md', sourceHash: 'b'.repeat(64), resident: false, coveredRange: 'T-02', acs: ['AC-02'] },
-        { id: 'memory-index', path: 'MEMORY.md', sourceHash: 'c'.repeat(64), resident: false, coveredRange: 'index', acs: ['AC-16'] },
+        { id: 'spec-4.2', path: residentPath, sourceHash: residentHash, currentHash: residentHash, resident: true, coveredRange: '§4.2', acs: ['AC-02'], asOf: '2026-11-06' },
+        { id: 'tasks-T-02', path: changedPath, sourceHash: changedSourceHash, currentHash: changedSourceHash, resident: true, coveredRange: 'T-02', acs: ['AC-02'] },
+        { id: 'memory-index', path: path.join(c.dir, 'missing.md'), sourceHash: 'c'.repeat(64), resident: false, coveredRange: 'index', acs: ['AC-16'] },
         { id: 'no-hash', path: 'README.md', resident: false, coveredRange: 'readme', acs: ['AC-02'] },
-        { id: 'pointer-only', path: 'docs/proactive-context-compaction/README.md', sourceHash: 'd'.repeat(64), pointerOnly: true, coveredRange: 'evidence', acs: ['AC-02'] },
+        { id: 'pointer-only', path: path.join(c.dir, 'pointer.md'), sourceHash: 'd'.repeat(64), pointerOnly: true, coveredRange: 'evidence', acs: ['AC-02'] },
       ],
     };
     const inputPath = writeJson(c, 'load-manifest.json', input);
@@ -1267,9 +1324,9 @@ test('context-governor core', async (t) => {
     assert.equal(result.code, 0);
     const byIndex = Object.fromEntries(result.manifest.decisions.map((item) => [item.sourceIndex, item]));
     assert.equal(byIndex[0].decision, 'reuse');
-    assert.equal(byIndex[0].reason, 'resident-claimed-unchanged');
+    assert.equal(byIndex[0].reason, 'file-current-residency-claimed');
     assert.equal(byIndex[1].decision, 'read');
-    assert.equal(byIndex[1].reason, 'needed');
+    assert.equal(byIndex[1].reason, 'source-changed');
     assert.equal(byIndex[2].decision, 'omit');
     assert.equal(byIndex[3].decision, 'pointer');
     assert.equal(byIndex[4].decision, 'pointer');
@@ -1282,6 +1339,16 @@ test('context-governor core', async (t) => {
     assert.equal(result.manifest.counts.reuse, 1);
     assert.equal(fs.existsSync(path.join(c.dataDir, 'load-manifests')), false);
 
+    fs.writeFileSync(residentPath, 'Changed file after its reference was recorded.');
+    const changedInputPath = writeJson(c, 'load-manifest-changed.json', {
+      taskId: 'task-load-changed', activeACs: ['AC-02'],
+      sources: [{ id: 'spoofed-current-hash', path: residentPath, sourceHash: residentHash,
+        currentHash: residentHash, resident: true, acs: ['AC-02'] }],
+    });
+    const changedResult = gov.cmdLoadManifest({ input: changedInputPath, dataDir: c.dataDir, json: true });
+    assert.equal(changedResult.manifest.decisions[0].decision, 'read');
+    assert.equal(changedResult.manifest.decisions[0].reason, 'source-changed');
+
     const recorded = gov.cmdLoadManifest({ input: inputPath, dataDir: c.dataDir, record: true, json: true });
     assert.equal(recorded.code, 0);
     assert.ok(recorded.manifest.recorded);
@@ -1291,6 +1358,31 @@ test('context-governor core', async (t) => {
     assert.equal(saved.includes('spec-4.2'), false);
     assert.equal(saved.includes('docs/proactive-context-compaction/spec.md'), false);
     assert.equal(saved.includes('§4.2'), false);
+  });
+
+  await t.test('search and show block a fold when its original transcript range changes', () => {
+    const c = makeCase();
+    const summaryPath = writeJson(c, 'summary-current-source.json', makeSummary(c, 'f-2', 'f-15'));
+    const folded = gov.cmdFold({ summary: summaryPath, transcript: c.transcriptPath, dataDir: c.dataDir, json: true });
+    assert.equal(folded.code, 0, JSON.stringify(folded));
+
+    const originalSearch = gov.cmdSearch({ query: 'fixture goal', session: 'fixture-session', dataDir: c.dataDir, json: true });
+    assert.equal(originalSearch.code, 0);
+    assert.equal(originalSearch.results[0].sourceState, 'verified');
+
+    const changed = fs.readFileSync(c.transcriptPath, 'utf8').replace('Neutral fixture text for token budget coverage, section 2.', 'Replacement fixture text for token budget coverage.');
+    fs.writeFileSync(c.transcriptPath, changed);
+
+    const blockedSearch = gov.cmdSearch({ query: 'fixture goal', session: 'fixture-session', dataDir: c.dataDir, json: true });
+    assert.equal(blockedSearch.code, 4);
+    assert.equal(blockedSearch.status, 'BLOCKED_BY_SOURCE_TRUST');
+    assert.equal(JSON.stringify(blockedSearch).includes('fixture folded summary'), false);
+    assert.equal(blockedSearch.results[0].snippet, undefined);
+
+    const blockedShow = gov.cmdShow({ id: folded.receipt.id, session: 'fixture-session', dataDir: c.dataDir, json: true });
+    assert.equal(blockedShow.code, 4);
+    assert.equal(blockedShow.status, 'STALE');
+    assert.equal(JSON.stringify(blockedShow).includes('fixture folded summary'), false);
   });
 
   await t.test('load manifest rejects prompt injection in externally supplied metadata without recording it', () => {

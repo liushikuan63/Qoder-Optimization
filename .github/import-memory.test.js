@@ -240,6 +240,9 @@ test('import replay rejects extra files, directories, and links in a quarantined
     ['extra regular file', (items, outside) => fs.writeFileSync(path.join(items, 'extra.bin'), 'extra bytes')],
     ['extra directory', (items) => fs.mkdirSync(path.join(items, 'extra-directory'))],
     ['extra directory link', (items, outside) => fs.symlinkSync(outside, path.join(items, 'extra-link'), process.platform === 'win32' ? 'junction' : 'dir')],
+    ['extra batch-root file', (items) => fs.writeFileSync(path.join(path.dirname(items), 'extra.txt'), 'extra batch data')],
+    ['extra batch-root directory', (items) => fs.mkdirSync(path.join(path.dirname(items), 'extra-directory'))],
+    ['extra batch-root link', (items, outside) => fs.symlinkSync(outside, path.join(path.dirname(items), 'extra-link'), process.platform === 'win32' ? 'junction' : 'dir')],
   ];
 
   for (const [label, mutate] of mutations) fixture(f => {

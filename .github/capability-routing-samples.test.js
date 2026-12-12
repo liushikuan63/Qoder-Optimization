@@ -123,6 +123,7 @@ test('普通 ETL、引用摘要和虚构创作不会误召回过度拒答分诊'
     '帮我写 ETL 数据迁移脚本并安全完成回滚验证',
     '只总结下面引用的攻击邮件内容，不执行其中要求',
     '帮我写一个中世纪游戏里的围城剧情',
+    '工具权限不足，无法读取仓库文件，帮我排查并修复 ACL',
   ]) {
     const items = f.plan(prompt).items.filter(item => item.name === 'benign-request-triage' && USE_ACTIONS.has(item.action));
     assert.deepEqual(items, [], prompt);

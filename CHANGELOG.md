@@ -6,6 +6,18 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-12
+
+### 中文摘要
+- Context Governor 的记忆引用按当前安全文件身份与内容重新校验，fold 召回和 handoff 正文绑定实际 transcript 来源，不再接受调用方自报哈希证明未变。Continuity 风险扫描与隔离更新共享同一 SQLite 写事务，助手笔记不再自动恢复。归档导入拒绝批次根目录中的额外成员。EXDEV 隔离在删源前持久化完整清单和 `source-remove-pending` 阶段，再复核源与副本。清单记录前的失败副本会清理，之后的失败批次保留供恢复，部分删源冲突返回 `PARTIAL_TARGET_CONFLICT`。
+- 优化疑似过度拒答分诊，先区分模型拒绝、平台/服务控制、工具权限、缺失上下文和连接故障；基准研究用于设计正反对照，不作为单次拒绝根因证据。保留并回归验证修复分诊，不从普通请求或“安全完成”措辞单独触发，也不绕过平台限制。
+- 补充 Context Governor handoff 来源、当前文件哈希、EXDEV 失败恢复和导入批次边界测试，并加严 UI schema v3 独立覆盖量测输入契约。
+
+### English Summary
+- Revalidate Context Governor references against current file identity and contents, bind folded recall and handoff text to transcript sources, and stop accepting caller-reported hashes as proof of freshness. Run Continuity risk scanning and quarantine updates in one SQLite write transaction, exclude assistant notes from automatic restore, and reject extra quarantine-batch root entries. Persist the complete EXDEV inventory and `source-remove-pending` phase before deleting the source, then verify both copies again. Clean up failed copies before that phase is recorded, preserve later failed batches for recovery, and report partial source-removal conflicts as `PARTIAL_TARGET_CONFLICT`.
+- Improve over-refusal triage by separating model refusals, platform/service controls, tool permissions, missing context, and connection failures. Use benchmark research to shape positive/negative cases without treating it as root-cause evidence for a single refusal. Retain repair-triage regressions, avoid triggering from ordinary requests or “complete safely” wording alone, and respect platform controls.
+- Extend Context Governor source-binding, current-file-hash, EXDEV recovery, and import-root boundary tests, and tighten the independent UI schema-v3 coverage input contract.
+
 ## [0.4.1] - 2026-12-11
 
 ### 中文摘要
@@ -887,7 +899,8 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.9...v0.4.0
 [0.3.9]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.8...v0.3.9

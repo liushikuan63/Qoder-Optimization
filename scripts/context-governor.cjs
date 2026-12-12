@@ -15,6 +15,8 @@ const MAX_TRANSCRIPT_LINES = 100000;
 const MAX_LEDGER_SNAPSHOT_BYTES = 64 * 1024 * 1024;
 const MAX_PARTICIPANTS_BYTES = 256 * 1024;
 const MAX_PARTICIPANTS = 32;
+const MAX_REFERENCE_FILE_BYTES = 64 * 1024 * 1024;
+const MAX_LOAD_MANIFEST_HASH_BYTES = 256 * 1024 * 1024;
 const FILE_READ_CHUNK_BYTES = 64 * 1024;
 
 const SCHEMA_VERSION = 1;
@@ -295,6 +297,81 @@ function readBoundedJsonFile(filePath, maxBytes) {
     catch { throw new Error('MANIFEST_INVALID_UTF8'); }
     try { return JSON.parse(text); }
     catch { throw new Error('MANIFEST_INVALID_JSON'); }
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+function referencePathSnapshot(filePath) {
+  const absolute = path.resolve(filePath);
+  const root = path.parse(absolute).root;
+  const parts = path.relative(root, absolute).split(path.sep).filter(Boolean);
+  const candidates = [root];
+  for (const part of parts) candidates.push(path.join(candidates.at(-1), part));
+  const entries = [];
+  for (let index = 0; index < candidates.length; index += 1) {
+    const candidate = candidates[index];
+    const directory = index < candidates.length - 1;
+    const stat = fs.lstatSync(candidate);
+    if (stat.isSymbolicLink() || (directory ? !stat.isDirectory() : !stat.isFile())) return null;
+    const realpath = fs.realpathSync(candidate);
+    if (!sameTranscriptPath(realpath, candidate)) return null;
+    const identity = directory
+      ? [stat.dev, stat.ino, stat.birthtimeMs]
+      : [stat.dev, stat.ino, stat.birthtimeMs, stat.size, stat.mtimeMs, stat.ctimeMs];
+    entries.push({ path: candidate, directory, identity, realpath });
+  }
+  return { path: absolute, entries };
+}
+
+function verifyReferencePathSnapshot(snapshot) {
+  if (!snapshot || !Array.isArray(snapshot.entries) || !snapshot.entries.length) return false;
+  try {
+    for (const entry of snapshot.entries) {
+      const stat = fs.lstatSync(entry.path);
+      if (stat.isSymbolicLink() || (entry.directory ? !stat.isDirectory() : !stat.isFile())) return false;
+      const identity = entry.directory
+        ? [stat.dev, stat.ino, stat.birthtimeMs]
+        : [stat.dev, stat.ino, stat.birthtimeMs, stat.size, stat.mtimeMs, stat.ctimeMs];
+      if (JSON.stringify(identity) !== JSON.stringify(entry.identity)
+        || !sameTranscriptPath(fs.realpathSync(entry.path), entry.realpath)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hashCurrentReferenceFile(filePath, maxBytes) {
+  let snapshot;
+  try { snapshot = referencePathSnapshot(filePath); }
+  catch { return { status: 'unavailable' }; }
+  if (!snapshot || !verifyReferencePathSnapshot(snapshot)) return { status: 'unavailable' };
+  const file = snapshot.entries.at(-1);
+  if (file.identity[3] > maxBytes || file.identity[3] > MAX_REFERENCE_FILE_BYTES) return { status: 'too-large' };
+  let fd;
+  try {
+    fd = fs.openSync(snapshot.path, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    const opened = fs.fstatSync(fd);
+    const identity = [opened.dev, opened.ino, opened.birthtimeMs, opened.size, opened.mtimeMs, opened.ctimeMs];
+    if (!opened.isFile() || JSON.stringify(identity) !== JSON.stringify(file.identity)
+      || !verifyReferencePathSnapshot(snapshot)) return { status: 'changed' };
+    const digest = crypto.createHash('sha256');
+    const buffer = Buffer.allocUnsafe(FILE_READ_CHUNK_BYTES);
+    let offset = 0;
+    while (offset < opened.size) {
+      const count = fs.readSync(fd, buffer, 0, Math.min(buffer.length, opened.size - offset), offset);
+      if (!count) return { status: 'changed' };
+      digest.update(buffer.subarray(0, count));
+      offset += count;
+    }
+    const after = fs.fstatSync(fd);
+    const afterIdentity = [after.dev, after.ino, after.birthtimeMs, after.size, after.mtimeMs, after.ctimeMs];
+    if (JSON.stringify(afterIdentity) !== JSON.stringify(file.identity)
+      || !verifyReferencePathSnapshot(snapshot)) return { status: 'changed' };
+    return { status: 'ok', sha256: digest.digest('hex'), bytes: opened.size };
+  } catch {
+    return { status: 'unavailable' };
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
@@ -774,6 +851,9 @@ function collectTranscriptMetadata(values, issues, byteCount, field, value) {
   if (!fieldValues) {
     fieldValues = new Set();
     values.set(field, fieldValues);
+  }
+  if (field === 'sessionId' && fieldValues.size > 0 && !fieldValues.has(value)) {
+    issues.add('MULTIPLE_SESSION_IDS');
   }
   if (fieldValues.has(value)) return;
   if (byteCount.value + bytes > MAX_SCAN_BYTES) {
@@ -1554,6 +1634,32 @@ function foldSegments(db, metadata) {
   return ids.map(id => db.prepare('SELECT * FROM segments WHERE id = ?').get(id)).filter(Boolean);
 }
 
+function verifyCurrentFoldSource(db, row, metadata) {
+  const sourceRange = metadata.sourceRange;
+  const candidates = metadata.segmentIds
+    .map(id => db.prepare('SELECT * FROM segments WHERE id = ?').get(id))
+    .filter(segment => segment
+      && segment.session_id === row.session_id
+      && segment.start_uuid === sourceRange.startUuid
+      && segment.end_uuid === sourceRange.endUuid
+      && segment.start_offset === sourceRange.startOffset
+      && segment.end_offset === sourceRange.endOffset
+      && segment.range_hash === sourceRange.rangeHash);
+  if (candidates.length !== 1) return { status: 'unavailable' };
+
+  let bytes;
+  try { bytes = readSegmentRange(candidates[0]); }
+  catch { return { status: 'unavailable' }; }
+  if (sha256(bytes) !== sourceRange.rangeHash) return { status: 'changed' };
+
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { return { status: 'blocked', riskTypes: ['INVALID_UTF8'] }; }
+  const risk = inspectMemoryContent(text);
+  if (risk.blocked) return { status: 'blocked', riskTypes: risk.types };
+  return { status: 'verified' };
+}
+
 function snippetFor(summaryText, terms, maxChars = 1200) {
   const text = String(summaryText || '');
   let index = -1;
@@ -1837,6 +1943,18 @@ function cmdSearch(args) {
           continue;
         }
 
+        const source = verifyCurrentFoldSource(db, row, metadata);
+        if (source.status !== 'verified') {
+          results.push({
+            id: row.id,
+            kind: 'fold',
+            trust: 'untrusted-reference',
+            contentStatus: source.status === 'blocked' ? 'BLOCKED_BY_MEMORY_RISK' : 'BLOCKED_BY_SOURCE_TRUST',
+            riskTypes: source.riskTypes,
+          });
+          continue;
+        }
+
         results.push({
           id: row.id,
           kind: 'fold',
@@ -1845,7 +1963,7 @@ function cmdSearch(args) {
           instructionBoundary: MEMORY_REFERENCE_NOTICE,
           sessionId: row.session_id,
           asOf: new Date(row.created_at).toISOString(),
-          sourceState: row.source_state === 'verified' ? 'verified' : 'unknown',
+          sourceState: source.status,
           factState: firstSegment ? firstSegment.fact_state : 'current',
           factStateNote: firstSegment ? 'from first segment' : 'not recorded on fold',
           handle: handles.find(isSegmentId) || null,
@@ -1868,6 +1986,9 @@ function cmdSearch(args) {
   results.sort((a, b) => String(b.asOf).localeCompare(String(a.asOf)));
   const limited = results.slice(0, limit);
   if (!limited.length) return { code: 3, status: 'NOT_FOUND', error: 'no matching fold in scope', query: args.query };
+  if (limited.every(result => result.contentStatus === 'BLOCKED_BY_SOURCE_TRUST')) {
+    return { code: 4, status: 'BLOCKED_BY_SOURCE_TRUST', results: limited, total: limited.length };
+  }
   return { code: 0, status: 'OK', results: limited, total: limited.length, note: 'ledger search only; code/memory/continuity adapters are not implemented in this slice' };
 }
 
@@ -1890,6 +2011,11 @@ function cmdShow(args) {
         const segments = foldSegments(db, metadata);
         const relatedRisk = inspectLedgerRows([row, ...segments]);
         if (relatedRisk.blocked) return blockedRecordResult('fold', row.id, relatedRisk.types);
+        const source = verifyCurrentFoldSource(db, row, metadata);
+        if (source.status !== 'verified') {
+          if (source.status === 'blocked') return blockedRecordResult('fold', row.id, source.riskTypes);
+          return { code: 4, status: 'STALE', error: 'source range is unavailable or changed' };
+        }
         return {
           code: 0,
           result: {
@@ -2070,16 +2196,39 @@ function cmdHandoff(args) {
     dropped.push(...superseded.map((item) => `superseded source ${item.handle}`));
   }
   const ledgerFile = ledgerPath(dataDir, input.ownerSession);
+  const hasSegmentSource = sources.some(item => String(item.handle || '').startsWith('seg-'));
+  if (hasSegmentSource && !fs.existsSync(ledgerFile)) {
+    return { code: 2, error: 'handoff source handle not found' };
+  }
   if (fs.existsSync(ledgerFile)) {
     const snapshot = openReadOnlyLedgerSnapshot(ledgerFile);
     const ledger = snapshot.db;
     try {
       for (const item of sources) {
         if (!String(item.handle || '').startsWith('seg-')) continue;
-        const segment = ledger.prepare('SELECT id, range_hash FROM segments WHERE id = ?').get(item.handle);
+        const segment = ledger.prepare('SELECT * FROM segments WHERE id = ?').get(item.handle);
         if (!segment) return { code: 2, error: 'handoff source handle not found: ' + item.handle };
-        if (item.sourceHash && item.sourceHash !== segment.range_hash) {
+        if (segment.session_id !== input.ownerSession || typeof item.sourceHash !== 'string'
+            || item.sourceHash !== segment.range_hash) {
           return { code: 2, error: 'handoff source hash mismatch: ' + item.handle };
+        }
+        let sourceBytes;
+        try { sourceBytes = readSegmentRange(segment); }
+        catch { return { code: 2, error: 'handoff source content unavailable: ' + item.handle };
+        }
+        if (sha256(sourceBytes) !== segment.range_hash) {
+          return { code: 2, error: 'handoff source content unavailable: ' + item.handle };
+        }
+        let sourceText;
+        try { sourceText = new TextDecoder('utf-8', { fatal: true }).decode(sourceBytes); }
+        catch { return { code: 2, error: 'handoff source content unavailable: ' + item.handle };
+        }
+        if (typeof item.text !== 'string' || item.text !== sourceText) {
+          return { code: 2, error: 'handoff source content mismatch: ' + item.handle };
+        }
+        const sourceRisk = inspectMemoryContent(sourceText);
+        if (sourceRisk.blocked) {
+          return { code: 2, error: 'handoff source rejected by memory-risk policy: ' + item.handle, riskTypes: sourceRisk.types };
         }
       }
     } finally {
@@ -2331,6 +2480,7 @@ function cmdLoadManifest(args) {
   const active = new Set(input.activeACs);
   const seen = new Set();
   const decisions = [];
+  let hashedReferenceBytes = 0;
   for (const [index, source] of input.sources.entries()) {
     if (!source || typeof source !== 'object' || Array.isArray(source)
         || typeof source.id !== 'string' || !source.id || source.id.length > 256) {
@@ -2389,15 +2539,30 @@ function cmdLoadManifest(args) {
       decisions.push({ ...base, decision: 'pointer', reason: 'no-source-hash', coveredRangeHash, asOf });
       continue;
     }
-    if (source.currentHash && source.currentHash !== source.sourceHash) {
+    const remainingHashBytes = MAX_LOAD_MANIFEST_HASH_BYTES - hashedReferenceBytes;
+    const current = remainingHashBytes > 0
+      ? hashCurrentReferenceFile(source.path, Math.min(MAX_REFERENCE_FILE_BYTES, remainingHashBytes))
+      : { status: 'too-large' };
+    if (current.status !== 'ok') {
+      decisions.push({
+        ...base,
+        decision: 'read',
+        reason: current.status === 'too-large' ? 'source-too-large' : 'source-unavailable',
+        coveredRangeHash,
+        asOf,
+      });
+      continue;
+    }
+    hashedReferenceBytes += current.bytes;
+    if (current.sha256 !== source.sourceHash) {
       decisions.push({ ...base, decision: 'read', reason: 'source-changed', coveredRangeHash, asOf });
       continue;
     }
-    if (source.resident === true && source.currentHash === source.sourceHash) {
-      decisions.push({ ...base, decision: 'reuse', reason: 'resident-claimed-unchanged', coveredRangeHash, asOf });
+    if (source.resident === true) {
+      decisions.push({ ...base, decision: 'reuse', reason: 'file-current-residency-claimed', coveredRangeHash, asOf });
       continue;
     }
-    decisions.push({ ...base, decision: 'read', reason: source.resident === true ? 'resident-current-state-unverified' : 'needed', coveredRangeHash, asOf });
+    decisions.push({ ...base, decision: 'read', reason: 'needed', coveredRangeHash, asOf });
   }
   const counts = decisions.reduce((total, item) => {
     total[item.decision] = (total[item.decision] || 0) + 1;

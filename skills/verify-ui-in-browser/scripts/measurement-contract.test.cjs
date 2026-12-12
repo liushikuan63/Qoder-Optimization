@@ -75,6 +75,49 @@ test('coverage row and column expectations are independently checked', () => {
   assert.match(columnResult.failures.join('\n'), /列覆盖与 expectedColumnIndexes 不一致/);
 });
 
+test('observed row and column structures, indexes, and heights reject malformed measurements', () => {
+  const noWrapRowObject = noWrap.fixturePass();
+  noWrapRowObject.tables[0].rows[0] = null;
+  const noWrapRowResult = noWrap.assertMeasure(noWrapRowObject, { coverage: completeCoverage() });
+  assert.equal(noWrapRowResult.status, 'FAIL');
+  assert.match(noWrapRowResult.failures.join('\n'), /量测项必须是对象/);
+
+  const noWrapRowIndex = noWrap.fixturePass();
+  noWrapRowIndex.tables[0].rows[0].rowIndex = -1;
+  const noWrapIndexResult = noWrap.assertMeasure(noWrapRowIndex, { coverage: completeCoverage() });
+  assert.equal(noWrapIndexResult.status, 'FAIL');
+  assert.match(noWrapIndexResult.failures.join('\n'), /rowIndex 缺失或无效/);
+
+  const columnRowHeight = columnAlign.fixturePass();
+  columnRowHeight.tables[0].rows[0].height = 0;
+  const heightResult = columnAlign.assertTables(columnRowHeight, { coverage: columnAlign.fixtureCoverage() });
+  assert.equal(heightResult.status, 'FAIL');
+  assert.match(heightResult.failures.join('\n'), /行高缺失或无效/);
+
+  const columnObject = columnAlign.fixturePass();
+  columnObject.tables[0].columns[0] = null;
+  const columnObjectResult = columnAlign.assertTables(columnObject, { coverage: columnAlign.fixtureCoverage() });
+  assert.equal(columnObjectResult.status, 'FAIL');
+  assert.match(columnObjectResult.failures.join('\n'), /columns 含非对象项/);
+
+  const columnIndex = columnAlign.fixturePass();
+  columnIndex.tables[0].columns[0].index = -1;
+  const columnIndexResult = columnAlign.assertTables(columnIndex, { coverage: columnAlign.fixtureCoverage() });
+  assert.equal(columnIndexResult.status, 'FAIL');
+  assert.match(columnIndexResult.failures.join('\n'), /index 缺失或无效/);
+});
+
+test('no-action measurements reject a free-form reason instead of treating it as coverage', () => {
+  const measurement = noWrap.fixturePass();
+  const cell = measurement.tables[0].rows[0].operationCell;
+  cell.groups = [];
+  cell.noActionsReason = 'selector-missed';
+
+  const result = noWrap.assertMeasure(measurement, { coverage: completeCoverage() });
+  assert.equal(result.status, 'FAIL');
+  assert.match(result.failures.join('\n'), /noActionsReason 必须使用受控枚举/);
+});
+
 test('no-operation tables are NOT_APPLICABLE without claiming button-row coverage', () => {
   const measurement = noWrap.fixturePass();
   measurement.tables[0].hasOperationColumn = false;

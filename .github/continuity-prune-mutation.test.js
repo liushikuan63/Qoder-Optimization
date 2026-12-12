@@ -31,7 +31,10 @@ function cutBetween(text, startNeedle, endNeedle) {
 }
 
 // M4：摘掉跨设备复制后的逐文件字节核对
-const m4 = cutBetween(src, '    // 跨设备复制后必须逐文件核字节', '    fs.rmSync(src, { recursive: true, force: false });');
+const m4 = replaceOnce(src,
+  '      if (!verifyQuarantineInventory(dest, expected) || !verifyQuarantineInventory(src, expected)) {\n'
+  + "        throw new Error('COPY_VERIFY_FAILED');\n"
+  + '      }\n', '');
 // M5：缓存键、缓存条目、活动判定三处一起退回不看 sidecar
 const m5 = (() => {
   let out = replaceOnce(src,
@@ -131,19 +134,17 @@ function withCrossDevice(dir, fault, run) {
   finally { fs.renameSync = realRename; fs.cpSync = realCp; }
 }
 
-// 判据①：截断复制后源必须保留、错误码必须是 COPY_VERIFY_FAILED、批次不得记 complete
+// 判据①：截断复制后源必须保留、错误码必须是 COPY_VERIFY_FAILED、空失败批次应清除
 function copyGuardHolds(mod, label) {
   const { base, store } = fixture(label, { retentionDays: 30 });
-  const { dir } = rawSession(store, 'cwdCopy', 'sessCopy', 60);
+  const { dir } = rawSession(store, 'c'.repeat(20), 'd'.repeat(20), 60);
   const payload = path.join(dir, 'payload.bin');
   fs.writeFileSync(payload, Buffer.alloc(4096, 7));
   const applied = withCrossDevice(dir, dest => fs.writeFileSync(path.join(dest, 'payload.bin'), Buffer.alloc(4095, 7)),
     () => mod.prune({ store, apply: true }));
-  if (!applied.quarantineBatch) return false;
-  const manifest = JSON.parse(fs.readFileSync(path.join(applied.quarantineBatch, 'manifest.json'), 'utf8'));
   return applied.errors.length === 1 && applied.errors[0].code === 'COPY_VERIFY_FAILED'
     && applied.deleted.length === 0 && fs.existsSync(dir) && fs.statSync(payload).size === 4096
-    && manifest.status === 'incomplete';
+    && applied.quarantineBatch === null;
 }
 
 // 判据②：主库指纹未变、仅 -wal 增长时，过期缓存不得把有记录的会话判成 empty

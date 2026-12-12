@@ -615,9 +615,7 @@ for (const [label, fault] of [
     assert.ok(fs.existsSync(dir), '核验失败时源目录必须保留');
     assert.equal(fs.statSync(payload).size, 4096);
     assert.equal(fs.readFileSync(payload).equals(Buffer.alloc(4096, 7)), true);
-    const manifest = readManifest(applied);
-    assert.equal(manifest.status, 'incomplete');
-    assert.notEqual(manifest.status, 'complete');
+    assert.equal(applied.quarantineBatch, null, '失败且没有移动任何会话时不应留下不可恢复批次');
   });
 }
 
@@ -654,6 +652,92 @@ test('T-04 同设备仍走 rename 快路径，行为与改动前一致', () => {
   const manifest = readManifest(applied);
   assert.equal(manifest.status, 'complete');
   assert.equal(manifest.sessions[0].mode, 'rename');
+});
+
+test('T-04 跨设备清单落盘期间副本损坏时保留完整源目录', () => {
+  const base = path.join(root, 'prune-copy-after-manifest-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 30 });
+  const { dir, payload } = payloadSession(store, base, 'a1b2c3d4-6666-4666-8666-666666666666', 'COPY-AFTER-MANIFEST', 60);
+  const rename = fs.renameSync;
+  let damagedCopy;
+  let applied;
+  try {
+    fs.renameSync = function(from, to) {
+      const result = rename.apply(this, arguments);
+      if (!damagedCopy && path.basename(to) === 'manifest.json') {
+        const manifest = JSON.parse(fs.readFileSync(to, 'utf8'));
+        const pending = manifest.sessions.find(item => item.phase === 'source-remove-pending');
+        if (pending) {
+          damagedCopy = path.join(path.dirname(to), pending.cwdHash, pending.sessionHash, 'payload.bin');
+          fs.truncateSync(damagedCopy, 0);
+        }
+      }
+      return result;
+    };
+    applied = withCrossDevice(dir, null, () => c.prune({ store, apply: true })).value;
+  } finally { fs.renameSync = rename; }
+  assert.ok(damagedCopy, 'fault must land after publication of the pending inventory');
+  assert.deepEqual(applied.errors.map(error => error.code), ['COPY_VERIFY_FAILED']);
+  assert.equal(applied.deleted.length, 0);
+  assert.deepEqual(fs.readFileSync(payload), Buffer.alloc(4096, 7));
+  assert.equal(readManifest(applied).status, 'incomplete');
+});
+
+test('T-04 跨设备部分删源失败仍保留可见批次并恢复同批成功项', () => {
+  const base = path.join(root, 'prune-copy-partial-remove-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 30 });
+  const successful = payloadSession(store, base, 'a1b2c3d4-4444-4444-8444-444444444444', 'MOVED-OK', 70);
+  const failed = payloadSession(store, base, 'a1b2c3d4-5555-4555-8555-555555555555', 'REMOVE-FAIL', 60);
+  const originalRm = fs.rmSync;
+  let removalFaults = 0;
+  let recordedBeforeRemoval = false;
+  let applied;
+  try {
+    fs.rmSync = function(directory, ...args) {
+      if (path.resolve(String(directory)) === failed.dir) {
+        removalFaults += 1;
+        const quarantine = path.join(base, 'quarantine');
+        const batch = fs.readdirSync(quarantine)[0];
+        const pending = JSON.parse(fs.readFileSync(path.join(quarantine, batch, 'manifest.json'), 'utf8'));
+        recordedBeforeRemoval = pending.sessions.some(item => item.sessionHash === hashOf(failed.o)
+          && item.phase === 'source-remove-pending' && item.files.some(file => file.path === 'payload.bin'));
+        fs.unlinkSync(failed.payload);
+        const error = new Error('partial source removal denied');
+        error.code = 'EACCES';
+        throw error;
+      }
+      return originalRm.call(this, directory, ...args);
+    };
+    applied = withCrossDevice(failed.dir, null, () => c.prune({ store, apply: true })).value;
+  } finally { fs.rmSync = originalRm; }
+  assert.equal(removalFaults, 1);
+  assert.equal(recordedBeforeRemoval, true, 'full inventory and pending phase must be durable before source removal');
+  assert.equal(applied.errors.length, 1);
+  assert.equal(applied.deleted.length, 1);
+  assert.equal(applied.reclaimedBytes, applied.deleted[0].bytes);
+  assert.equal(fs.existsSync(successful.dir), false);
+  assert.equal(fs.existsSync(failed.payload), false);
+  const manifest = readManifest(applied);
+  assert.equal(manifest.status, 'incomplete');
+  assert.equal(manifest.sessions.length, 2);
+  const pending = manifest.sessions.find(item => item.sessionHash === hashOf(failed.o));
+  assert.equal(pending.phase, 'source-remove-pending');
+  const preservedPayload = path.join(applied.quarantineBatch, pending.cwdHash, pending.sessionHash, 'payload.bin');
+  assert.equal(fs.readFileSync(preservedPayload).equals(Buffer.alloc(4096, 7)), true);
+  assert.equal(c.listQuarantine(store).batches.length, 1);
+
+  const partialBefore = snapshot(failed.dir);
+  const recovered = c.recoverQuarantine(store);
+  assert.equal(recovered.errors.length, 1);
+  assert.equal(recovered.errors[0].code, 'PARTIAL_TARGET_CONFLICT');
+  assert.equal(recovered.restored.length, 1);
+  assert.equal(recovered.restored[0].sessionHash, hashOf(successful.o));
+  assert.equal(snapshot(failed.dir), partialBefore, 'partial live target must remain untouched');
+  assert.equal(fs.readFileSync(successful.payload).equals(Buffer.alloc(4096, 7)), true);
+  assert.equal(fs.readFileSync(preservedPayload).equals(Buffer.alloc(4096, 7)), true);
+  assert.equal(c.listQuarantine(store).batches[0].status, 'partial');
 });
 
 // ---- T-05：缓存键与活动判定纳入 WAL sidecar ----
