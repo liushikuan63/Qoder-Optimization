@@ -143,7 +143,7 @@ jobs:
 
       - name: Isolated self-tests and release contracts
         id: self_tests
-        run: node .github/run-tests.js
+        run: node .github/run-tests.js --concurrency 2
 
       - name: Restore the frozen tree after the Linux fixture tests
         if: always() && steps.test_overlay.outcome == 'success'
@@ -291,4 +291,4 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TMPDIR: ${{ runner.temp }}
-        run: node .github/run-tests.js
+        run: node .github/run-tests.js --concurrency 2
