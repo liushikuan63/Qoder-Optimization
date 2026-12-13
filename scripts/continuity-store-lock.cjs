@@ -223,31 +223,43 @@ if ($existingAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin 
   throw 'DATABASE_LOCK_DIRECTORY_UNSAFE'
 }
 
-$acl = [Security.AccessControl.DirectorySecurity]::new()
-$acl.SetAccessRuleProtection($true, $false)
-$acl.SetOwner($currentSid)
-$inheritance = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
-foreach ($sid in @($currentSid, $systemSid, $adminsSid)) {
-  $rule = [Security.AccessControl.FileSystemAccessRule]::new(
-    $sid,
-    [Security.AccessControl.FileSystemRights]::FullControl,
-    $inheritance,
-    [Security.AccessControl.PropagationFlags]::None,
-    [Security.AccessControl.AccessControlType]::Allow)
-  $acl.AddAccessRule($rule)
+function Test-QoderPrivateLockAcl($candidate, $ownerSid, $allowedSids) {
+  if (-not $candidate.AreAccessRulesProtected -or
+      $candidate.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $ownerSid.Value) {
+    return $false
+  }
+  $rules = @($candidate.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))
+  if ($rules.Count -ne $allowedSids.Count) { return $false }
+  $seen = @{}
+  foreach ($rule in $rules) {
+    if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or
+        $rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl -or
+        $rule.IdentityReference.Value -notin $allowedSids -or $seen.ContainsKey($rule.IdentityReference.Value)) {
+      return $false
+    }
+    $seen[$rule.IdentityReference.Value] = $true
+  }
+  return $seen.Count -eq $allowedSids.Count
 }
-[IO.Directory]::SetAccessControl($directory, $acl)
+
+if (-not (Test-QoderPrivateLockAcl $existingAcl $currentSid $allowed)) {
+  $acl = [Security.AccessControl.DirectorySecurity]::new()
+  $acl.SetAccessRuleProtection($true, $false)
+  $acl.SetOwner($currentSid)
+  $inheritance = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
+  foreach ($sid in @($currentSid, $systemSid, $adminsSid)) {
+    $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+      $sid,
+      [Security.AccessControl.FileSystemRights]::FullControl,
+      $inheritance,
+      [Security.AccessControl.PropagationFlags]::None,
+      [Security.AccessControl.AccessControlType]::Allow)
+    $acl.AddAccessRule($rule)
+  }
+  [IO.Directory]::SetAccessControl($directory, $acl)
+}
 $verified = [IO.Directory]::GetAccessControl($directory, $ownerAndAccess)
-if (-not $verified.AreAccessRulesProtected -or
-    $verified.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $currentSid.Value) {
-  throw 'DATABASE_LOCK_DIRECTORY_UNSAFE'
-}
-$rules = @($verified.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))
-if ($rules.Count -ne $allowed.Count -or @($rules | Where-Object {
-    $_.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or
-    $_.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl -or
-    $_.IdentityReference.Value -notin $allowed
-  }).Count -ne 0) { throw 'DATABASE_LOCK_DIRECTORY_UNSAFE' }
+if (-not (Test-QoderPrivateLockAcl $verified $currentSid $allowed)) { throw 'DATABASE_LOCK_DIRECTORY_UNSAFE' }
 `;
 
 const POSIX_LOCK_SCRIPT = String.raw`
@@ -372,7 +384,7 @@ function runWindowsPrivateLockDirectory(base) {
     '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WINDOWS_PRIVATE_LOCK_DIRECTORY_SCRIPT,
   ], {
     encoding: 'utf8',
-    timeout: 15000,
+    timeout: 60000,
     windowsHide: true,
     env: { ...process.env, QODER_LOCK_BASE: absolute },
   });
@@ -535,7 +547,7 @@ function acquireLock(directory, fileName, expectedIdentity) {
     }
   });
 
-  if (!waitForState(state, 0, 0, 30000)) {
+  if (!waitForState(state, 0, 0, 60000)) {
     Atomics.store(state, 1, 1);
     Atomics.notify(state, 1);
     worker.terminate();

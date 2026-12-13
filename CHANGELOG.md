@@ -6,6 +6,14 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-13
+
+### 中文摘要
+- Windows 导入锁目录仅在 DACL 不符合私有策略时重设权限，避免重复 ACL 写入；为 Windows 锁初始化和原生启动器编译设置 60 秒启动预算，覆盖受限 runner 上的进程启动抖动。
+
+### English Summary
+- Reapply the Windows importer lock-directory DACL only when it differs from the private policy, and allow 60 seconds for lock initialization and native launcher compilation on constrained Windows runners.
+
 ## [0.4.3] - 2026-12-13
 
 ### 中文摘要
@@ -929,7 +937,8 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.0...v0.4.1

@@ -590,7 +590,7 @@ $acl.GetSecurityDescriptorSddlForm($sections)
   const runPowerShell = script => spawnSync(powershell, [
     '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script,
   ], {
-    encoding: 'utf8', timeout: 15000, windowsHide: true,
+    encoding: 'utf8', timeout: 60000, windowsHide: true,
     env: { ...process.env, QODER_TEST_PARENT: parent },
   });
   const prepared = runPowerShell(prepare);

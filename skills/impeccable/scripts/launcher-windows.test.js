@@ -48,7 +48,7 @@ class ControlledEngine {
 }
 `);
   const build = spawnSync(compiler, ['/nologo', '/target:exe', '/r:System.Web.Extensions.dll', `/out:${nativeExe}`, nativeSource], {
-    encoding: 'utf8', windowsHide: true, timeout: 30000,
+    encoding: 'utf8', windowsHide: true, timeout: 60000,
     env: { ...runtimeEnv, TEMP: compileTemp, TMP: compileTemp },
   });
   assert.equal(build.status, 0, String(build.error || '') + build.stdout + build.stderr);
