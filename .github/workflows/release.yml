@@ -229,7 +229,7 @@ jobs:
   windows:
     needs: source
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
@@ -291,4 +291,4 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TMPDIR: ${{ runner.temp }}
-        run: node .github/run-tests.js --concurrency 2
+        run: node .github/run-tests.js --concurrency 1
