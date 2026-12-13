@@ -180,7 +180,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 
 索引：`catalog.json`（机器可读）/ `INDEX.md`（人读），状态区分随包 / 外部 / 模板 / 已停用。
 
-记忆归档导入使用 `node scripts/import-memory.cjs <归档> [--client-root <客户端目录>]` 预演，批准后加 `--apply`。预览和应用按客户端根目录身份在系统临时目录的 SQLite 控制库串行；进程退出时操作系统释放事务锁。新批次写入 `.memory-quarantine/<archive-sha256>/`，历史 `.memory-quarantine/imports/<archive-sha256>/` 只用于校验后回放，不会被迁移或改写。旧版遗留的 `.memory-quarantine/operation.lock` 会使导入停止，先确认没有旧版导入进程后再由维护者明确移除。异常退出可能留下私有 `.stage-*` 暂存目录，重试会创建独立批次，不会把残留暂存内容重放进正式记忆；先检查并按本机策略处理该目录。任何路径身份变化都会停止处理，不会写入正式记忆。
+记忆归档导入使用 `node scripts/import-memory.cjs <归档> [--client-root <客户端目录>]` 预演，批准后加 `--apply`。预览和应用按规范客户端根目录身份键控到当前用户私有的操作系统文件锁；Windows 锁文件位于 `%LOCALAPPDATA%\Qoder-Optimization\StoreLocks`，POSIX 锁文件位于 `~/.qoder-store-locks`，进程退出后由操作系统释放。该互斥锁不打开 SQLite 控制库，也不创建 SQLite sidecar。新批次写入 `.memory-quarantine/<archive-sha256>/`，历史 `.memory-quarantine/imports/<archive-sha256>/` 只用于校验后回放，不会被迁移或改写。旧版遗留的 `.memory-quarantine/operation.lock` 会使导入停止，先确认没有旧版导入进程后再由维护者明确移除。异常退出可能留下私有 `.stage-*` 暂存目录，重试会创建独立批次，不会把残留暂存内容重放进正式记忆；先检查并按本机策略处理该目录。任何路径身份变化都会停止处理，不会写入正式记忆。
 
 ## 需求澄清与提示词优化
 
