@@ -8,6 +8,12 @@ const { spawnSync } = require('node:child_process');
 const { clientRoot } = require('./client-root.js');
 
 const SCRIPT_NAME = 'continuity.cjs';
+const RUNTIME_FILES = [
+  SCRIPT_NAME,
+  'continuity-store-lock.cjs',
+  'memory-risk.cjs',
+  'secret-patterns.cjs',
+];
 const EVENTS = [
   { event: 'PreCompact' },
   { event: 'PostCompact' },
@@ -175,9 +181,11 @@ function writeFile(file, data, exclusive = false, expected = null) {
   const moved = file + '.previous-' + crypto.randomUUID();
   let priorMoved = false;
   let published = false;
+  let owned = null;
+  const expectedBytes = Buffer.from(data);
   try {
     fs.writeFileSync(temp, data, { mode: 0o600, flag: 'wx' });
-    const owned = fs.lstatSync(temp);
+    owned = fs.lstatSync(temp);
     if (!exclusive && expected) {
       // Moving first lets us verify the actual object detached from the target,
       // rather than trusting a check made before an overwriting rename.
@@ -200,7 +208,82 @@ function writeFile(file, data, exclusive = false, expected = null) {
       try { fs.unlinkSync(moved); }
       catch { console.error('CONTINUITY_INSTALL_RECOVERY_FILE: ' + moved); }
     }
-    if (fs.existsSync(temp)) fs.unlinkSync(temp);
+    try {
+      const temporary = snapshot(temp);
+      if (temporary) {
+        if (owned && sameSnapshot({ stat: owned, bytes: expectedBytes }, temporary)) fs.unlinkSync(temp);
+        else console.error('CONTINUITY_INSTALL_RECOVERY_FILE: ' + temp);
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.error('CONTINUITY_INSTALL_RECOVERY_FILE: ' + temp);
+    }
+  }
+}
+
+function runtimeSources() {
+  return RUNTIME_FILES.map(name => {
+    const file = path.join(__dirname, name);
+    let source;
+    try { source = snapshot(file); }
+    catch (error) { throw new Error('随包脚本不可用：' + file + '：' + error.message); }
+    if (!source) throw new Error('缺少随包脚本：' + file + '（请从解压包目录运行本安装器）');
+    return { name, file, bytes: source.bytes };
+  });
+}
+
+function rollbackRuntimeFile(entry) {
+  const moved = entry.target + '.rollback-' + process.pid + '-' + crypto.randomUUID();
+  fs.renameSync(entry.target, moved);
+  let opened;
+  let verificationError = null;
+  let descriptor;
+  try {
+    descriptor = fs.openSync(moved, 'r');
+    const before = fs.fstatSync(descriptor);
+    const bytes = fs.readFileSync(descriptor);
+    const after = fs.fstatSync(descriptor);
+    opened = { stat: before, bytes };
+    if (!sameSnapshot(opened, { stat: after, bytes })
+      || before.ino !== entry.owned.ino || before.dev !== entry.owned.dev
+      || !bytes.equals(entry.bytes)) {
+      verificationError = new Error('发布文件句柄身份或内容不符');
+    }
+    const current = snapshot(moved);
+    if (!sameSnapshot(opened, current)) verificationError = new Error('恢复路径已被并发替换');
+  } catch (error) {
+    verificationError = error;
+  } finally {
+    if (descriptor !== undefined) fs.closeSync(descriptor);
+  }
+
+  if (verificationError) {
+    try { fs.linkSync(moved, entry.target); }
+    catch (error) {
+      throw new Error('检测到并发变更且无法恢复原路径：' + moved + '：' + error.message);
+    }
+    throw new Error('检测到并发变更，已保留目标与恢复资料：' + moved + '；' + verificationError.message);
+  }
+
+  if (entry.prior) writeFile(entry.target, entry.prior.bytes, true);
+  console.error('CONTINUITY_INSTALL_RECOVERY_FILE: ' + moved);
+}
+
+function rollbackRuntimeGroup(published, cause) {
+  const failures = [];
+  for (const entry of published.reverse()) {
+    try { rollbackRuntimeFile(entry); }
+    catch (error) { failures.push(error.message); }
+  }
+  if (failures.length) cause.message += '；运行时组回滚未完成：' + failures.join('；');
+}
+
+function assertRuntimeGroupStable(runtime) {
+  for (const entry of runtime) {
+    const expected = entry.publishedSnapshot || entry.prior;
+    const current = snapshot(entry.target);
+    if (!expected || !sameSnapshot(expected, current) || !current.bytes.equals(entry.bytes)) {
+      throw new Error('运行时脚本存在并发变更：' + entry.target);
+    }
   }
 }
 
@@ -226,14 +309,22 @@ function applyAutoBindPolicy(plan, options) {
   }
 }
 
-function install(plan, options) {
-  const source = path.join(__dirname, 'continuity.cjs');
-  if (!fs.existsSync(source)) throw new Error('缺少随包脚本：' + source + '（请从解压包目录运行本安装器）');
-  const sourceBytes = fs.readFileSync(source);
-  const priorScript = snapshot(plan.target);
+function install(plan, options, sources = runtimeSources()) {
+  const runtime = sources.map(source => {
+    const target = path.join(path.dirname(plan.target), source.name);
+    const prior = snapshot(target);
+    const state = !prior ? 'create' : prior.bytes.equals(source.bytes) ? 'unchanged' : 'upgrade';
+    return { ...source, target, prior, state };
+  });
+  const script = runtime.find(entry => entry.name === SCRIPT_NAME);
+  const installedTarget = path.resolve(plan.target);
+  const runtimeTarget = script && path.resolve(script.target);
+  const targetMatches = process.platform === 'win32'
+    ? runtimeTarget?.toLowerCase() === installedTarget.toLowerCase()
+    : runtimeTarget === installedTarget;
+  if (!script || !targetMatches) throw new Error('CONTINUITY_RUNTIME_PLAN_INVALID');
   const priorSettings = snapshot(plan.settings);
-  const priorBytes = priorScript ? priorScript.bytes : null;
-  const scriptState = priorBytes === null ? 'create' : priorBytes.equals(sourceBytes) ? 'unchanged' : 'upgrade';
+  const scriptState = script.state;
   let settingsText = null;
   let settings = {};
   if (priorSettings) {
@@ -243,32 +334,42 @@ function install(plan, options) {
   }
   const { added, updated, existing } = mergeHooks(settings, plan.hooks, plan.target);
   const settingsChanged = added.length > 0 || updated.length > 0;
-  const result = { scriptState, settingsState: settingsChanged ? (settingsText === null ? 'create' : 'update') : 'unchanged', added, updated, existing, autoBind: null, backups: [], wrote: false };
+  const result = {
+    scriptState,
+    runtimeStates: runtime.map(entry => ({ name: entry.name, state: entry.state })),
+    settingsState: settingsChanged ? (settingsText === null ? 'create' : 'update') : 'unchanged',
+    added, updated, existing, autoBind: null, backups: [], wrote: false,
+  };
   if (options.dryRun) {
     result.autoBind = applyAutoBindPolicy(plan, options);
     return result;
   }
-  if (scriptState === 'upgrade') result.backups.push(backup(plan.target));
+  for (const entry of runtime) {
+    if (entry.state === 'upgrade') result.backups.push(backup(entry.target));
+  }
   if (settingsChanged && settingsText !== null) result.backups.push(backup(plan.settings));
-  let owned;
+  const published = [];
+  let publishedSettings = null;
   try {
-    if (scriptState !== 'unchanged') owned = writeFile(plan.target, sourceBytes, false, priorScript);
-    if (settingsChanged) writeFile(plan.settings, JSON.stringify(settings, null, 2) + '\n', false, priorSettings);
-  } catch (error) {
-    if (owned) {
-      const moved = plan.target + '.rollback-' + process.pid + '-' + Date.now();
-      try {
-        // Verify the file actually moved, then restore by exclusive creation rather than overwriting a recreated path.
-        fs.renameSync(plan.target, moved);
-        const stat = fs.lstatSync(moved);
-        if (!stat.isFile() || stat.isSymbolicLink() || stat.ino !== owned.ino || stat.dev !== owned.dev || !fs.readFileSync(moved).equals(sourceBytes)) {
-          fs.linkSync(moved, plan.target);
-          throw new Error('脚本存在并发变更，保留目标与恢复资料：' + moved);
-        }
-        if (priorBytes !== null) writeFile(plan.target, priorBytes, true);
-        fs.unlinkSync(moved);
-      } catch (rollbackError) { error.message += '；回滚未完成：' + rollbackError.message + '；恢复路径：' + moved; }
+    for (const entry of runtime) {
+      if (entry.state === 'unchanged') continue;
+      const owned = writeFile(entry.target, entry.bytes, false, entry.prior);
+      entry.publishedSnapshot = { stat: owned, bytes: entry.bytes };
+      published.push({ ...entry, owned });
     }
+    assertRuntimeGroupStable(runtime);
+    if (settingsChanged) {
+      const settingsBytes = Buffer.from(JSON.stringify(settings, null, 2) + '\n');
+      const owned = writeFile(plan.settings, settingsBytes, false, priorSettings);
+      publishedSettings = { target: plan.settings, bytes: settingsBytes, owned, prior: priorSettings };
+      assertRuntimeGroupStable(runtime);
+    }
+  } catch (error) {
+    if (publishedSettings) {
+      try { rollbackRuntimeFile(publishedSettings); }
+      catch (rollbackError) { error.message += '；settings 回滚未完成：' + rollbackError.message; }
+    }
+    rollbackRuntimeGroup(published, error);
     throw error;
   }
   result.autoBind = applyAutoBindPolicy(plan, options);
@@ -290,6 +391,7 @@ function printPlan(plan, options) {
 function printResult(plan, result) {
   const labels = { create: '新建', update: '更新', upgrade: '更新', unchanged: '已是最新' };
   console.log('脚本：' + labels[result.scriptState] + ' ' + plan.target);
+  console.log('运行时依赖：' + result.runtimeStates.slice(1).map(entry => entry.name + '（' + labels[entry.state] + '）').join('、'));
   console.log('hooks：' + labels[result.settingsState] + (result.added.length ? '，新增 ' + result.added.join(' / ') : '') + (result.updated.length ? '，更新 ' + result.updated.join(' / ') : ''));
   if (result.existing.length) console.log('完整接线已匹配（未改动）：' + result.existing.join(' / '));
   const policy = result.autoBind || {};
@@ -345,6 +447,7 @@ async function main() {
     console.error('保持原有方式：本机先不启用接续记忆。Windows 可运行 scripts\\install-node.ps1 安装 Node.js 后重试。');
     return 3;
   }
+  const sources = runtimeSources();
   const { defaultStore } = require('./continuity.cjs');
   const plan = planFor(path.resolve(options.clientRoot || clientRoot()), process.execPath, defaultStore());
   console.log('Qoder-Optimization：SQLite 接续记忆与追回\n');
@@ -359,7 +462,7 @@ async function main() {
     }
   }
   if (mode === 'skip') { console.log('已跳过，未修改任何文件。'); return 0; }
-  const result = install(plan, options);
+  const result = install(plan, options, sources);
   printResult(plan, result);
   return 0;
 }

@@ -6,6 +6,36 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-13
+
+### 中文摘要
+- 将 Continuity 召回文本与当前 transcript/任务队列内容逐项绑定，拒绝重算数据库哈希后替换的文本，并补齐导入与归档脚本的守卫自保护。
+- Continuity 的启用、禁用、采集、风险隔离、归档与恢复共用进程退出时自动释放的 OS 文件锁。POSIX 子进程按已核验目录句柄相对打开锁文件；锁路径不触碰 SQLite 主库和 sidecar。首次禁用也持久保存显式选择，创建会话目录时拒绝链接目录。
+- 在归档、恢复与隔离区清理前持久化阶段意图。Windows 删源按已核验句柄执行，跨设备复制与中途失败保留可见恢复状态，并拒绝并发替换、额外成员和不完整副本。
+- 恢复遇到跨设备复制已完成但阶段意图尚未切换的进程退出时，按完整目标副本清理源并收敛为 `restored`；原子 manifest 写入留下的 UUID 临时文件不会再隐藏完整隔离批次。
+- 修正桌面更新分诊对 NSIS 参数、提权回退、HTTP opaque 响应和缓存目录策略的跨产品泛化，保留 Qoder 个案证据并按实际产品版本核验。
+- 补齐 WebView2 与 GitHub Actions 配额分诊的自然语言路由；移除 WebView2 分享技能对未随包提供的诊断脚本依赖，并将代理、日志时区和界面线索收窄为待验证假设。修正无协议 echo 约定时的 WebSocket 通道判据及无限转圈技能的 TCP 结论。
+- 修正 HID 错误码 31 的定义与归因边界，以及 ASAR 示例在含空格路径下的参数传递。
+- 归档预览与隔离导入按规范化目标路径使用进程退出可释放的 OS 文件锁；保留并 fail-closed 处理旧版操作锁，异常退出的私有暂存批次保持可见，不自动回灌。
+- Continuity 安装器将锁、风险扫描和敏感信息判据与运行脚本作为依赖组发布，并在安装后验证真实入口、失败回滚和显式禁用状态。
+- 分享技能清单同步输出由随包引用推导的合并别名。ASAR CLI 将源码检查移入受资源限制的 worker，限制参数范围，并明确子进程继承当前用户权限及环境。
+- 加固 UI coverage 输入：拒绝 Windows 大小写、符号链接与硬链接形式的同文件别名，校验虚拟列表稳定行 ID，并用 CLI 实测确认缺失 manifest 返回 `INCONCLUSIVE`/退出码 4。路由样例默认不记录查询参数，`source` 明确为未认证的审计描述；记录尚未在真实 Element Plus DOM 验证。
+- 增加分诊路由正反例。新增从冻结提交生成并读回校验中文摘要的 tag 入口，以 `--cleanup=verbatim` 保留标题，并在已有 tag 时失败，不覆盖旧 tag。
+
+### English Summary
+- Bind Continuity recall text to current transcript and queue contents, reject substituted text with recomputed database hashes, and protect the import and archive scripts against guard changes.
+- Serialize Continuity scope changes, capture, risk quarantine, pruning and recovery with an OS file lock released on process exit. The POSIX helper opens the lock relative to the verified directory it has entered, and the lock path does not touch SQLite databases or sidecars. Persist a first-use disable and reject linked session directories before creation.
+- Persist phase intents before archive moves, recovery and quarantine cleanup. Use verified handles for Windows source removal, retain visible recovery state after interrupted cross-device operations, and reject concurrent replacement, extra members and incomplete copies.
+- Recover a process exit after a complete cross-device restore copy but before its phase transition by cleaning the verified source and converging to `restored`; UUID temporary files from an interrupted atomic manifest write no longer hide a complete quarantine batch.
+- Correct cross-product generalizations in desktop-update triage about NSIS arguments, elevation fallback, opaque HTTP responses, and cache-directory policy. Retain Qoder case evidence and verify behavior against the actual product version.
+- Add natural-language routes for WebView2 and GitHub Actions quota triage. Remove the WebView2 share skill's dependency on a diagnostic script absent from the package and treat proxy behavior, log time zones, and UI clues as hypotheses to verify. Correct WebSocket channel checks when a protocol does not define echo and the TCP conclusion in the stuck-spinner skill.
+- Correct HID error-code 31 guidance and ASAR command arguments for paths containing spaces. Align UI measurement examples with the independent coverage manifest's stable route key and add a documentation contract regression.
+- Serialize archive preview and quarantine import through an OS file lock keyed by the canonical destination path and released on process exit. Preserve fail-closed handling of legacy operation locks and keep interrupted private stages visible without replaying them.
+- Publish the Continuity installer, store-lock, risk-scanner and secret-pattern runtime as one dependency group, then exercise the installed entry point, rollback and explicit-disable behavior.
+- Include shipped merged aliases in the generated skill list. Run ASAR inspection in a resource-limited worker, bound CLI parameters, and document that it inherits the caller's permissions and environment.
+- Harden UI coverage inputs by rejecting Windows case, symlink and hard-link aliases to the measurement file, validating stable row IDs for virtual lists, and exercising the missing-manifest `INCONCLUSIVE` verdict and exit code 4 through the CLI. Route examples omit query parameters by default, and `source` is documented as an unauthenticated audit description. The examples have not been validated against a live Element Plus DOM.
+- Add positive and negative triage-routing cases. Add a tag entry point that reads and verifies the Chinese summary from a frozen commit, preserves the heading with `--cleanup=verbatim`, and fails when a tag already exists instead of replacing it.
+
 ## [0.4.2] - 2026-12-12
 
 ### 中文摘要
@@ -899,7 +929,8 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.9...v0.4.0

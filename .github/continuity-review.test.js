@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const runtime = path.join(root, 'scripts/continuity.cjs');
+const continuity = require(runtime);
 const installer = path.join(root, 'scripts/install-continuity.cjs');
 
 function fixture(t) {
@@ -54,6 +55,32 @@ test('manual enable can assign a task after disabling an unbound session', t => 
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).task, 'manually-selected-task');
   assert.equal(JSON.parse(r.stdout).enabled, true);
+});
+
+test('scope operations reject a linked session directory before writing outside the store', t => {
+  const f = fixture(t);
+  const options = { store: f.store, cwd: f.cwd, session: f.session };
+  const loc = continuity.location(options);
+  const outside = path.join(f.dir, 'outside-session');
+  fs.mkdirSync(path.dirname(loc.dir), { recursive: true });
+  fs.mkdirSync(outside);
+  try { fs.symlinkSync(outside, loc.dir, 'junction'); }
+  catch (error) {
+    if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
+      t.skip('platform policy does not permit creating a directory link fixture');
+      return;
+    }
+    throw error;
+  }
+
+  const result = f.run(`const c=require(${JSON.stringify(runtime)}),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+    const o=${JSON.stringify(options)};
+    assert.throws(()=>c.disable(o),/DATABASE_DIRECTORY_UNSAFE/);
+    assert.throws(()=>c.enable({...o,task:'manual-task'}),/DATABASE_DIRECTORY_UNSAFE/);
+    fs.writeFileSync(path.join(o.store,'auto-bind.json'),JSON.stringify({schema:1,enabled:true}));
+    assert.equal(c.autoBind(c.location(o)),null);
+    assert.deepEqual(fs.readdirSync(${JSON.stringify(outside)}),[]);`);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
 test('a late auto-bind attempt never re-enables an already disabled scope', t => {

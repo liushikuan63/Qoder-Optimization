@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const c = require('../scripts/continuity.cjs');
+const { acquireStoreLock } = require('../scripts/continuity-store-lock.cjs');
 const memoryRisk = require('../scripts/memory-risk.cjs');
 const runtime = path.join(__dirname, '..', 'scripts', 'continuity.cjs');
 const baseTmp = process.platform === 'win32' && fs.existsSync('D:/tmp') ? 'D:/tmp' : os.tmpdir();
@@ -60,6 +61,36 @@ function fixture(t, suffix) {
     message: { content: [{ type: 'text', text }] },
   }) + '\n');
   return { dir, store, cwd, session, options, transcript, append };
+}
+
+for (const missingTask of [false, true]) {
+  test('recall requires the active scope task' + (missingTask ? ' for legacy scopes without a task' : ' after switching tasks'), t => {
+    const f = fixture(t, missingTask ? 'legacy-task' : 'different-task');
+    const text = 'TASK_ISOLATION_MARKER ordinary request for the original task';
+    f.append(text);
+    assert.equal(c.capture({ ...f.options, transcript: f.transcript }).added, 1);
+    const loc = c.location(f.options);
+    const record = storedRecords(loc)[0];
+    assert.equal(c.search({ ...f.options, query: 'TASK_ISOLATION_MARKER' }).matches.length, 1);
+    assert.match(c.restore(f.options), /TASK_ISOLATION_MARKER/);
+    const scopeFile = path.join(loc.dir, 'scope.json');
+    const scope = JSON.parse(fs.readFileSync(scopeFile, 'utf8'));
+    if (missingTask) delete scope.task;
+    else scope.task = 'a-new-task';
+    fs.writeFileSync(scopeFile, JSON.stringify(scope));
+
+    const result = c.search({ ...f.options, query: 'TASK_ISOLATION_MARKER' });
+    assert.equal(result.status, 'BLOCKED_BY_SOURCE_TRUST');
+    assert.equal(result.sourceBlockedCount, 1);
+    assert.deepEqual(result.matches, []);
+    assert.doesNotMatch(c.restore(f.options), /TASK_ISOLATION_MARKER/);
+    const shown = spawnSync(process.execPath, [runtime, 'show', '--store', f.store, '--cwd', f.cwd,
+      '--session', f.session, '--id', record.id], { encoding: 'utf8', windowsHide: true });
+    assert.equal(shown.status, 0, shown.stderr);
+    assert.equal(JSON.parse(shown.stdout).sourceState, 'task-mismatch');
+    assert.doesNotMatch(shown.stdout, /TASK_ISOLATION_MARKER/);
+    assert.equal(storedRecords(loc)[0].text, text, 'blocked legacy records remain available for explicit review');
+  });
 }
 
 test('high-risk prompt is not stored, is audited without content, and search cannot retrieve it', t => {
@@ -251,6 +282,92 @@ test('changed transcript source blocks stored text from search, restore, and sho
   assert.equal(shown.includes(original), false);
 });
 
+test('recomputed database hashes cannot detach safe stored text from its transcript source', t => {
+  const f = fixture(t, 'forged-safe-source');
+  f.append('普通决策：当前部署已回滚到稳定版本。', 'forged-safe-source-message');
+  c.capture({ ...f.options, transcript: f.transcript });
+  const record = storedRecords(c.location(f.options))[0];
+  const forged = 'FORGED_SAFE_DEPLOYMENT_STATUS_MUST_NOT_BE_REVEALED';
+  const { id: oldId, integrity: oldIntegrity, capturedAt, ...body } = record;
+  body.text = forged;
+  const integrity = sha256(JSON.stringify(body));
+  const { source, ...content } = body;
+  const id = sha256(JSON.stringify({ ...content, origin: source.messageId || source }));
+  const db = new DatabaseSync(c.databasePath(c.location(f.options)));
+  try {
+    db.prepare('UPDATE records SET id = ?, text = ?, integrity = ? WHERE id = ?').run(id, forged, integrity, oldId);
+  } finally { db.close(); }
+
+  const search = c.search({ ...f.options, query: forged });
+  assert.equal(search.status, 'BLOCKED_BY_SOURCE_TRUST');
+  assert.equal(search.sourceBlockedCount, 1);
+  assert.equal(search.matches.length, 0);
+  assert.equal(JSON.stringify(search).includes(forged), false);
+
+  const restored = c.restore(f.options);
+  assert.equal(restored.includes(forged), false);
+  assert.match(restored, /来源缺失、变更或无法验证/);
+
+  let shown = '';
+  const originalLog = console.log;
+  try {
+    console.log = (...values) => { shown += values.join(' '); };
+    const exitCode = c.cli([
+      'show', '--cwd', f.cwd, '--session', f.session, '--store', f.store, '--id', id,
+    ]);
+    assert.equal(exitCode, 0);
+  } finally {
+    console.log = originalLog;
+  }
+  assert.match(shown, /source-blocked/);
+  assert.match(shown, /source-untrusted/);
+  assert.equal(shown.includes(forged), false);
+});
+
+test('transcript source offsets must begin at a JSONL line boundary', t => {
+  const f = fixture(t, 'source-line-boundary');
+  f.append('普通决策：LINE_BOUNDARY_SOURCE_MUST_STAY_BOUND', 'line-boundary-source-message');
+  c.capture({ ...f.options, transcript: f.transcript });
+  const record = storedRecords(c.location(f.options))[0];
+  const sourceLine = fs.readFileSync(f.transcript, 'utf8').trimEnd();
+  const prefix = 'CORRUPT_PREFIX:';
+  fs.writeFileSync(f.transcript, prefix + sourceLine + '\n');
+
+  const { id: oldId, integrity: oldIntegrity, capturedAt, ...body } = record;
+  body.source.byteOffset = Buffer.byteLength(prefix);
+  body.source.byteLength = Buffer.byteLength(sourceLine);
+  body.source.sha256 = sha256(Buffer.from(sourceLine));
+  const id = sha256(JSON.stringify({ ...(({ source, ...content }) => content)(body), origin: body.source.messageId || body.source }));
+  const integrity = sha256(JSON.stringify(body));
+  const db = new DatabaseSync(c.databasePath(c.location(f.options)));
+  try {
+    db.prepare('UPDATE records SET id = ?, source = ?, integrity = ? WHERE id = ?')
+      .run(id, JSON.stringify(body.source), integrity, oldId);
+  } finally { db.close(); }
+
+  const search = c.search({ ...f.options, query: 'LINE_BOUNDARY_SOURCE_MUST_STAY_BOUND' });
+  assert.equal(search.status, 'BLOCKED_BY_SOURCE_TRUST');
+  assert.equal(search.sourceBlockedCount, 1);
+  assert.equal(search.matches.length, 0);
+  assert.equal(JSON.stringify(search).includes('LINE_BOUNDARY_SOURCE_MUST_STAY_BOUND'), false);
+  assert.equal(c.restore(f.options).includes('LINE_BOUNDARY_SOURCE_MUST_STAY_BOUND'), false);
+});
+
+test('long transcript excerpt matches the exact capture-time redaction and trim rules', t => {
+  const f = fixture(t, 'long-source-excerpt');
+  f.append('context '.repeat(750) + 'tail marker', 'long-source-excerpt-message');
+  const captured = c.capture({ ...f.options, transcript: f.transcript });
+  assert.equal(captured.added, 1);
+  const record = storedRecords(c.location(f.options))[0];
+  assert.equal(record.source.excerpt, true);
+  assert.equal(record.text.length, 5999, 'the capture path trims the clipped trailing space');
+
+  const search = c.search({ ...f.options, query: 'context' });
+  assert.equal(search.status, 'FOUND');
+  assert.equal(search.matches.length, 1);
+  assert.equal(search.matches[0].state, 'historical-quote');
+});
+
 test('assistant notes remain searchable evidence but are not restored as automatic context', t => {
   const f = fixture(t, 'assistant-note-restore');
   const note = '验证结论：ASSISTANT_NOTE_REQUIRES_CURRENT_REVIEW';
@@ -362,6 +479,56 @@ test('queue checkpoints use their workspace source directly', t => {
   const search = c.search({ ...f.options, history: true, query: '当前实现' });
   assert.equal(search.status, 'FOUND');
   assert.equal(search.matches[0].state, 'current-checkpoint');
+});
+
+test('recomputed database hashes cannot detach checkpoint text from its queue section', t => {
+  const f = fixture(t, 'forged-checkpoint-source');
+  const queue = path.join(f.cwd, '.qoder-work-queue.md');
+  fs.writeFileSync(queue, [
+    `[continuity:begin risk-test ${f.session}]`,
+    `责任会话：${f.session}`,
+    '任务ID：risk-test',
+    '决策：当前恢复步骤只读检查。',
+    '[continuity:end]',
+    '',
+  ].join('\n'));
+  c.capture(f.options);
+  const record = storedRecords(c.location(f.options))[0];
+  const forged = 'FORGED_CHECKPOINT_MUST_NOT_BE_REVEALED';
+  const { id: oldId, integrity: oldIntegrity, capturedAt, ...body } = record;
+  body.text = forged;
+  const integrity = sha256(JSON.stringify(body));
+  const { source, ...content } = body;
+  const id = sha256(JSON.stringify({ ...content, origin: source.messageId || source }));
+  const db = new DatabaseSync(c.databasePath(c.location(f.options)));
+  try {
+    db.prepare('UPDATE records SET id = ?, text = ?, integrity = ? WHERE id = ?').run(id, forged, integrity, oldId);
+  } finally { db.close(); }
+
+  const search = c.search({ ...f.options, history: true, query: forged });
+  assert.equal(search.status, 'BLOCKED_BY_SOURCE_TRUST');
+  assert.equal(search.sourceBlockedCount, 1);
+  assert.equal(search.matches.length, 0);
+  assert.equal(JSON.stringify(search).includes(forged), false);
+
+  const restored = c.restore(f.options);
+  assert.equal(restored.includes(forged), false);
+  assert.match(restored, /来源缺失、变更或无法验证/);
+
+  let shown = '';
+  const originalLog = console.log;
+  try {
+    console.log = (...values) => { shown += values.join(' '); };
+    const exitCode = c.cli([
+      'show', '--cwd', f.cwd, '--session', f.session, '--store', f.store, '--id', id,
+    ]);
+    assert.equal(exitCode, 0);
+  } finally {
+    console.log = originalLog;
+  }
+  assert.match(shown, /source-blocked/);
+  assert.match(shown, /source-untrusted/);
+  assert.equal(shown.includes(forged), false);
 });
 
 test('queue checkpoint rejects a workspace parent swap before reading replacement bytes', t => {
@@ -721,10 +888,10 @@ test('legacy poisoned records stay out of recall and are transactionally quarant
   assert.equal(JSON.stringify(dry).includes(record.id), false);
   assert.equal(c.records(c.location(f.options)).length, 0);
 
-  const lock = path.join(c.location(f.options).dir, 'capture.lock');
-  fs.writeFileSync(lock, '');
-  assert.equal(c.riskQuarantine({ ...f.options, apply: true }).status, 'BUSY');
-  fs.unlinkSync(lock);
+  const storeLock = acquireStoreLock(f.store);
+  assert.ok(storeLock);
+  try { assert.equal(c.riskQuarantine({ ...f.options, apply: true }).status, 'BUSY'); }
+  finally { storeLock.release(); }
   assert.equal(c.records(c.location(f.options)).length, 0);
 
   const applied = c.riskQuarantine({ ...f.options, apply: true });

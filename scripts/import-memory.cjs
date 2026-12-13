@@ -2,11 +2,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const os = require('node:os');
+const childProcess = require('node:child_process');
 const { TextDecoder } = require('node:util');
 const { archiveEntries, MAX_BYTES: MAX_ARCHIVE_BYTES } = require('./archive-entries.cjs');
 const { clientRoot } = require('./client-root.js');
 const { scanMemoryText, MAX_SCAN_BYTES } = require('./memory-risk.cjs');
+const { acquireKeyedStoreLock } = require('./continuity-store-lock.cjs');
 
 const QUARANTINE_DIRECTORY = '.memory-quarantine';
 const IMPORTS_DIRECTORY = 'imports';
@@ -17,8 +18,602 @@ const MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
 const MAX_MANIFEST_ENTRIES = 20000;
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 
+
 function codedError(code) {
   return Object.assign(new Error(code), { code });
+}
+
+const MAX_WORKER_REQUEST_BYTES = MAX_ARCHIVE_BYTES + MAX_MANIFEST_BYTES + 1024 * 1024;
+const MAX_WORKER_GROUP_BYTES = 16 * 1024 * 1024;
+
+// Node does not expose Windows disposition-by-handle. Keep this helper inline so
+// packaged consumers need only Node and the inbox Windows PowerShell 5.1.
+// File IDs and FILETIME-derived nanoseconds cross JSON as decimal strings.
+function windowsHandleFileOpsSource() {
+  return String.raw`
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace Qoder {
+  public static class HandleFileOps {
+    [StructLayout(LayoutKind.Sequential)]
+    struct FileTime { public uint Low; public uint High; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct FileInfo {
+      public uint Attributes;
+      public FileTime Creation;
+      public FileTime Access;
+      public FileTime Write;
+      public uint Volume;
+      public uint SizeHigh;
+      public uint SizeLow;
+      public uint Links;
+      public uint IndexHigh;
+      public uint IndexLow;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Disposition { [MarshalAs(UnmanagedType.Bool)] public bool Delete; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern SafeFileHandle CreateFileW(string path, uint access, uint share,
+      IntPtr security, uint creation, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInfo info);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetFileInformationByHandle(SafeFileHandle handle, int kind,
+      ref Disposition information, uint size);
+
+    static void Check(bool success) {
+      if (!success) throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+    static FileInfo ReadInfo(SafeFileHandle handle) {
+      FileInfo info;
+      Check(GetFileInformationByHandle(handle, out info));
+      return info;
+    }
+    static string BirthNanoseconds(FileInfo info) {
+      ulong ticks = ((ulong)info.Creation.High << 32) | info.Creation.Low;
+      return (((decimal)ticks - 116444736000000000m) * 100m).ToString("0",
+        System.Globalization.CultureInfo.InvariantCulture);
+    }
+    static string Inode(FileInfo info) {
+      return (((ulong)info.IndexHigh << 32) | info.IndexLow).ToString();
+    }
+    static void SetPending(SafeFileHandle handle, bool pending) {
+      Disposition disposition = new Disposition { Delete = pending };
+      Check(SetFileInformationByHandle(handle, 4, ref disposition,
+        (uint)Marshal.SizeOf(typeof(Disposition))));
+    }
+    public static bool DeleteVerified(string path, string dev, string ino,
+      string birthtimeNs, bool directory) {
+      // Excluding FILE_SHARE_DELETE pins this exact object and its directory
+      // entry until disposition is set. OPEN_REPARSE_POINT avoids following it.
+      using (SafeFileHandle handle = CreateFileW(path, 0x10080, directory ? 3u : 0u,
+          IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) {
+        if (handle.IsInvalid) return false;
+        FileInfo info = ReadInfo(handle);
+        if ((info.Attributes & 0x400) != 0 || ((info.Attributes & 0x10) != 0) != directory
+            || info.Volume.ToString() != dev || Inode(info) != ino
+            || BirthNanoseconds(info) != birthtimeNs || (!directory && info.Links != 1)) return false;
+        SetPending(handle, true);
+        return true;
+      }
+    }
+    public static string WritePrivate(string directory, string name, long length, Stream input) {
+      string target = Path.Combine(directory, name);
+      using (SafeFileHandle handle = CreateFileW(target, 0x40010080, 0, IntPtr.Zero,
+          1, 0x00200000, IntPtr.Zero)) {
+        if (handle.IsInvalid) {
+          int error = Marshal.GetLastWin32Error();
+          if (error == 80 || error == 183) throw new IOException("EEXIST");
+          throw new Win32Exception(error);
+        }
+        // A hardlink made before delete-pending is visible in Links. While
+        // delete-pending, Windows rejects new links and name-based opens.
+        FileInfo initial = ReadInfo(handle);
+        if (initial.Links != 1 || (initial.Attributes & 0x410) != 0)
+          throw new IOException("QUARANTINE_WRITE_VERIFY_FAILED");
+        // QODER_PRIVATE_PENDING_BOUNDARY
+        SetPending(handle, true);
+        // Delete-pending removes this pathname. A link inserted between the
+        // first count and disposition remains visible here and must abort.
+        if (ReadInfo(handle).Links != 0)
+          throw new IOException("QUARANTINE_WRITE_VERIFY_FAILED");
+        using (FileStream stream = new FileStream(handle, FileAccess.Write, 4096, false)) {
+          byte[] buffer = new byte[64 * 1024];
+          long remaining = length;
+          while (remaining > 0) {
+            int count = input.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
+            if (count <= 0) throw new EndOfStreamException();
+            stream.Write(buffer, 0, count);
+            remaining -= count;
+          }
+          stream.Flush(true);
+          FileInfo complete = ReadInfo(handle);
+          if (complete.Links != 0) throw new IOException("QUARANTINE_WRITE_VERIFY_FAILED");
+          string identity = complete.Volume + "|" + Inode(complete) + "|" + BirthNanoseconds(complete);
+          // Clearing disposition publishes complete, flushed bytes. The private
+          // staging ACL remains the principal boundary after this point.
+          SetPending(handle, false);
+          return identity;
+        }
+      }
+    }
+  }
+}`;
+}
+
+function importerDirectoryWorker(windowsHandleFileOpsSource) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const crypto = require('node:crypto');
+  const childProcess = require('node:child_process');
+  const MAX_REQUEST_BYTES = 277 * 1024 * 1024;
+  const MAX_HEADER_BYTES = 8 * 1024 * 1024;
+  const MAX_ENTRIES = 20000;
+  const createdFiles = [];
+
+  const nativeFields = stat => ({
+    dev: String(stat.dev),
+    ino: String(stat.ino),
+    birthtimeNs: String(stat.birthtimeNs),
+  });
+  const sameNative = (left, right) => left && right && left.dev === right.dev
+    && left.ino === right.ino && left.birthtimeNs === right.birthtimeNs;
+  const runWindowsFileOps = (action, entries, inputBuffer) => {
+    const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const script = [
+      "$ErrorActionPreference = 'Stop'",
+      "Add-Type -TypeDefinition @'",
+      windowsHandleFileOpsSource(),
+      "'@",
+      '$stdin = [Console]::OpenStandardInput()',
+      '$header = New-Object System.IO.MemoryStream',
+      'while (($value = $stdin.ReadByte()) -ge 0) { if ($value -eq 10) { break }; $header.WriteByte([byte]$value) }',
+      '$request = [System.Text.Encoding]::UTF8.GetString($header.ToArray()) | ConvertFrom-Json',
+      '$results = @()',
+      '$failure = $null',
+      "if ($request.action.StartsWith('write-')) { $entries = $request.files } else { $entries = $request.entries }",
+      'foreach ($entry in $entries) {',
+      '  try {',
+      "    if ($request.action.StartsWith('write-')) {",
+      '      $identity = [Qoder.HandleFileOps]::WritePrivate([System.IO.Directory]::GetCurrentDirectory(), $entry.name, [long]$entry.size, $stdin)',
+      '      $results += @{ name = $entry.name; identity = $identity }',
+      '    } else {',
+      '      $removed = [Qoder.HandleFileOps]::DeleteVerified($entry.name, $entry.native.dev, $entry.native.ino, $entry.native.birthtimeNs, [bool]$entry.directory)',
+      '      $results += @{ name = $entry.name; removed = $removed }',
+      '    }',
+      '  } catch { $failure = $_.Exception.Message; break }',
+      '}',
+      '$response = ConvertTo-Json -Compress -Depth 4 -InputObject @{ results = $results; error = $failure }',
+      '[Console]::Out.WriteLine($response)',
+    ].join('\n');
+    const result = childProcess.spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
+      input: inputBuffer || Buffer.from(JSON.stringify({ action, entries }) + '\n'),
+      encoding: 'utf8',
+      timeout: 60000,
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true,
+    });
+    let response;
+    try { response = JSON.parse(result.stdout); }
+    catch { throw Object.assign(new Error('invalid native response'), { code: 'QUARANTINE_NATIVE_FILE_OPERATION_FAILED' }); }
+    if (result.error || result.status !== 0 || response.error) {
+      let code = 'QUARANTINE_NATIVE_FILE_OPERATION_FAILED';
+      if (action === 'write' && /QUARANTINE_WRITE_VERIFY_FAILED/.test(response.error || '')) code = 'QUARANTINE_WRITE_VERIFY_FAILED';
+      else if (action === 'write' && /(?:^|\b)EEXIST(?:\b|$)|already exists|0x80070050|0x800700B7/i.test((result.stderr || '') + (response.error || ''))) code = 'EEXIST';
+      else if (action === 'write' && /(?:^|\b)ENOSPC(?:\b|$)/.test(response.error || '')) code = 'ENOSPC';
+      else if (/RACE_FIXTURE_UNSUPPORTED/.test(response.error || '')) code = 'RACE_FIXTURE_UNSUPPORTED';
+      const error = Object.assign(new Error(code), { code });
+      if (action === 'write') error.nativeCompleted = response.results || [];
+      throw error;
+    }
+    return response.results;
+  };
+
+  const normalizePath = value => process.platform === 'win32' ? value.toLowerCase() : value;
+  const validName = value => typeof value === 'string' && Buffer.byteLength(value) <= 255
+    && value !== '.' && value !== '..' && !/[\\/\0:]/.test(value);
+  const directoryFields = stat => ({
+    dev: stat.dev,
+    ino: stat.ino,
+    mode: stat.mode,
+    birthtimeMs: stat.birthtimeMs,
+  });
+  const fileFields = stat => ({
+    dev: stat.dev,
+    ino: stat.ino,
+    size: stat.size,
+    mtimeMs: stat.mtimeMs,
+    ctimeMs: stat.ctimeMs,
+    nlink: stat.nlink,
+  });
+  const matchesNativeAt = (name, expected) => process.platform !== 'win32'
+    || !!expected.native && sameNative(nativeFields(fs.lstatSync(name, { bigint: true })), expected.native);
+  const matchesDirectory = (stat, expected, name) => stat.isDirectory() && !stat.isSymbolicLink()
+    && stat.dev === expected.dev && stat.ino === expected.ino && stat.mode === expected.mode
+    && stat.birthtimeMs === expected.birthtimeMs && (!name || matchesNativeAt(name, expected));
+  const matchesFile = (stat, expected, name) => stat.isFile() && !stat.isSymbolicLink()
+    && stat.dev === expected.dev && stat.ino === expected.ino && stat.size === expected.size
+    && stat.mtimeMs === expected.mtimeMs && stat.ctimeMs === expected.ctimeMs
+    && stat.nlink === expected.nlink && (!name || matchesNativeAt(name, expected));
+  const matchesMovedFile = (stat, expected, name) => stat.isFile() && !stat.isSymbolicLink()
+    && stat.dev === expected.dev && stat.ino === expected.ino && stat.size === expected.size
+    && stat.mtimeMs === expected.mtimeMs && stat.nlink === expected.nlink && (!name || matchesNativeAt(name, expected));
+  const statPath = value => {
+    try { return fs.lstatSync(value); }
+    catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  };
+  const verifyDirectory = (actual, expected, name) => {
+    if (!matchesDirectory(actual, expected, name)
+      || normalizePath(path.resolve(name)) !== normalizePath(expected.directory)
+      || normalizePath(fs.realpathSync.native(name)) !== normalizePath(expected.realpath)) {
+      const error = new Error('directory identity changed');
+      error.code = 'QUARANTINE_DIRECTORY_CHANGED';
+      throw error;
+    }
+  };
+  const verifyWorkingDirectories = request => {
+    let current;
+    let parent;
+    try {
+      current = fs.lstatSync('.');
+      parent = fs.lstatSync('..');
+      verifyDirectory(current, request.directory, '.');
+      verifyDirectory(parent, request.parent, '..');
+      if (normalizePath(process.cwd()) !== normalizePath(request.directory.directory)) {
+        const error = new Error('working directory path changed');
+        error.code = 'QUARANTINE_DIRECTORY_CHANGED';
+        throw error;
+      }
+    } catch (error) {
+      if (error.code === 'QUARANTINE_DIRECTORY_CHANGED') throw error;
+      const changed = new Error('working directory unavailable');
+      changed.code = 'QUARANTINE_DIRECTORY_CHANGED';
+      throw changed;
+    }
+  };
+  const verifyChildDirectory = (name, expected) => {
+    if (!validName(name)) throw Object.assign(new Error('invalid name'), { code: 'INVALID_WORKER_REQUEST' });
+    let before;
+    try { before = fs.lstatSync(name); }
+    catch { throw Object.assign(new Error('directory unavailable'), { code: 'QUARANTINE_DIRECTORY_CHANGED' }); }
+    if (!matchesDirectory(before, expected, name)) throw Object.assign(new Error('directory changed'), { code: 'QUARANTINE_DIRECTORY_CHANGED' });
+    const realpath = fs.realpathSync.native(name);
+    const after = fs.lstatSync(name);
+    if (!matchesDirectory(after, expected, name) || normalizePath(realpath) !== normalizePath(expected.realpath)) {
+      throw Object.assign(new Error('directory changed'), { code: 'QUARANTINE_DIRECTORY_CHANGED' });
+    }
+  };
+  const writeAll = (fd, bytes) => {
+    let offset = 0;
+    while (offset < bytes.length) {
+      if (fs.fstatSync(fd).nlink !== 1) {
+        throw Object.assign(new Error('payload file has an unexpected hardlink'), { code: 'QUARANTINE_WRITE_VERIFY_FAILED' });
+      }
+      offset += fs.writeSync(fd, bytes, offset, bytes.length - offset);
+    }
+  };
+  const createFile = (name, bytes) => {
+    if (!validName(name) || !Buffer.isBuffer(bytes)) {
+      throw Object.assign(new Error('invalid file request'), { code: 'INVALID_WORKER_REQUEST' });
+    }
+    let fd;
+    let identity;
+    try {
+      fd = fs.openSync(name, 'wx', 0o600);
+      identity = { ...fileFields(fs.fstatSync(fd)), native: nativeFields(fs.fstatSync(fd, { bigint: true })) };
+      if (identity.nlink !== 1) {
+        throw Object.assign(new Error('payload file has an unexpected hardlink'), { code: 'QUARANTINE_WRITE_VERIFY_FAILED' });
+      }
+      createdFiles.push({ name, identity });
+      writeAll(fd, bytes);
+      const completed = { ...fileFields(fs.fstatSync(fd)), native: identity.native };
+      if (completed.nlink !== 1) {
+        throw Object.assign(new Error('payload file has an unexpected hardlink'), { code: 'QUARANTINE_WRITE_VERIFY_FAILED' });
+      }
+      const current = fs.lstatSync(name);
+      if (!matchesFile(current, completed, name)) throw Object.assign(new Error('file identity changed'), { code: 'QUARANTINE_WRITE_VERIFY_FAILED' });
+      createdFiles[createdFiles.length - 1].identity = completed;
+      fs.closeSync(fd);
+      fd = undefined;
+      return completed;
+    } catch (error) {
+      if (fd !== undefined) {
+        try {
+          const partial = { ...fileFields(fs.fstatSync(fd)), native: identity && identity.native };
+          const current = statPath(name);
+          if (current && matchesFile(current, partial, name)) {
+            const owned = createdFiles.find(entry => entry.name === name);
+            if (owned) owned.identity = partial;
+            else createdFiles.push({ name, identity: partial });
+          }
+        } catch {}
+        try { fs.closeSync(fd); } catch {}
+      }
+      throw error;
+    }
+  };
+
+  const removeOwnedFile = (name, expected) => {
+    const current = statPath(name);
+    if (!current || !matchesFile(current, expected, name) || current.nlink !== 1) return false;
+    if (process.platform === 'win32') {
+      if (!expected.native) return false;
+      // QODER_LOCK_HANDLE_DELETE_BOUNDARY
+      return runWindowsFileOps('remove', [{ name, native: expected.native, directory: false }])[0].removed;
+    }
+    const detachedName = '.remove-' + crypto.randomUUID();
+    if (statPath(detachedName)) return false;
+    fs.renameSync(name, detachedName);
+    const detached = statPath(detachedName);
+    // A same-directory rename can update ctime on POSIX filesystems. Compare
+    // the stable object and content fields while still rejecting a substituted
+    // inode, changed bytes, or a newly linked file.
+    if (!detached || !matchesMovedFile(detached, expected, detachedName) || detached.nlink !== 1) {
+      if (!statPath(name) && detached) fs.renameSync(detachedName, name);
+      return false;
+    }
+    fs.unlinkSync(detachedName);
+    return true;
+  };
+
+  const removeOwnedEmptyDirectory = (name, expected) => {
+    const current = statPath(name);
+    if (!current || !matchesDirectory(current, expected, name)
+      || normalizePath(path.resolve(name)) !== normalizePath(expected.directory)
+      || normalizePath(fs.realpathSync.native(name)) !== normalizePath(expected.realpath)) return false;
+    if (process.platform === 'win32') {
+      if (!expected.native) return false;
+      return runWindowsFileOps('remove', [{ name, native: expected.native, directory: true }])[0].removed;
+    }
+    const detachedName = '.remove-' + crypto.randomUUID();
+    if (statPath(detachedName)) return false;
+    fs.renameSync(name, detachedName);
+    const detached = statPath(detachedName);
+    if (!detached || !matchesDirectory(detached, expected, detachedName)
+      || fs.readdirSync(detachedName).length !== 0) {
+      if (!statPath(name) && detached) fs.renameSync(detachedName, name);
+      return false;
+    }
+    fs.rmdirSync(detachedName);
+    return true;
+  };
+
+  const protectPrivateDirectory = () => {
+    if (fs.readdirSync('.').length !== 0) {
+      throw Object.assign(new Error('private staging directory is not empty'), { code: 'QUARANTINE_DIRECTORY_CHANGED' });
+    }
+    if (process.platform !== 'win32') {
+      fs.chmodSync('.', 0o700);
+      if ((fs.statSync('.').mode & 0o777) !== 0o700) {
+        throw Object.assign(new Error('private staging mode could not be applied'), { code: 'QUARANTINE_PRIVATE_DIRECTORY_UNAVAILABLE' });
+      }
+      return;
+    }
+
+    const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const script = [
+      "$ErrorActionPreference = 'Stop'",
+      '$path = [System.IO.Directory]::GetCurrentDirectory()',
+      '$currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User',
+      '$acl = New-Object System.Security.AccessControl.DirectorySecurity',
+      '$acl.SetAccessRuleProtection($true, $false)',
+      '$inheritance = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit',
+      '$properties = [System.Security.AccessControl.PropagationFlags]::None',
+      "foreach ($sidText in @($currentSid.Value, 'S-1-5-18')) {",
+      '  $sid = New-Object System.Security.Principal.SecurityIdentifier($sidText)',
+      "  $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($sid, [System.Security.AccessControl.FileSystemRights]::FullControl, $inheritance, $properties, [System.Security.AccessControl.AccessControlType]::Allow)",
+      '  [void]$acl.AddAccessRule($rule)',
+      '}',
+      '[System.IO.Directory]::SetAccessControl($path, $acl)',
+      '$actual = [System.IO.Directory]::GetAccessControl($path)',
+      '$rules = @($actual.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))',
+      'if (-not $actual.AreAccessRulesProtected -or $rules.Count -ne 2) { throw \'private directory ACL verification failed\' }',
+      "if (@($rules | Where-Object { $_.IsInherited -or $_.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or $_.FileSystemRights -ne [System.Security.AccessControl.FileSystemRights]::FullControl -or $_.InheritanceFlags -ne $inheritance -or $_.PropagationFlags -ne $properties }).Count -ne 0) { throw 'private directory ACL rule mismatch' }",
+      '$allowedSids = @($rules | ForEach-Object { $_.IdentityReference.Value } | Sort-Object)',
+      '$expectedSids = @($currentSid.Value, \'S-1-5-18\') | Sort-Object',
+      'if (($allowedSids -join \',\') -ne ($expectedSids -join \',\')) { throw \'private directory ACL principals mismatch\' }',
+      "Write-Output 'PRIVATE_ACL_VERIFIED'",
+    ].join('\n');
+    const secured = childProcess.spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
+      encoding: 'utf8',
+      timeout: 10000,
+      maxBuffer: 1024 * 1024,
+      windowsHide: true,
+    });
+    if (secured.error || secured.status !== 0 || !secured.stdout.includes('PRIVATE_ACL_VERIFIED')) {
+      throw Object.assign(new Error('private staging ACL could not be verified'), { code: 'QUARANTINE_PRIVATE_DIRECTORY_UNAVAILABLE' });
+    }
+  };
+
+  try {
+    const input = fs.readFileSync(0);
+    if (input.length > MAX_REQUEST_BYTES) throw Object.assign(new Error('request too large'), { code: 'INVALID_WORKER_REQUEST' });
+    const lineEnd = input.indexOf(10);
+    if (lineEnd <= 0 || lineEnd > MAX_HEADER_BYTES) throw Object.assign(new Error('invalid request header'), { code: 'INVALID_WORKER_REQUEST' });
+    const request = JSON.parse(input.subarray(0, lineEnd).toString('utf8'));
+    if (!request || typeof request !== 'object' || !request.directory || !request.parent) {
+      throw Object.assign(new Error('invalid request'), { code: 'INVALID_WORKER_REQUEST' });
+    }
+    verifyWorkingDirectories(request);
+
+    let result;
+    if (request.action === 'mkdir-child' || request.action === 'mkdir-new-child') {
+      if (!validName(request.name)) throw Object.assign(new Error('invalid directory name'), { code: 'INVALID_WORKER_REQUEST' });
+      if (request.action === 'mkdir-new-child' && statPath(request.name)) {
+        throw Object.assign(new Error('directory already exists'), { code: 'EEXIST' });
+      }
+      fs.mkdirSync(request.name, { mode: 0o700 });
+      const created = fs.lstatSync(request.name);
+      if (!created.isDirectory() || created.isSymbolicLink()) throw Object.assign(new Error('unsafe directory'), { code: 'UNSAFE_DIRECTORY' });
+      const identity = {
+        directory: path.resolve(request.directory.directory, request.name),
+        realpath: normalizePath(fs.realpathSync.native(request.name)),
+        ...directoryFields(created),
+        native: nativeFields(fs.lstatSync(request.name, { bigint: true })),
+      };
+      verifyChildDirectory(request.name, identity);
+      verifyWorkingDirectories(request);
+      result = { directory: identity };
+    } else if (request.action === 'protect-private-directory') {
+      protectPrivateDirectory();
+      verifyWorkingDirectories(request);
+      result = { protected: true };
+    } else if (request.action === 'lock-create') {
+      const identity = createFile(request.name, Buffer.alloc(0));
+      verifyWorkingDirectories(request);
+      result = { file: { name: request.name, identity } };
+    } else if (request.action === 'lock-remove') {
+      if (!validName(request.name) || !request.fileIdentity) throw Object.assign(new Error('invalid lock request'), { code: 'INVALID_WORKER_REQUEST' });
+      const removed = removeOwnedFile(request.name, request.fileIdentity);
+      verifyWorkingDirectories(request);
+      result = { removed };
+    } else if (request.action === 'write-items' || request.action === 'write-manifest') {
+      if (!Array.isArray(request.files) || request.files.length > MAX_ENTRIES) {
+        throw Object.assign(new Error('invalid file list'), { code: 'INVALID_WORKER_REQUEST' });
+      }
+      let offset = lineEnd + 1;
+      const names = new Set();
+      const nativeWrites = [];
+      for (const entry of request.files) {
+        if (!entry || !validName(entry.name) || names.has(entry.name)
+          || !Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > MAX_REQUEST_BYTES
+          || offset + entry.size > input.length) {
+          throw Object.assign(new Error('invalid file entry'), { code: 'INVALID_WORKER_REQUEST' });
+        }
+        names.add(entry.name);
+        const bytes = input.subarray(offset, offset + entry.size);
+        if (request.action === 'write-items'
+          && (!/^[a-f0-9]{64}$/.test(entry.sha256 || '')
+            || crypto.createHash('sha256').update(bytes).digest('hex') !== entry.sha256)) {
+          throw Object.assign(new Error('payload digest mismatch'), { code: 'QUARANTINE_WRITE_VERIFY_FAILED' });
+        }
+        if (process.platform === 'win32') {
+          nativeWrites.push({ name: entry.name, size: bytes.length });
+        } else {
+          createFile(entry.name, bytes);
+        }
+        offset += entry.size;
+        if (request.action === 'write-manifest' && request.files.length !== 1) {
+          throw Object.assign(new Error('invalid manifest request'), { code: 'INVALID_WORKER_REQUEST' });
+        }
+      }
+      if (offset !== input.length || (request.action === 'write-manifest' && request.files.length !== 1)) {
+        throw Object.assign(new Error('invalid file payload'), { code: 'INVALID_WORKER_REQUEST' });
+      }
+      if (process.platform === 'win32' && nativeWrites.length) {
+        let written;
+        try { written = runWindowsFileOps('write', nativeWrites, input); }
+        catch (error) {
+          for (const entry of error.nativeCompleted || []) {
+            const [dev, ino, birthtimeNs] = entry.identity.split('|');
+            const native = { dev, ino, birthtimeNs };
+            const observed = fs.lstatSync(entry.name, { bigint: true });
+            if (observed.isFile() && !observed.isSymbolicLink() && sameNative(nativeFields(observed), native)) {
+              createdFiles.push({ name: entry.name, identity: { ...fileFields(fs.lstatSync(entry.name)), native } });
+            }
+          }
+          throw error;
+        }
+        for (const entry of written) {
+          const [dev, ino, birthtimeNs] = entry.identity.split('|');
+          const native = { dev, ino, birthtimeNs };
+          const observed = fs.lstatSync(entry.name, { bigint: true });
+          if (!observed.isFile() || observed.isSymbolicLink() || !sameNative(nativeFields(observed), native)) {
+            throw Object.assign(new Error('written file changed'), { code: 'QUARANTINE_WRITE_VERIFY_FAILED' });
+          }
+          createdFiles.push({ name: entry.name, identity: { ...fileFields(fs.lstatSync(entry.name)), native } });
+        }
+      }
+      verifyWorkingDirectories(request);
+      result = { files: createdFiles };
+    } else if (request.action === 'remove-files') {
+      if (!Array.isArray(request.files) || request.files.length > MAX_ENTRIES) {
+        throw Object.assign(new Error('invalid cleanup list'), { code: 'INVALID_WORKER_REQUEST' });
+      }
+      const removed = [];
+      const preserved = [];
+      for (const entry of request.files) {
+        if (!entry || !validName(entry.name) || !entry.identity) {
+          throw Object.assign(new Error('invalid cleanup entry'), { code: 'INVALID_WORKER_REQUEST' });
+        }
+        try {
+          verifyWorkingDirectories(request);
+          if (removeOwnedFile(entry.name, entry.identity)) removed.push(entry.name);
+          else preserved.push(entry.name);
+        } catch {
+          preserved.push(entry.name);
+        }
+      }
+      verifyWorkingDirectories(request);
+      result = { removed, preserved };
+    } else if (request.action === 'rmdir-child') {
+      if (!validName(request.name) || !request.directoryIdentity) throw Object.assign(new Error('invalid cleanup request'), { code: 'INVALID_WORKER_REQUEST' });
+      result = { removed: removeOwnedEmptyDirectory(request.name, request.directoryIdentity) };
+      verifyWorkingDirectories(request);
+    } else if (request.action === 'publish') {
+      if (!validName(request.name) || !validName(request.finalName) || !request.directoryIdentity) {
+        throw Object.assign(new Error('invalid publish request'), { code: 'INVALID_WORKER_REQUEST' });
+      }
+      verifyChildDirectory(request.name, request.directoryIdentity);
+      if (statPath(request.finalName)) throw Object.assign(new Error('batch already exists'), { code: 'EEXIST' });
+      fs.renameSync(request.name, request.finalName);
+      const published = fs.lstatSync(request.finalName);
+      if (!matchesDirectory(published, request.directoryIdentity, request.finalName)) {
+        throw Object.assign(new Error('published directory changed'), { code: 'QUARANTINE_DIRECTORY_CHANGED' });
+      }
+      verifyWorkingDirectories(request);
+      result = { directory: request.directoryIdentity };
+    } else throw Object.assign(new Error('unknown action'), { code: 'INVALID_WORKER_REQUEST' });
+
+    process.stdout.write(JSON.stringify({ ok: true, ...result }));
+  } catch (error) {
+    process.stdout.write(JSON.stringify({
+      ok: false,
+      code: typeof error?.code === 'string' && /^[A-Z0-9_]+$/.test(error.code) ? error.code : 'WORKER_FAILED',
+      createdFiles,
+    }));
+  }
+}
+
+function encodeWorkerRequest(request, byteParts = []) {
+  const header = Buffer.from(JSON.stringify(request) + '\n');
+  const size = byteParts.reduce((total, bytes) => total + bytes.length, header.length);
+  if (size > MAX_WORKER_REQUEST_BYTES) throw codedError('QUARANTINE_WRITE_LIMIT_EXCEEDED');
+  return Buffer.concat([header, ...byteParts], size);
+}
+
+function runImporterDirectoryWorker(directory, parent, request, byteParts = []) {
+  if (!sameDirectoryIdentity(directory, directory.directory)
+    || !sameDirectoryIdentity(parent, parent.directory)) throw codedError('QUARANTINE_DIRECTORY_CHANGED');
+  const input = encodeWorkerRequest({ ...request, directory, parent }, byteParts);
+  const workerSource = '(' + importerDirectoryWorker.toString() + ')(' + windowsHandleFileOpsSource.toString() + ')';
+  const result = childProcess.spawnSync(process.execPath, ['-e', workerSource], {
+    cwd: directory.directory,
+    input,
+    encoding: 'utf8',
+    maxBuffer: 1024 * 1024,
+    timeout: 5 * 60 * 1000,
+    windowsHide: true,
+  });
+  if (result.error || result.status !== 0 && !result.stdout) {
+    const code = result.error && result.error.code === 'ETIMEDOUT' ? 'QUARANTINE_WORKER_TIMEOUT' : 'QUARANTINE_WORKER_FAILED';
+    throw codedError(code);
+  }
+  let response;
+  try { response = JSON.parse(result.stdout); }
+  catch { throw codedError('QUARANTINE_WORKER_FAILED'); }
+  return response;
+}
+
+function requireWorkerSuccess(response) {
+  if (!response || response.ok !== true) throw codedError(response && response.code || 'QUARANTINE_WORKER_FAILED');
+  return response;
 }
 
 function sameFileIdentity(left, right) {
@@ -41,6 +636,10 @@ function directoryIdentity(directory) {
     ino: stat.ino,
     mode: stat.mode,
     birthtimeMs: stat.birthtimeMs,
+    native: (() => {
+      const exact = fs.lstatSync(directory, { bigint: true });
+      return { dev: String(exact.dev), ino: String(exact.ino), birthtimeNs: String(exact.birthtimeNs) };
+    })(),
   };
 }
 
@@ -192,33 +791,106 @@ function receipt(manifest, preview) {
   };
 }
 
-function assertDirectory(directory, create = false) {
+function assertDirectory(directory) {
   let stat;
   try { stat = fs.lstatSync(directory); }
-  catch (error) {
-    if (error.code !== 'ENOENT' || !create) throw codedError('DIRECTORY_UNAVAILABLE');
-    try { fs.mkdirSync(directory, { mode: 0o700 }); }
-    catch (mkdirError) {
-      if (mkdirError.code !== 'EEXIST') throw mkdirError;
-    }
-    try { stat = fs.lstatSync(directory); }
-    catch { throw codedError('DIRECTORY_UNAVAILABLE'); }
-  }
+  catch { throw codedError('DIRECTORY_UNAVAILABLE'); }
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw codedError('UNSAFE_DIRECTORY');
+}
+
+function workerParentIdentity(directory) {
+  return directoryIdentity(path.dirname(directory.directory));
+}
+
+function ensureChildDirectory(parent, name, errorCode = 'QUARANTINE_DIRECTORY_UNAVAILABLE', requireNew = false) {
+  const target = path.join(parent.directory, name);
+  let observed;
+  try { observed = fs.lstatSync(target); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw codedError(errorCode);
+    const grandparent = workerParentIdentity(parent);
+    let created;
+    try {
+      created = requireWorkerSuccess(runImporterDirectoryWorker(parent, grandparent, {
+        action: requireNew ? 'mkdir-new-child' : 'mkdir-child',
+        name,
+      })).directory;
+    } catch (createError) {
+      if (requireNew && createError.code === 'EEXIST') throw codedError('QUARANTINE_DIRECTORY_CHANGED');
+      if (createError.code !== 'EEXIST') {
+        if (createError.code === 'QUARANTINE_DIRECTORY_CHANGED') throw createError;
+        throw codedError(errorCode);
+      }
+      try { observed = fs.lstatSync(target); }
+      catch { throw codedError(errorCode); }
+    }
+    if (created) {
+      let actual;
+      try { actual = directoryIdentity(target); }
+      catch { throw codedError('QUARANTINE_DIRECTORY_CHANGED'); }
+      if (!sameDirectoryStat(fs.lstatSync(target), created) || actual.realpath !== created.realpath
+        || actual.dev !== created.dev || actual.ino !== created.ino
+        || actual.mode !== created.mode || actual.birthtimeMs !== created.birthtimeMs) {
+        throw codedError('QUARANTINE_DIRECTORY_CHANGED');
+      }
+      return actual;
+    }
+  }
+  if (requireNew && observed) throw codedError('QUARANTINE_DIRECTORY_CHANGED');
+  if (!observed || !observed.isDirectory() || observed.isSymbolicLink()) throw codedError('UNSAFE_DIRECTORY');
+  let actual;
+  try { actual = directoryIdentity(target); }
+  catch { throw codedError('UNSAFE_DIRECTORY'); }
+  if (!sameDirectoryStat(observed, actual)) throw codedError('QUARANTINE_DIRECTORY_CHANGED');
+  return actual;
 }
 
 function ensureClientRoot(root) {
   const resolved = path.resolve(root);
-  try { fs.mkdirSync(resolved, { recursive: true, mode: 0o700 }); }
+  let current = resolved;
+  const missing = [];
+  let rootStat;
+  try { rootStat = fs.lstatSync(resolved); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw codedError('CLIENT_ROOT_UNAVAILABLE');
+  }
+  if (rootStat) {
+    if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw codedError('UNSAFE_DIRECTORY');
+    try { return directoryIdentity(resolved).directory; }
+    catch { throw codedError('CLIENT_ROOT_UNAVAILABLE'); }
+  }
+  while (!rootStat) {
+    const parent = path.dirname(current);
+    if (parent === current) throw codedError('CLIENT_ROOT_UNAVAILABLE');
+    missing.unshift(path.basename(current));
+    current = parent;
+    try { rootStat = fs.statSync(current); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw codedError('CLIENT_ROOT_UNAVAILABLE');
+    }
+  }
+  if (!rootStat.isDirectory()) throw codedError('CLIENT_ROOT_UNAVAILABLE');
+  let physicalParent;
+  try { physicalParent = directoryIdentity(fs.realpathSync.native(current)); }
   catch { throw codedError('CLIENT_ROOT_UNAVAILABLE'); }
-  assertDirectory(resolved);
-  return resolved;
+  for (const name of missing) {
+    try { physicalParent = ensureChildDirectory(physicalParent, name, 'CLIENT_ROOT_UNAVAILABLE'); }
+    catch (error) {
+      if (['UNSAFE_DIRECTORY', 'QUARANTINE_DIRECTORY_CHANGED'].includes(error.code)) throw error;
+      throw codedError('CLIENT_ROOT_UNAVAILABLE');
+    }
+  }
+  return physicalParent.directory;
 }
 
 function quarantineRoot(root, create = false) {
   const quarantine = path.join(root, QUARANTINE_DIRECTORY);
-  assertDirectory(quarantine, create);
-  return quarantine;
+  if (!create) {
+    assertDirectory(quarantine);
+    return quarantine;
+  }
+  const rootIdentity = directoryIdentity(root);
+  return ensureChildDirectory(rootIdentity, QUARANTINE_DIRECTORY).directory;
 }
 
 function sameDirectoryStat(stat, identity) {
@@ -339,30 +1011,7 @@ function verifyExistingBatch(batchDirectory, expected, parentChain, observedStat
   return manifest;
 }
 
-function acquireQuarantineLock(quarantineDirectory) {
-  const lock = path.join(quarantineDirectory, 'operation.lock');
-  let fd;
-  try { fd = fs.openSync(lock, 'wx', 0o600); }
-  catch (error) {
-    if (error.code === 'EEXIST') throw codedError('QUARANTINE_BUSY');
-    throw codedError('QUARANTINE_LOCK_UNAVAILABLE');
-  }
-  let owned;
-  try { owned = fs.fstatSync(fd); }
-  catch {
-    try { fs.closeSync(fd); } catch {}
-    throw codedError('QUARANTINE_LOCK_UNAVAILABLE');
-  }
-  return () => {
-    try { fs.closeSync(fd); } catch {}
-    try {
-      const current = fs.lstatSync(lock);
-      if (current.isFile() && !current.isSymbolicLink() && sameFileIdentity(owned, current)) fs.unlinkSync(lock);
-    } catch {}
-  };
-}
-
-function acquireParseLock(root) {
+function acquireImportLock(root) {
   let key = path.resolve(root);
   let current = key;
   const missingParts = [];
@@ -379,26 +1028,102 @@ function acquireParseLock(root) {
     }
   }
   if (process.platform === 'win32') key = key.toLowerCase();
-  const lock = path.join(os.tmpdir(), 'qoder-memory-import-' + hash(key) + '.lock');
-  let fd;
-  try { fd = fs.openSync(lock, 'wx', 0o600); }
-  catch (error) {
-    if (error.code === 'EEXIST') throw codedError('QUARANTINE_BUSY');
-    throw codedError('QUARANTINE_LOCK_UNAVAILABLE');
+  let lock;
+  try { lock = acquireKeyedStoreLock(key); }
+  catch { throw codedError('QUARANTINE_LOCK_UNAVAILABLE'); }
+  if (!lock) throw codedError('QUARANTINE_BUSY');
+  return lock.release;
+}
+
+function assertLegacyQuarantineLockAbsent(quarantine, directoryChain) {
+  assertDirectoryChain(directoryChain);
+  try {
+    fs.lstatSync(path.join(quarantine, 'operation.lock'));
+    throw codedError('QUARANTINE_BUSY');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
   }
-  let owned;
-  try { owned = fs.fstatSync(fd); }
-  catch {
-    try { fs.closeSync(fd); } catch {}
-    throw codedError('QUARANTINE_LOCK_UNAVAILABLE');
-  }
-  return () => {
-    try { fs.closeSync(fd); } catch {}
+  assertDirectoryChain(directoryChain);
+}
+
+function writeWorkerFiles(directory, parent, action, files) {
+  const createdFiles = [];
+  let group = [];
+  let groupBytes = 0;
+  const writeGroup = () => {
+    if (!group.length) return;
+    const requestFiles = group.map(file => ({
+      name: file.name,
+      size: file.data.length,
+      ...(file.sha256 ? { sha256: file.sha256 } : {}),
+    }));
+    let response;
     try {
-      const current = fs.lstatSync(lock);
-      if (current.isFile() && !current.isSymbolicLink() && sameFileIdentity(owned, current)) fs.unlinkSync(lock);
-    } catch {}
+      response = runImporterDirectoryWorker(directory, parent, {
+        action,
+        files: requestFiles,
+      }, group.map(file => file.data));
+    } catch (error) {
+      error.workerCreatedFiles = [...createdFiles];
+      throw error;
+    }
+    const justCreated = response && (response.createdFiles || response.files) || [];
+    createdFiles.push(...justCreated);
+    if (!response || response.ok !== true) {
+      const error = codedError(response && response.code || 'QUARANTINE_WORKER_FAILED');
+      error.workerCreatedFiles = [...createdFiles];
+      throw error;
+    }
+    group = [];
+    groupBytes = 0;
   };
+
+  for (const file of files) {
+    if (group.length && groupBytes + file.data.length > MAX_WORKER_GROUP_BYTES) writeGroup();
+    group.push(file);
+    groupBytes += file.data.length;
+    if (groupBytes > MAX_WORKER_GROUP_BYTES) writeGroup();
+  }
+  writeGroup();
+  return createdFiles;
+}
+
+function cleanupStagedBatch(quarantineIdentity, rootIdentity, stageName, stageIdentity, itemsIdentity, createdFiles) {
+  if (!stageIdentity) return;
+  if (itemsIdentity) {
+    const payloads = createdFiles.filter(file => file.name !== 'manifest.json');
+    if (payloads.length) {
+      try {
+        runImporterDirectoryWorker(itemsIdentity, stageIdentity, {
+          action: 'remove-files',
+          files: payloads,
+        });
+      } catch {}
+    }
+    try {
+      runImporterDirectoryWorker(stageIdentity, quarantineIdentity, {
+        action: 'rmdir-child',
+        name: 'items',
+        directoryIdentity: itemsIdentity,
+      });
+    } catch {}
+  }
+  const manifest = createdFiles.find(file => file.name === 'manifest.json');
+  if (manifest) {
+    try {
+      runImporterDirectoryWorker(stageIdentity, quarantineIdentity, {
+        action: 'remove-files',
+        files: [manifest],
+      });
+    } catch {}
+  }
+  try {
+    runImporterDirectoryWorker(quarantineIdentity, rootIdentity, {
+      action: 'rmdir-child',
+      name: stageName,
+      directoryIdentity: stageIdentity,
+    });
+  } catch {}
 }
 
 function stageBatch(root, expected, items, version, quarantine, directoryChain) {
@@ -406,22 +1131,13 @@ function stageBatch(root, expected, items, version, quarantine, directoryChain) 
   if (!directoryChain) directoryChain = captureDirectoryChain(root, quarantine);
   const assertStableDirectories = () => assertDirectoryChain(directoryChain);
   assertStableDirectories();
-  // New batches are published directly under the already-validated
-  // quarantine directory. The legacy imports child is consulted only for
-  // read-only replay below, so replacing it cannot redirect a new publish.
   const finalDirectory = path.join(quarantine, expected.archiveSha256);
   let existing;
   try { existing = fs.lstatSync(finalDirectory); }
   catch (error) { if (error.code !== 'ENOENT') throw codedError('QUARANTINE_DIRECTORY_UNAVAILABLE'); }
   assertStableDirectories();
-  if (existing) {
-    return verifyExistingBatch(finalDirectory, expected, directoryChain, existing);
-  }
+  if (existing) return verifyExistingBatch(finalDirectory, expected, directoryChain, existing);
 
-  // Batches written by pre-0.4.0 importers remain readable in place. A
-  // legacy imports directory is never created or written by this path. Replay
-  // checks its directory identities around each read and observes historical
-  // batch locks without creating one.
   const legacyImports = findLegacyImports(quarantine, directoryChain);
   if (legacyImports) {
     const legacyDirectory = path.join(legacyImports.directory, expected.archiveSha256);
@@ -432,32 +1148,27 @@ function stageBatch(root, expected, items, version, quarantine, directoryChain) 
       if (error.code !== 'ENOENT') throw codedError('QUARANTINE_DIRECTORY_UNAVAILABLE');
     }
     assertDirectoryChain(legacyImports.chain);
-    if (legacyExisting) {
-      return verifyExistingBatch(legacyDirectory, expected, legacyImports.chain, legacyExisting);
-    }
+    if (legacyExisting) return verifyExistingBatch(legacyDirectory, expected, legacyImports.chain, legacyExisting);
   }
 
-  // Stage and publish under the already-validated quarantine parent. The
-  // legacy imports child is outside this write path, so replacing it cannot
-  // redirect a new batch. Root and quarantine identity checks remain
-  // path-based and therefore are still non-atomic against their replacement.
-  const stage = path.join(quarantine, '.stage-' + crypto.randomUUID());
-  assertStableDirectories();
-  fs.mkdirSync(stage, { mode: 0o700 });
+  const quarantineIdentity = directoryChain[directoryChain.length - 1];
+  const rootIdentity = directoryChain[directoryChain.length - 2];
+  const stageName = '.stage-' + crypto.randomUUID();
+  let stageIdentity;
+  let itemsIdentity;
+  let createdFiles = [];
   let published = false;
   try {
-    const itemsDirectory = path.join(stage, 'items');
-    assertStableDirectories();
-    fs.mkdirSync(itemsDirectory, { mode: 0o700 });
-    assertStableDirectories();
-    for (const entry of items) {
-      const target = path.join(itemsDirectory, entry.itemSha256 + '.bin');
-      assertStableDirectories();
-      fs.writeFileSync(target, entry.data, { flag: 'wx', mode: 0o600 });
-      assertStableDirectories();
-      try { verifyStableFileHash(target, entry.itemSha256, entry.data.length, MAX_ARCHIVE_BYTES); }
-      catch { throw codedError('QUARANTINE_WRITE_VERIFY_FAILED'); }
-    }
+    stageIdentity = ensureChildDirectory(quarantineIdentity, stageName, 'QUARANTINE_DIRECTORY_UNAVAILABLE', true);
+    requireWorkerSuccess(runImporterDirectoryWorker(stageIdentity, quarantineIdentity, {
+      action: 'protect-private-directory',
+    }));
+    itemsIdentity = ensureChildDirectory(stageIdentity, 'items');
+    createdFiles = writeWorkerFiles(itemsIdentity, stageIdentity, 'write-items', items.map(entry => ({
+      name: entry.itemSha256 + '.bin',
+      sha256: entry.itemSha256,
+      data: entry.data,
+    })));
     const manifest = {
       schema: 1,
       sourceSha256: expected.sourceSha256,
@@ -471,14 +1182,32 @@ function stageBatch(root, expected, items, version, quarantine, directoryChain) 
     };
     const manifestBytes = Buffer.from(JSON.stringify(manifest) + '\n');
     if (manifestBytes.length > MAX_MANIFEST_BYTES) throw codedError('QUARANTINE_MANIFEST_TOO_LARGE');
-    assertStableDirectories();
-    fs.writeFileSync(path.join(stage, 'manifest.json'), manifestBytes, { flag: 'wx', mode: 0o600 });
+    try {
+      createdFiles.push(...writeWorkerFiles(stageIdentity, quarantineIdentity, 'write-manifest', [{
+        name: 'manifest.json',
+        data: manifestBytes,
+      }]));
+    } catch (error) {
+      createdFiles.push(...(error.workerCreatedFiles || []));
+      throw error;
+    }
     assertStableDirectories();
     try {
-      fs.renameSync(stage, finalDirectory);
+      requireWorkerSuccess(runImporterDirectoryWorker(quarantineIdentity, rootIdentity, {
+        action: 'publish',
+        name: stageName,
+        finalName: expected.archiveSha256,
+        directoryIdentity: stageIdentity,
+      }));
       published = true;
       assertStableDirectories();
-      return manifest;
+      const finalStat = fs.lstatSync(finalDirectory);
+      const batchChain = captureChildDirectory(directoryChain, finalDirectory, finalStat);
+      const itemsPath = path.join(finalDirectory, 'items');
+      const itemsStat = fs.lstatSync(itemsPath);
+      captureChildDirectory(batchChain, itemsPath, itemsStat);
+      assertDirectoryChain(batchChain);
+      return verifyBatch(finalDirectory, expected);
     } catch (error) {
       if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
       let winner;
@@ -487,27 +1216,18 @@ function stageBatch(root, expected, items, version, quarantine, directoryChain) 
       assertStableDirectories();
       return verifyExistingBatch(finalDirectory, expected, directoryChain, winner);
     }
+  } catch (error) {
+    createdFiles.push(...(error.workerCreatedFiles || []));
+    throw error;
   } finally {
-    if (!published) {
-      // A replaced parent must never turn failure cleanup into a recursive
-      // delete outside the directory identity captured for this import.
-      try {
-        // The stage is outside imports, so cleanup may proceed when only the
-        // imports child changed. Never recurse after the trusted quarantine
-        // parent itself was replaced.
-        assertDirectoryPrefix(directoryChain, 2);
-        const stageStat = fs.lstatSync(stage);
-        if (stageStat.isDirectory() && !stageStat.isSymbolicLink()) fs.rmSync(stage, { recursive: true, force: true });
-      } catch {}
-    }
+    if (!published) cleanupStagedBatch(quarantineIdentity, rootIdentity, stageName, stageIdentity, itemsIdentity, createdFiles);
   }
 }
 
 function importMemory(file, root, apply = false) {
   const resolvedFile = path.resolve(file);
   const resolvedRoot = path.resolve(root);
-  const releaseParse = acquireParseLock(resolvedRoot);
-  let release;
+  const releaseParse = acquireImportLock(resolvedRoot);
   try {
     const archiveBytes = readStableFile(resolvedFile, MAX_ARCHIVE_BYTES);
     const plan = archivePlan(resolvedFile, archiveBytes);
@@ -530,16 +1250,15 @@ function importMemory(file, root, apply = false) {
       })),
     };
     if (apply) {
-      ensureClientRoot(resolvedRoot);
-      const quarantine = quarantineRoot(resolvedRoot, true);
-      const directoryChain = captureDirectoryChain(resolvedRoot, quarantine);
-      release = acquireQuarantineLock(quarantine);
+      const clientRoot = ensureClientRoot(resolvedRoot);
+      const quarantine = quarantineRoot(clientRoot, true);
+      const directoryChain = captureDirectoryChain(clientRoot, quarantine);
+      assertLegacyQuarantineLockAbsent(quarantine, directoryChain);
       assertDirectoryChain(directoryChain);
-      manifest = stageBatch(resolvedRoot, expected, scanned, version, quarantine, directoryChain);
+      manifest = stageBatch(clientRoot, expected, scanned, version, quarantine, directoryChain);
     }
     return receipt(manifest, !apply);
   } finally {
-    if (release) release();
     releaseParse();
   }
 }
@@ -583,4 +1302,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { importMemory, promoteMemory, scannerVersion, MAX_MANIFEST_BYTES, MAX_MANIFEST_ENTRIES };
+module.exports = { importMemory, promoteMemory, scannerVersion, MAX_MANIFEST_BYTES, MAX_MANIFEST_ENTRIES, windowsHandleFileOpsSource, acquireImportLock };

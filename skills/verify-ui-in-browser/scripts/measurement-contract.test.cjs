@@ -2,9 +2,13 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const os = require('node:os');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const noWrap = require('./assert-no-wrap.cjs');
 const columnAlign = require('./assert-column-align.cjs');
-const { SCHEMA_VERSION, validateCoverageContract } = require('./measurement-contract.cjs');
+const { SCHEMA_VERSION, sameFilePath, validateCoverageContract } = require('./measurement-contract.cjs');
 
 function completeCoverage() {
   return noWrap.fixtureCoverage();
@@ -73,6 +77,81 @@ test('coverage row and column expectations are independently checked', () => {
   const columnResult = columnAlign.assertTables(columnAlign.fixturePass(), { coverage: columnMismatch });
   assert.equal(columnResult.status, 'FAIL');
   assert.match(columnResult.failures.join('\n'), /列覆盖与 expectedColumnIndexes 不一致/);
+});
+
+test('coverage rejects missing, extra, duplicate and malformed table or row coverage', () => {
+  const missingTable = noWrap.fixturePass();
+  missingTable.tables = [];
+  const missingTableResult = noWrap.assertMeasure(missingTable, { coverage: completeCoverage() });
+  assert.equal(missingTableResult.status, 'FAIL');
+  assert.match(missingTableResult.failures.join('\n'), /expectedTables 中的表未出现在实际量测中/);
+
+  const extraTable = noWrap.fixturePass();
+  extraTable.tables.push({ ...extraTable.tables[0], name: 'unexpected' });
+  const extraTableResult = noWrap.assertMeasure(extraTable, { coverage: completeCoverage() });
+  assert.equal(extraTableResult.status, 'FAIL');
+  assert.match(extraTableResult.failures.join('\n'), /不在 coverage\.expectedTables 中/);
+
+  const duplicateMeasuredTable = noWrap.fixturePass();
+  duplicateMeasuredTable.tables.push({ ...duplicateMeasuredTable.tables[0] });
+  const duplicateTableResult = noWrap.assertMeasure(duplicateMeasuredTable, { coverage: completeCoverage() });
+  assert.equal(duplicateTableResult.status, 'FAIL');
+  assert.match(duplicateTableResult.failures.join('\n'), /表名与页面组合重复/);
+
+  const duplicateCoverage = completeCoverage();
+  duplicateCoverage.expectedTables.push({ ...duplicateCoverage.expectedTables[0] });
+  const duplicateCoverageResult = noWrap.assertMeasure(noWrap.fixturePass(), { coverage: duplicateCoverage });
+  assert.equal(duplicateCoverageResult.status, 'FAIL');
+  assert.match(duplicateCoverageResult.failures.join('\n'), /name\/page 重复/);
+
+  const duplicateRows = noWrap.fixturePass();
+  duplicateRows.tables[0].rows.push({ ...duplicateRows.tables[0].rows[0] });
+  const duplicateRowResult = noWrap.assertMeasure(duplicateRows, { coverage: completeCoverage() });
+  assert.equal(duplicateRowResult.status, 'FAIL');
+  assert.match(duplicateRowResult.failures.join('\n'), /rowIndex 重复/);
+
+  const duplicateExpectedIndexes = completeCoverage();
+  duplicateExpectedIndexes.expectedTables[0].expectedColumnIndexes = [0, 0];
+  const duplicateIndexResult = noWrap.assertMeasure(noWrap.fixturePass(), { coverage: duplicateExpectedIndexes });
+  assert.equal(duplicateIndexResult.status, 'FAIL');
+  assert.match(duplicateIndexResult.failures.join('\n'), /含重复索引/);
+
+  const duplicateColumns = columnAlign.fixturePass();
+  duplicateColumns.tables[0].columns.push({ ...duplicateColumns.tables[0].columns[0] });
+  const duplicateColumnResult = columnAlign.assertTables(duplicateColumns, {
+    coverage: columnAlign.fixtureCoverage()
+  });
+  assert.equal(duplicateColumnResult.status, 'FAIL');
+  assert.match(duplicateColumnResult.failures.join('\n'), /列 index 重复/);
+});
+
+test('virtual-list coverage uses unique stable row IDs in addition to logical indexes', () => {
+  const measurement = noWrap.fixturePass();
+  const coverage = completeCoverage();
+  coverage.expectedTables[0].virtualized = true;
+  coverage.expectedTables[0].expectedRowIds = ['record-a'];
+  measurement.tables[0].virtualized = true;
+  measurement.tables[0].rows[0].rowId = 'record-a';
+
+  const pass = noWrap.assertMeasure(measurement, { coverage });
+  assert.equal(pass.status, 'PASS');
+  assert.ok(pass.notes.some(note => /source 是可审计描述/.test(note)));
+
+  measurement.tables[0].rows[0].rowId = 'record-b';
+  const mismatch = noWrap.assertMeasure(measurement, { coverage });
+  assert.equal(mismatch.status, 'FAIL');
+  assert.match(mismatch.failures.join('\n'), /虚拟列表行 ID 与 expectedRowIds 不一致/);
+
+  measurement.tables[0].rows[0].rowId = 'record-a';
+  measurement.tables[0].virtualized = false;
+  const missingMode = noWrap.assertMeasure(measurement, { coverage });
+  assert.equal(missingMode.status, 'FAIL');
+  assert.match(missingMode.failures.join('\n'), /未声明 virtualized=true/);
+
+  coverage.expectedTables[0].expectedRowIds = ['record-a', 'record-a'];
+  const duplicateIds = noWrap.assertMeasure(measurement, { coverage });
+  assert.equal(duplicateIds.status, 'FAIL');
+  assert.match(duplicateIds.failures.join('\n'), /含重复行 ID/);
 });
 
 test('observed row and column structures, indexes, and heights reject malformed measurements', () => {
@@ -154,4 +233,65 @@ test('CLI requires a separate coverage manifest path', () => {
   assert.equal(columnArgs.coverageFile, 'coverage.json');
   assert.throws(() => columnAlign.parseArgs(['measure.json', '--coverage-file', 'measure.json']), /separate files/);
   assert.equal(SCHEMA_VERSION, 3);
+});
+
+test('CLI rejects physical aliases for the independent coverage manifest', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-coverage-alias-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const measureFile = path.join(directory, 'measure.json');
+  const hardLink = path.join(directory, 'measure-hardlink.json');
+  const symbolicLink = path.join(directory, 'measure-symlink.json');
+  fs.writeFileSync(measureFile, '{}\n');
+  fs.linkSync(measureFile, hardLink);
+  fs.symlinkSync(measureFile, symbolicLink, 'file');
+
+  assert.equal(sameFilePath(measureFile, hardLink), true);
+  assert.equal(sameFilePath(measureFile, symbolicLink), true);
+  assert.throws(() => noWrap.parseArgs([measureFile, '--coverage-file', hardLink]), /separate files/);
+  assert.throws(() => columnAlign.parseArgs([measureFile, '--coverage-file', hardLink]), /separate files/);
+  assert.throws(() => noWrap.parseArgs([measureFile, '--coverage-file', symbolicLink]), /separate files/);
+  assert.throws(() => columnAlign.parseArgs([measureFile, '--coverage-file', symbolicLink]), /separate files/);
+
+  if (process.platform === 'win32') {
+    const caseAlias = path.join(directory, 'MEASURE.JSON');
+    assert.equal(sameFilePath(measureFile, caseAlias), true);
+    assert.throws(() => noWrap.parseArgs([measureFile, '--coverage-file', caseAlias]), /separate files/);
+    assert.throws(() => columnAlign.parseArgs([measureFile, '--coverage-file', caseAlias]), /separate files/);
+  }
+});
+
+test('CLI returns INCONCLUSIVE exit code 4 when coverage is absent', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-coverage-cli-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const measureFile = path.join(directory, 'measure.json');
+
+  for (const script of ['assert-no-wrap.cjs', 'assert-column-align.cjs']) {
+    const measurement = script === 'assert-no-wrap.cjs' ? noWrap.fixturePass() : columnAlign.fixturePass();
+    fs.writeFileSync(measureFile, JSON.stringify(measurement) + '\n');
+    const scriptPath = path.join(__dirname, script);
+    const result = spawnSync(process.execPath, [scriptPath, measureFile], {
+      encoding: 'utf8', timeout: 15000, windowsHide: true
+    });
+    assert.equal(result.error, undefined, script + ': ' + (result.error && result.error.message));
+    assert.equal(result.status, 4, script + ': ' + result.stdout + result.stderr);
+    assert.match(result.stdout, /"verdict": "INCONCLUSIVE"/);
+  }
+});
+
+test('documented table examples use a stable page key that can match the manifest', () => {
+  const checklist = fs.readFileSync(path.join(__dirname, '../references/table-layout-checklist.md'), 'utf8');
+  const examples = [...checklist.matchAll(/```js\r?\n([\s\S]*?)```/g)]
+    .map(match => match[1])
+    .filter(source => source.includes('schemaVersion: 3'));
+
+  assert.equal(examples.length, 2);
+  for (const source of examples) {
+    assert.match(source, /const page = location\.pathname;/);
+    assert.doesNotMatch(source, /page:\s*location\.href/);
+    assert.match(source, /virtualized \? \(dataIndex === null \? null : Number\(dataIndex\)\)/);
+    assert.match(source, /rowId: row\.getAttribute\('data-row-id'\)/);
+  }
+  assert.match(checklist, /"page": "\/records"/);
+  assert.match(checklist, /验证器不认证其真实性/);
+  assert.match(checklist, /没有在真实 Element Plus DOM/);
 });

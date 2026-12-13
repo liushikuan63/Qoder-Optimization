@@ -1,8 +1,13 @@
 #!/usr/bin/env node
-// asar-peek.cjs -- read-only forensics on a packed Electron app.asar (or any
-// minified / near-binary bundle): locate a literal with a printable-filtered
-// context window, brace-match a whole function out of the archive, then EXECUTE
-// that shipped code against candidate inputs.
+// asar-peek.cjs -- read-only source inspection for a packed Electron app.asar
+// (or any minified / near-binary bundle): locate a literal with a printable-
+// filtered context window and brace-match a whole function. exec additionally
+// writes extracted source/dependencies/call text to stdin and executes them in
+// a dedicated Node child. Execute only source, dependencies and call expressions
+// whose origin and contents were independently verified as trusted local pure
+// functions. The child has the caller's permissions/environment, can access the
+// network and start descendants. --out writes the caller-chosen
+// path, so it can overwrite the inspected source if pointed there.
 //
 //   find <file> <literal> [--ctx N] [--max M] [--out FILE]
 //   fn   <file> --name IDENT [--hint N] [--out FILE]   |   fn <file> --offset N
@@ -10,7 +15,9 @@
 //        [--must-throw|--must-pass] [--out FILE]
 //   --selftest
 //
-// Writing: only the scratch file named by --out, never the target.
+// input limit: 128 MiB total per command, checked while reading.
+// find limits: --ctx <= 4096 bytes per side; --max <= 100 retained windows.
+// exec limits: 5 seconds, 1 MiB per output stream, 128 MiB V8 old-space.
 
 const fs = require('fs')
 const os = require('os')
@@ -18,6 +25,14 @@ const path = require('path')
 const { spawnSync } = require('child_process')
 
 const Q = String.fromCharCode(39)
+const MAX_FIND_CONTEXT = 4096
+const MAX_FIND_RESULTS = 100
+const MAX_INPUT_BYTES = 128 * 1024 * 1024
+const INPUT_READ_CHUNK_BYTES = 1024 * 1024
+const EXEC_TIMEOUT_MS = 5000
+const EXEC_OUTPUT_BYTES = 1024 * 1024
+const EXEC_V8_OLD_SPACE_MIB = 128
+const EXEC_WORKER_MARKER = '__ASAR_PEEK_WORKER_RESULT__'
 const argv = process.argv.slice(2)
 const CMD = argv[0] || '--help'
 
@@ -26,6 +41,20 @@ function opt(name, dflt) {
   return i === -1 || i + 1 >= argv.length ? dflt : argv[i + 1]
 }
 function has(name) { return argv.includes('--' + name) }
+function optionInteger(name, fallback, maximum) {
+  const flag = '--' + name
+  const index = argv.indexOf(flag)
+  if (index === -1) return { value: fallback }
+  const raw = argv[index + 1]
+  if (raw === undefined || raw.startsWith('--') || raw.trim() === '') {
+    return { error: 'ERROR --' + name + ' must be a non-negative safe integer <= ' + maximum }
+  }
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value) || value < 0 || value > maximum) {
+    return { error: 'ERROR --' + name + ' must be a non-negative safe integer <= ' + maximum }
+  }
+  return { value }
+}
 function positional() {
   const out = []
   for (let i = 1; i < argv.length; i++) {
@@ -35,9 +64,103 @@ function positional() {
   return out
 }
 
-// latin1 maps byte <-> char 1:1: a string offset IS a byte offset and no byte is
-// lost to a UTF-8 decode error on a binary blob.
-function readBlob(file) { return fs.readFileSync(file, 'latin1') }
+// Keep byte offsets stable while scanning packed bundles. Read at most the
+// command's remaining budget, even if the file grows after the initial stat.
+function readBlob(file, maximumBytes = MAX_INPUT_BYTES) {
+  const fd = fs.openSync(file, 'r')
+  try {
+    const stat = fs.fstatSync(fd)
+    if (!stat.isFile()) throw new Error('input is not a regular file')
+    if (!Number.isSafeInteger(stat.size) || stat.size < 0 || stat.size > maximumBytes) {
+      throw new Error('input exceeds the ' + inputLimitLabel(maximumBytes) + ' read limit')
+    }
+
+    const chunks = []
+    let totalBytes = 0
+    while (totalBytes <= maximumBytes) {
+      const remainingBytes = maximumBytes - totalBytes
+      const chunk = Buffer.allocUnsafe(Math.min(INPUT_READ_CHUNK_BYTES, remainingBytes + 1))
+      const bytesRead = fs.readSync(fd, chunk, 0, chunk.length, null)
+      if (bytesRead === 0) break
+      totalBytes += bytesRead
+      if (totalBytes > maximumBytes) {
+        throw new Error('input exceeds the ' + inputLimitLabel(maximumBytes) + ' read limit')
+      }
+      chunks.push(chunk.subarray(0, bytesRead))
+    }
+    return Buffer.concat(chunks, totalBytes).toString('latin1')
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+function inputLimitLabel(bytes) {
+  return bytes % (1024 * 1024) === 0 ? (bytes / (1024 * 1024)) + ' MiB' : bytes + ' byte'
+}
+
+function decodeSourceText(byteString) {
+  return Buffer.from(byteString, 'latin1').toString('utf8')
+}
+
+function reportInputReadError(error) {
+  console.log('ERROR input read failed: ' + String(error && error.message ? error.message : error).slice(0, 180))
+}
+
+function unicodeEscapePatterns(pattern) {
+  let escapedLower = ''
+  let escapedUpper = ''
+  for (let i = 0; i < pattern.length; i++) {
+    const code = pattern.charCodeAt(i)
+    if (code <= 0x7f) {
+      escapedLower += pattern[i]
+      escapedUpper += pattern[i]
+      continue
+    }
+    const hex = code.toString(16).padStart(4, '0')
+    escapedLower += '\\u' + hex
+    escapedUpper += '\\u' + hex.toUpperCase()
+  }
+  return [escapedLower, escapedUpper, escapedLower.replace(/\\/g, '\\\\'), escapedUpper.replace(/\\/g, '\\\\')]
+}
+
+function findPatterns(pattern) {
+  return [...new Set([
+    Buffer.from(pattern, 'utf8').toString('latin1'),
+    ...unicodeEscapePatterns(pattern),
+  ])].filter(Boolean)
+}
+
+// Merge each pattern's ordered offsets instead of retaining every hit in memory.
+// Repeated offsets from equivalent escape forms count once, matching prior output.
+function visitPatternMatches(src, patterns, visit) {
+  const cursors = patterns.map(pattern => ({ pattern, offset: src.indexOf(pattern) }))
+  let total = 0
+  while (true) {
+    let offset = Infinity
+    for (const cursor of cursors) {
+      if (cursor.offset !== -1 && cursor.offset < offset) offset = cursor.offset
+    }
+    if (offset === Infinity) break
+
+    let matchLength = 0
+    for (const cursor of cursors) {
+      if (cursor.offset !== offset) continue
+      matchLength = Math.max(matchLength, cursor.pattern.length)
+      cursor.offset = src.indexOf(cursor.pattern, offset + 1)
+    }
+    visit(offset, matchLength, total)
+    total++
+  }
+  return total
+}
+
+function printableUtf8(s) {
+  return Buffer.from(s, 'latin1').toString('utf8')
+    .replace(/\r\n/g, '\\r\\n')
+    .replace(/[\r\n]/g, '\\n')
+    .replace(/\t/g, '\\t')
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '.')
+}
 
 // Raw bundle bytes in stdout inject NUL into the session transcript, and one NUL
 // makes grep treat that log as binary -- it stops being searchable.
@@ -54,25 +177,32 @@ function cmdFind() {
   const file = p[0]
   const pattern = p[1]
   if (!file || pattern === undefined) {
-    console.log('usage: find <file> <literal> [--ctx N] [--max M] [--out FILE]')
+    console.log('usage: find <file> <literal> [--ctx 0..' + MAX_FIND_CONTEXT + '] [--max 0..' + MAX_FIND_RESULTS + '] [--out FILE]')
     return 2
   }
   if (!fs.existsSync(file)) { console.log('ERROR not found: ' + file); return 2 }
-  const ctx = Number(opt('ctx', 300))
-  const max = Number(opt('max', 5))
-  const src = readBlob(file)
-
-  let total = 0
-  const windows = []
-  let i = -1
-  while ((i = src.indexOf(pattern, i + 1)) !== -1) {
-    if (windows.length < max) {
-      const a = Math.max(0, i - ctx)
-      const b = Math.min(src.length, i + pattern.length + ctx)
-      windows.push({ offset: i, text: printable(src.slice(a, b)) })
-    }
-    total++
+  const context = optionInteger('ctx', 300, MAX_FIND_CONTEXT)
+  if (context.error) {
+    console.log(context.error)
+    return 2
   }
+  const retained = optionInteger('max', 5, MAX_FIND_RESULTS)
+  if (retained.error) {
+    console.log(retained.error)
+    return 2
+  }
+  const ctx = context.value
+  const max = retained.value
+  let src
+  try { src = readBlob(file) } catch (error) { reportInputReadError(error); return 2 }
+
+  const windows = []
+  const total = visitPatternMatches(src, findPatterns(pattern), (offset, matchLength) => {
+    if (windows.length >= max) return
+    const a = Math.max(0, offset - ctx)
+    const b = Math.min(src.length, offset + matchLength + ctx)
+    windows.push({ offset, text: printableUtf8(src.slice(a, b)) })
+  })
 
   console.log('file=' + file + ' bytes=' + src.length)
   console.log('pattern=' + JSON.stringify(pattern) + ' hits=' + total)
@@ -86,8 +216,8 @@ function cmdFind() {
   const out = opt('out', null)
   if (out) {
     const body = windows.map((w) => '=== offset ' + w.offset + ' ===\n' + w.text).join('\n') + '\n'
-    fs.writeFileSync(out, body, 'latin1')
-    console.log('wrote=' + out + ' bytes=' + body.length + ' -- grep -n it, do not dump it into context')
+    fs.writeFileSync(out, body, 'utf8')
+    console.log('wrote=' + out + ' bytes=' + Buffer.byteLength(body, 'utf8') + ' -- grep -n it, do not dump it into context')
     return 0
   }
   for (const w of windows) console.log('--- offset ' + w.offset + ' ---\n' + w.text)
@@ -181,7 +311,14 @@ function locate(src, name, hint) {
 function resolveStart(src) {
   const name = opt('name', null)
   const offsetArg = opt('offset', null)
-  if (offsetArg !== null) return Number(offsetArg)
+  if (offsetArg !== null) {
+    const offset = Number(offsetArg)
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset >= src.length) {
+      console.log('ERROR --offset must be a non-negative safe integer smaller than the source size (' + src.length + ' bytes)')
+      return NaN
+    }
+    return offset
+  }
   if (!name) return NaN
   const cands = locate(src, name, Number(opt('hint', NaN)))
   if (!cands.length) {
@@ -198,20 +335,22 @@ function cmdFn() {
   const file = positional()[0]
   if (!file) { console.log('usage: fn <file> --name IDENT [--hint N] [--out FILE] | fn <file> --offset N'); return 2 }
   if (!fs.existsSync(file)) { console.log('ERROR not found: ' + file); return 2 }
-  const src = readBlob(file)
+  let src
+  try { src = readBlob(file) } catch (error) { reportInputReadError(error); return 2 }
   const start = resolveStart(src)
   if (Number.isNaN(start)) return 2
 
-  const snip = extractFunction(src, start)
-  if (snip === null) {
+  const byteSnippet = extractFunction(src, start)
+  if (byteSnippet === null) {
     console.log('start=' + start + ' UNBALANCED from this offset')
     console.log('VERDICT: you are inside a body, not at a declaration head -- eval-ing this re-declares')
     console.log('an outer const. Move --offset backwards to the head.')
     return 1
   }
+  const snip = decodeSourceText(byteSnippet)
   let syntax = 'OK'
   try { new Function(snip) } catch (e) { syntax = 'ERR ' + String(e.message).slice(0, 140) }
-  console.log('start=' + start + ' len=' + snip.length + ' syntax=' + syntax)
+  console.log('start=' + start + ' len=' + Buffer.byteLength(snip, 'utf8') + ' syntax=' + syntax)
   const out = opt('out', null)
   if (out) { fs.writeFileSync(out, snip, 'utf8'); console.log('wrote=' + out) }
   else console.log(printable(snip).slice(0, 3000))
@@ -229,11 +368,15 @@ function cmdExec() {
     return 2
   }
   if (!fs.existsSync(file)) { console.log('ERROR not found: ' + file); return 2 }
-  const src = readBlob(file)
+  let src
+  try { src = readBlob(file) } catch (error) { reportInputReadError(error); return 2 }
   const start = resolveStart(src)
   if (Number.isNaN(start)) return 2
-  const snip = extractFunction(src, start)
-  if (snip === null) { console.log('start=' + start + ' UNBALANCED -- fix the offset before executing'); return 1 }
+  const byteSnippet = extractFunction(src, start)
+  if (byteSnippet === null) { console.log('start=' + start + ' UNBALANCED -- fix the offset before executing'); return 1 }
+  const snip = decodeSourceText(byteSnippet)
+
+  const call = opt('call', null)
 
   // Accept deps as SEVERAL --deps-file arguments and join them here. Piping the
   // extracted pieces through `cat a b > deps` glues them with no separator, so a
@@ -243,35 +386,90 @@ function cmdExec() {
   for (let i = 0; i < argv.length; i++) if (argv[i] === '--deps-file' && argv[i + 1]) depFiles.push(argv[i + 1])
   const missingDeps = depFiles.filter((f) => !fs.existsSync(f))
   if (missingDeps.length) { console.log('DEPS_MISSING ' + missingDeps.join(' , ')); return 1 }
-  const deps = depFiles.map((f) => readBlob(f)).join(';\n')
+  let inputBytes = Buffer.byteLength(src, 'latin1')
+  const decodedDeps = []
+  for (const depFile of depFiles) {
+    try {
+      const dep = readBlob(depFile, MAX_INPUT_BYTES - inputBytes)
+      inputBytes += Buffer.byteLength(dep, 'latin1')
+      decodedDeps.push(decodeSourceText(dep))
+    } catch (error) {
+      reportInputReadError(error)
+      return 2
+    }
+  }
+  const deps = decodedDeps.join(';\n')
   // Join with ';\n' on purpose: a sliced class/const expression carries no
   // terminating semicolon, so plain concatenation yields "}function f(){" -- a
   // syntax error that looks like a bad slice but is the join.
   const body = deps + ';\n' + snip + ';\nreturn ' + asName + ';'
-  let made
+  const workerInput = JSON.stringify({
+    body,
+    snippet: snip,
+    deps,
+    call,
+  })
+  const worker = spawnSync(process.execPath, [
+    '--max-old-space-size=' + EXEC_V8_OLD_SPACE_MIB,
+    __filename,
+    '--exec-worker',
+  ], {
+    input: workerInput,
+    encoding: 'utf8',
+    timeout: EXEC_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
+    maxBuffer: EXEC_OUTPUT_BYTES,
+    windowsHide: true,
+    shell: false,
+  })
+
+  if (worker.error) {
+    if (worker.error.code === 'ETIMEDOUT') {
+      console.log('EXEC=ERROR timeout after ' + EXEC_TIMEOUT_MS + ' ms; descendants started by the worker are not guaranteed to exit with it')
+    } else if (worker.error.code === 'ENOBUFS') {
+      console.log('EXEC=ERROR output limit exceeded (' + EXEC_OUTPUT_BYTES + ' bytes per stream); worker output was truncated')
+    } else {
+      console.log('EXEC=ERROR child process failed: ' + String(worker.error.message).slice(0, 180))
+    }
+    return 1
+  }
+  if (worker.status !== 0 || worker.signal !== null) {
+    console.log('EXEC=ERROR child process ended without a complete result (status=' + worker.status + ' signal=' + worker.signal + ')')
+    return 1
+  }
+
+  const framePattern = new RegExp('(?:^|\\r?\\n)' + EXEC_WORKER_MARKER + '([^\\r\\n]+)\\r?\\n?$')
+  const frame = worker.stdout.match(framePattern)
+  if (!frame) {
+    console.log('EXEC=ERROR child process ended without a complete result frame')
+    return 1
+  }
+  let result
   try {
-    made = new Function(body)()
+    result = JSON.parse(frame[1])
   } catch (e) {
-    console.log('COMPILE=ERR ' + String(e.message).slice(0, 200))
+    console.log('EXEC=ERROR child process returned an invalid result frame')
+    return 1
+  }
+  if (result.kind === 'compile-error') {
+    console.log('COMPILE=ERR ' + String(result.message).slice(0, 200))
     console.log('VERDICT: missing dependency or wrong slice. Add the const/util it references to --deps-file (a wrong stub that merely compiles is worse: it fakes a pass).')
     if (has('show-body')) console.log(printable(body).slice(0, 2000))
     return 1
   }
-  console.log('COMPILE=OK type=' + typeof made + ' deps=' + (depFiles.length ? depFiles.length + ' file(s)' : 'none'))
-  const call = opt('call', null)
+  if (result.kind === 'result-serialization-error') {
+    console.log('RESULT_ENCODING=ERROR ' + String(result.message).slice(0, 200))
+    return 1
+  }
+  if (result.kind !== 'complete') {
+    console.log('EXEC=ERROR child process returned an invalid result frame')
+    return 1
+  }
+  console.log('COMPILE=OK type=' + result.type + ' deps=' + (depFiles.length ? depFiles.length + ' file(s)' : 'none'))
   if (!call) { console.log('NO-CALL: add --call EXPR to exercise it, e.g. --call ' + Q + 'f({kind:' + Q + 'x' + Q + '})' + Q); return 0 }
 
-  let outcome, threw = false
-  try {
-    // evaluate the call INSIDE the generated body, so it can name the shipped
-    // function directly -- binding it as a parameter instead leaves the real
-    // identifier unbound and reports a ReferenceError as if the app threw it.
-    outcome = new Function(deps + ';\n' + snip + ';\nreturn (' + call + ');')()
-    outcome = JSON.stringify(outcome) === undefined ? String(outcome) : JSON.stringify(outcome)
-  } catch (e) {
-    threw = true
-    outcome = String(e && e.message ? e.message : e)
-  }
+  const threw = result.threw
+  const outcome = result.outcome
   console.log('call=' + printable(call).slice(0, 200))
   console.log((threw ? 'THREW=' : 'RESULT=') + printable(outcome).slice(0, 1000))
   const out = opt('out', null)
@@ -283,9 +481,73 @@ function cmdExec() {
   return 0
 }
 
+function cmdExecWorker() {
+  let payload
+  try {
+    payload = JSON.parse(fs.readFileSync(0, 'utf8'))
+  } catch (e) {
+    process.stderr.write('invalid worker input\n')
+    return 2
+  }
+
+  let made
+  try {
+    made = new Function(payload.body)()
+  } catch (e) {
+    process.stdout.write('\n' + EXEC_WORKER_MARKER + JSON.stringify({
+      kind: 'compile-error',
+      message: String(e && e.message ? e.message : e),
+    }) + '\n')
+    return 0
+  }
+
+  if (!payload.call) {
+    process.stdout.write('\n' + EXEC_WORKER_MARKER + JSON.stringify({ kind: 'complete', type: typeof made }) + '\n')
+    return 0
+  }
+
+  let rawOutcome
+  let threw = false
+  try {
+    // Keep the existing call scope and two evaluations inside the worker so
+    // --call can name declarations from the extracted source and dependencies.
+    rawOutcome = new Function(payload.deps + ';\n' + payload.snippet + ';\nreturn (' + payload.call + ');')()
+  } catch (e) {
+    threw = true
+    rawOutcome = String(e && e.message ? e.message : e)
+  }
+
+  let outcome = rawOutcome
+  if (!threw) {
+    try {
+      const encoded = JSON.stringify(rawOutcome)
+      outcome = encoded === undefined ? String(rawOutcome) : encoded
+    } catch (e) {
+      process.stdout.write('\n' + EXEC_WORKER_MARKER + JSON.stringify({
+        kind: 'result-serialization-error',
+        message: String(e && e.message ? e.message : e),
+      }) + '\n')
+      return 0
+    }
+  }
+  process.stdout.write('\n' + EXEC_WORKER_MARKER + JSON.stringify({
+    kind: 'complete',
+    type: typeof made,
+    threw,
+    outcome,
+  }) + '\n')
+  return 0
+}
+
 function run(args) {
-  const r = spawnSync(process.execPath, [__filename].concat(args), { encoding: 'latin1' })
-  return { status: r.status, out: String(r.stdout || '') }
+  const r = spawnSync(process.execPath, [__filename].concat(args), {
+    encoding: 'utf8',
+    timeout: EXEC_TIMEOUT_MS,
+    maxBuffer: EXEC_OUTPUT_BYTES,
+    windowsHide: true,
+    shell: false,
+  })
+  return { status: r.status, error: r.error, out: String(r.stdout || ''), err: String(r.stderr || '') }
 }
 
 // grep MUST be driven through a shell here: spawnSync without a shell hands the
@@ -305,6 +567,19 @@ function grepRan(r) {
 
 function cmdSelftest() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asar-peek-selftest-'))
+  let result = 1
+  try {
+    result = runSelftest(dir)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+    const removed = !fs.existsSync(dir)
+    console.log('scratch=' + dir + ' removed=' + removed)
+    if (!removed) result = 1
+  }
+  return result
+}
+
+function runSelftest(dir) {
   const fx = path.join(dir, 'bundle.asar')
   // Every line is short, so a fixed-width grep context can NEVER be satisfied ->
   // grep -aoP '.{200}MARK.{200}' MUST find nothing. Two MARKs share one line, so
@@ -321,7 +596,11 @@ function cmdSelftest() {
     'MARK tail',
     'const done = pick(' + Q + 'x' + Q + ')',
   ].join('\n') + '\n'
-  fs.writeFileSync(fx, body, 'latin1')
+  const utf8Body = 'const label = "数据同步中";\n' +
+    'const escaped = "' + '\\u6570\\u636e\\u540c\\u6b65\\u4e2d' + '";\n' +
+    'const escapedUpper = "' + '\\u6570\\u636E\\u540C\\u6B65\\u4E2D' + '";\n' +
+    'const escapedDouble = "' + '\\\\u6570\\\\u636e\\\\u540c\\\\u6b65\\\\u4e2d' + '";\n'
+  fs.writeFileSync(fx, body + utf8Body, 'utf8')
   const deps = path.join(dir, 'deps.js')
   fs.writeFileSync(deps, 'const K=1\n', 'utf8')
 
@@ -345,9 +624,41 @@ function cmdSelftest() {
     const r = run(['find', fx, 'MARK'])
     return (r.status === 0 && /hits=3/.test(r.out)) || 'exit=' + r.status + ' out=' + printable(r.out).slice(0, 100)
   })
+  check('high-frequency literal counts all hits while --max 1 retains one context', () => {
+    const repeated = path.join(dir, 'repeated.asar')
+    fs.writeFileSync(repeated, 'FREQ;'.repeat(50000), 'ascii')
+    const r = run(['find', repeated, 'FREQ', '--ctx', '0', '--max', '1'])
+    const windows = [...r.out.matchAll(/^--- offset /gm)].length
+    return (r.status === 0 && /hits=50000/.test(r.out) && /printed=1 of 50000/.test(r.out) && windows === 1) ||
+      'exit=' + r.status + ' windows=' + windows + ' out=' + printable(r.out).slice(0, 120)
+  })
+  check('find rejects invalid --max instead of removing its output bound', () => {
+    const invalid = run(['find', fx, 'MARK', '--max', 'NaN'])
+    return (invalid.status === 2 && new RegExp('ERROR --max must be a non-negative safe integer <= ' + MAX_FIND_RESULTS).test(invalid.out)) ||
+      'exit=' + invalid.status + ' out=' + printable(invalid.out).slice(0, 120)
+  })
+  check('find rejects invalid or excessive context windows', () => {
+    const invalid = run(['find', fx, 'MARK', '--ctx', 'NaN'])
+    const excessive = run(['find', fx, 'MARK', '--ctx', String(MAX_FIND_CONTEXT + 1)])
+    const message = new RegExp('ERROR --ctx must be a non-negative safe integer <= ' + MAX_FIND_CONTEXT)
+    return (invalid.status === 2 && excessive.status === 2 && message.test(invalid.out) && message.test(excessive.out)) ||
+      'invalid=' + invalid.status + ' excessive=' + excessive.status
+  })
+  check('find rejects excessive retained result counts', () => {
+    const r = run(['find', fx, 'MARK', '--max', String(MAX_FIND_RESULTS + 1)])
+    return (r.status === 2 && new RegExp('ERROR --max must be a non-negative safe integer <= ' + MAX_FIND_RESULTS).test(r.out)) ||
+      'exit=' + r.status + ' out=' + printable(r.out).slice(0, 120)
+  })
   check('absent literal exits 1 -- the judge can fail', () => {
     const r = run(['find', fx, 'NOT_PRESENT_XYZ'])
     return r.status === 1 || 'exit=' + r.status
+  })
+  check('find searches UTF-8 Chinese and single/double escaped JS forms with readable context', () => {
+    const r = run(['find', fx, '数据同步中', '--ctx', '80'])
+    const found = ['const label = "数据同步中"', 'const escaped =', 'const escapedUpper =', 'const escapedDouble =']
+      .every((text) => r.out.includes(text))
+    return (r.status === 0 && /hits=4/.test(r.out) && found) ||
+      'exit=' + r.status + ' out=' + printable(r.out).slice(0, 240)
   })
   check('grep -c counts LINES(2) != grep -o counts OCCURRENCES(3)', () => {
     if (!grepReady()) return 'NO-RUN'
@@ -458,6 +769,13 @@ function cmdSelftest() {
     const r = run(['find', fx, 'MARK', '--ctx', '4', '--out', o])
     return (r.status === 0 && fs.existsSync(o) && /offset/.test(fs.readFileSync(o, 'latin1'))) || 'exit=' + r.status
   })
+  check('find --out writes decoded Unicode context as UTF-8', () => {
+    const o = path.join(dir, 'utf8-w.txt')
+    const r = run(['find', fx, '数据同步中', '--ctx', '80', '--max', '1', '--out', o])
+    const written = fs.existsSync(o) ? fs.readFileSync(o, 'utf8') : ''
+    return (r.status === 0 && /hits=4/.test(r.out) && written.includes('数据同步中')) ||
+      'exit=' + r.status + ' out=' + printable(r.out).slice(0, 120) + ' file=' + printable(written).slice(0, 120)
+  })
 
   const counts = { PASS: 0, FAIL: 0, 'NO-RUN': 0 }
   for (const [k, label] of results) {
@@ -466,21 +784,27 @@ function cmdSelftest() {
   }
   console.log('SELFTEST pass=' + counts.PASS + ' fail=' + counts.FAIL + ' no-run=' + counts['NO-RUN'])
   if (counts['NO-RUN']) console.log('NOTE: NO-RUN items were NOT verified (tool absent). Do not read this run as fully green.')
-  console.log('scratch=' + dir)
   return counts.FAIL ? 1 : 0
 }
 
 const DISPATCH = { find: cmdFind, fn: cmdFn, exec: cmdExec, '--selftest': cmdSelftest }
 const H = [
-  'asar-peek -- read-only forensics on packed Electron bundles (find | fn | exec | --selftest)',
-  '  find <file> <literal> [--ctx N] [--max M] [--out FILE]',
+  'asar-peek -- inspect packed Electron bundles (find | fn | exec | --selftest)',
+  '  find <file> <literal> [--ctx 0..' + MAX_FIND_CONTEXT + '] [--max 0..' + MAX_FIND_RESULTS + '] [--out FILE]',
   '  fn   <file> --name IDENT [--hint N] [--out FILE]  |  fn <file> --offset N',
   '  exec <file> --offset N|--name IDENT --as NAME [--deps-file F] [--call EXPR] [--must-throw|--must-pass]',
+  '  exec is for trusted local source, dependencies and call expressions whose origin and contents were verified.',
+  '  It runs in a dedicated child using argv/JSON input with shell:false.',
+  '  The child keeps the same user permissions/environment and network access. It is not a security sandbox.',
+  '  Input limit: ' + inputLimitLabel(MAX_INPUT_BYTES) + ' per command, checked before and during reads.',
+  '  Limits: ' + EXEC_TIMEOUT_MS + ' ms, ' + EXEC_OUTPUT_BYTES + ' bytes per stdout/stderr, V8 old-space ' + EXEC_V8_OLD_SPACE_MIB + ' MiB.',
+  '  The worker may start descendants that outlive it; --out can overwrite any caller-selected path.',
   '  --selftest',
 ]
 
 let code
-if (CMD === '--help' || CMD === '-h' || CMD === 'help') { console.log(H.join('\n')); code = 0 }
+if (CMD === '--exec-worker') code = cmdExecWorker()
+else if (CMD === '--help' || CMD === '-h' || CMD === 'help') { console.log(H.join('\n')); code = 0 }
 else if (DISPATCH[CMD]) code = DISPATCH[CMD]()
 else { console.log(H.join('\n')); console.log('ERROR unknown command: ' + CMD); code = 2 }
 process.exitCode = code === undefined ? 0 : code

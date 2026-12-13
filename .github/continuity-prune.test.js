@@ -6,9 +6,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const childProcess = require('node:child_process');
 const { spawnSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const c = require('../scripts/continuity.cjs');
+const { acquireStoreLock } = require('../scripts/continuity-store-lock.cjs');
 const script = path.join(__dirname, '..', 'scripts', 'continuity.cjs');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-continuity-prune-'));
 const previousTranscriptRoots = process.env.CONTINUITY_TRANSCRIPT_ROOTS;
@@ -81,6 +83,116 @@ function snapshot(dir) {
   return JSON.stringify(out);
 }
 
+test('store OS file lock serializes writers and process exit releases it', () => {
+  const store = path.join(root, 'store-lock-' + (++seq));
+  fs.mkdirSync(store, { recursive: true });
+  const first = acquireStoreLock(store);
+  assert.ok(first);
+  assert.equal(acquireStoreLock(store), null, 'a second writer must observe the held OS file lock');
+  if (process.platform === 'win32') {
+    const lockFile = path.join(store, '.continuity-control.lock');
+    assert.throws(() => fs.renameSync(lockFile, lockFile + '.moved'), undefined,
+      'the native lock handle prevents replacing its path while held');
+  }
+
+  const lockModule = path.join(__dirname, '..', 'scripts', 'continuity-store-lock.cjs');
+  const busyChild = spawnSync(process.execPath, ['-e', `
+    const { acquireStoreLock } = require(${JSON.stringify(lockModule)});
+    if (acquireStoreLock(process.argv[1])) process.exit(5);
+  `, store], { encoding: 'utf8', windowsHide: true, timeout: 15000 });
+  assert.equal(busyChild.status, 0, busyChild.stderr);
+
+  first.release();
+  const afterRelease = acquireStoreLock(store);
+  assert.ok(afterRelease, 'release closes the OS lock handle');
+  afterRelease.release();
+
+  const child = spawnSync(process.execPath, ['-e', `
+    const { acquireStoreLock } = require(${JSON.stringify(lockModule)});
+    if (!acquireStoreLock(process.argv[1])) process.exit(4);
+    process.stdout.write('LOCK_HELD');
+    process.exit(0);
+  `, store], { encoding: 'utf8', windowsHide: true });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout, 'LOCK_HELD');
+  let afterExit = null;
+  const pause = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  for (let attempt = 0; attempt < 50 && !afterExit; attempt += 1) {
+    afterExit = acquireStoreLock(store);
+    if (!afterExit) Atomics.wait(pause, 0, 0, 20);
+  }
+  assert.ok(afterExit, 'the operating system releases the file lock when its owner exits');
+  afterExit.release();
+  assert.equal(fs.existsSync(path.join(store, '.continuity-control.lock')), true);
+  assert.equal(fs.existsSync(path.join(store, '.continuity-control.sqlite')), false);
+  assert.equal(fs.existsSync(path.join(store, 'prune.lock')), false);
+});
+
+test('store lock rejects symlink and hardlinked lock files', t => {
+  const store = path.join(root, 'unsafe-store-lock-' + (++seq));
+  fs.mkdirSync(store, { recursive: true });
+  const victim = path.join(root, 'lock-victim-' + seq);
+  fs.writeFileSync(victim, 'protected');
+  const lockFile = path.join(store, '.continuity-control.lock');
+  try { fs.symlinkSync(victim, lockFile); }
+  catch (error) {
+    if (process.platform === 'win32' && ['EPERM', 'EACCES', 'UNKNOWN'].includes(error.code)) {
+      t.skip('file symlink creation is unavailable in this Windows environment');
+      return;
+    }
+    throw error;
+  }
+  assert.throws(() => acquireStoreLock(store));
+  assert.equal(fs.readFileSync(victim, 'utf8'), 'protected');
+  fs.unlinkSync(lockFile);
+
+  fs.linkSync(victim, lockFile);
+  assert.throws(() => acquireStoreLock(store));
+  assert.equal(fs.readFileSync(victim, 'utf8'), 'protected');
+});
+
+test('POSIX store lock refuses a group-writable store directory', t => {
+  if (process.platform === 'win32') {
+    t.skip('POSIX lock-directory ownership and mode checks do not apply on Windows');
+    return;
+  }
+  const store = path.join(root, 'group-writable-store-lock-' + (++seq));
+  fs.mkdirSync(store, { recursive: true, mode: 0o770 });
+  fs.chmodSync(store, 0o770);
+  assert.throws(() => acquireStoreLock(store), error => error.code === 'DATABASE_LOCK_DIRECTORY_UNSAFE');
+});
+
+test('store lock leaves SQLite sidecar links and their targets untouched', t => {
+  const store = path.join(root, 'sidecar-store-lock-' + (++seq));
+  fs.mkdirSync(store, { recursive: true });
+  const sidecars = ['-journal', '-wal', '-shm'].map(suffix => {
+    const target = path.join(root, 'sidecar-victim-' + seq + suffix);
+    const link = path.join(store, '.continuity-control.sqlite' + suffix);
+    fs.writeFileSync(target, Buffer.alloc(8192, 0x41));
+    return { target, link, before: crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex') };
+  });
+  try {
+    for (const sidecar of sidecars) fs.symlinkSync(sidecar.target, sidecar.link);
+  } catch (error) {
+    for (const sidecar of sidecars) {
+      try { fs.unlinkSync(sidecar.link); } catch {}
+    }
+    if (process.platform === 'win32' && ['EPERM', 'EACCES', 'UNKNOWN'].includes(error.code)) {
+      t.skip('file symlink creation is unavailable in this Windows environment');
+      return;
+    }
+    throw error;
+  }
+
+  const lock = acquireStoreLock(store);
+  assert.ok(lock);
+  lock.release();
+  for (const sidecar of sidecars) {
+    assert.equal(fs.lstatSync(sidecar.link).isSymbolicLink(), true);
+    assert.equal(crypto.createHash('sha256').update(fs.readFileSync(sidecar.target)).digest('hex'), sidecar.before);
+  }
+});
+
 test('prune 默认只干跑，apply 才把超期自动档移入隔离区且近期档不受影响', () => {
   const base = path.join(root, 'prune-core-' + (++seq));
   const store = path.join(base, 'store');
@@ -93,7 +205,6 @@ test('prune 默认只干跑，apply 才把超期自动档移入隔离区且近�
   assert.deepEqual(dry.candidates.map(item => item.sessionHash), [hashOf(old)]);
   assert.match(dry.candidates[0].reasons.join(','), /expired/);
   assert.equal(snapshot(store), before);
-  assert.equal(fs.existsSync(path.join(store, 'prune.lock')), false);
   const applied = c.prune({ store, apply: true });
   assert.equal(applied.status, 'PRUNED');
   assert.equal(applied.deleted.length, 1);
@@ -107,6 +218,16 @@ test('prune 默认只干跑，apply 才把超期自动档移入隔离区且近�
     const moved = fs.readFileSync(path.join(applied.quarantineBatch, manifest.sessions[0].cwdHash, manifest.sessions[0].sessionHash, file.path));
     assert.equal(crypto.createHash('sha256').update(moved).digest('hex'), file.sha256);
   }
+});
+
+test('dry-run 不会为一个空存储创建 control lock 文件', () => {
+  const store = path.join(root, 'dry-run-empty-store-' + (++seq));
+  pruneConfig(store);
+  const controlLock = path.join(store, '.continuity-control.lock');
+  assert.equal(fs.existsSync(controlLock), false);
+  const result = c.prune({ store });
+  assert.equal(result.status, 'DRY_RUN');
+  assert.equal(fs.existsSync(controlLock), false);
 });
 
 test('手工任务档案默认不被自动清理，显式 includeManual 才纳入', () => {
@@ -279,10 +400,55 @@ test('隔离区最多保留配置批次，非本工具目录不动', () => {
   }
   fs.mkdirSync(path.join(rootDir, 'unrelated'), { recursive: true });
   const result = c.prune({ store, apply: true });
-  assert.deepEqual(result.quarantineCleanup, ['20260101T000000Z-aaaaaa']);
+  assert.deepEqual(result.quarantineCleanup, ['20260101T000000Z-aaaaaa'], JSON.stringify(result.errors));
   assert.ok(fs.existsSync(path.join(rootDir, '20260102T000000Z-bbbbbb')));
   assert.ok(fs.existsSync(path.join(rootDir, '20260104T000000Z-dddddd')));
   assert.ok(fs.existsSync(path.join(rootDir, 'unrelated')));
+});
+
+test('清理隔离批次前将目录原子移入暂存区并复核身份，替换目录保留', () => {
+  const base = path.join(root, 'prune-quarantine-replacement-' + (++seq));
+  const store = path.join(base, 'store');
+  const rootDir = path.join(base, 'quarantine');
+  pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 3, quarantineDays: 7 });
+  fs.mkdirSync(rootDir, { recursive: true });
+  for (const stamp of ['20260101T000000Z-aaaaaa', '20260102T000000Z-bbbbbb', '20260103T000000Z-cccccc', '20260104T000000Z-dddddd']) {
+    const batch = path.join(rootDir, stamp);
+    fs.mkdirSync(batch, { recursive: true });
+    fs.writeFileSync(path.join(batch, 'manifest.json'), JSON.stringify({
+      schema: 1, tool: 'continuity-prune', status: 'complete', store, sessions: [],
+    }));
+  }
+
+  const target = path.join(rootDir, '20260101T000000Z-aaaaaa');
+  const trustedBatch = target + '.trusted';
+  const externalDirectory = path.join(base, 'external-directory');
+  fs.mkdirSync(externalDirectory);
+  fs.writeFileSync(path.join(externalDirectory, 'sentinel.txt'), 'preserve concurrent replacement');
+  const originalRenameSync = fs.renameSync;
+  const originalSpawnSync = childProcess.spawnSync;
+  let replaced = false;
+  const injectReplacement = () => {
+    if (replaced) return;
+    replaced = true;
+    originalRenameSync(target, trustedBatch);
+    originalRenameSync(externalDirectory, target);
+  };
+  childProcess.spawnSync = function (command, args, options) {
+    if (!replaced && typeof options?.input === 'string' && JSON.parse(options.input).action === 'move') injectReplacement();
+    return originalSpawnSync.call(this, command, args, options);
+  };
+
+  let result;
+  try { result = c.prune({ store, apply: true }); }
+  finally { childProcess.spawnSync = originalSpawnSync; }
+
+  assert.equal(replaced, true, '竞态必须在暂存移动或旧版递归删除的真实边界触发');
+  assert.deepEqual(result.quarantineCleanup, []);
+  assert.equal(fs.readFileSync(path.join(target, 'sentinel.txt'), 'utf8'), 'preserve concurrent replacement');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(trustedBatch, 'manifest.json'), 'utf8')).status, 'complete');
+  assert.equal(fs.existsSync(externalDirectory), false);
+  assert.equal(fs.readdirSync(rootDir).some(name => name.startsWith('.cleanup-')), false);
 });
 
 test('容量上限触发最旧自动档 LRU 清理，手工档仍保留', () => {
@@ -597,6 +763,642 @@ function readManifest(applied) {
   return JSON.parse(fs.readFileSync(path.join(applied.quarantineBatch, 'manifest.json'), 'utf8'));
 }
 
+function crashAfterRename(base, source, phase, args) {
+  const preload = path.join(base, 'crash-after-rename.cjs');
+  fs.writeFileSync(preload, `
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const rename = fs.renameSync;
+    const expectedSource = path.resolve(process.env.CONTINUITY_TEST_RENAME_FROM);
+    const expectedPhase = process.env.CONTINUITY_TEST_RENAME_PHASE;
+    fs.renameSync = function (from, to, ...rest) {
+      if (path.resolve(String(from)) !== expectedSource) return rename.call(this, from, to, ...rest);
+      const batchRoot = expectedPhase === 'quarantine-move-pending'
+        ? path.dirname(path.dirname(path.resolve(String(to))))
+        : path.dirname(path.dirname(path.resolve(String(from))));
+      const manifest = JSON.parse(fs.readFileSync(path.join(batchRoot, 'manifest.json'), 'utf8'));
+      if (!manifest.sessions.some(item => item.phase === expectedPhase)) {
+        process.stdout.write('INTENT_MISSING');
+        process.exit(87);
+      }
+      const result = rename.call(this, from, to, ...rest);
+      process.stdout.write('CRASH_AFTER_RENAME');
+      process.exit(86);
+      return result;
+    };
+  `);
+  return spawnSync(process.execPath, ['--require', preload, script, ...args], {
+    encoding: 'utf8', windowsHide: true,
+    env: {
+      ...process.env,
+      CONTINUITY_TEST_RENAME_FROM: path.resolve(source),
+      CONTINUITY_TEST_RENAME_PHASE: phase,
+    },
+  });
+}
+
+function crashBeforeManifestRename(base, store) {
+  const preload = path.join(base, 'crash-before-manifest-rename.cjs');
+  fs.writeFileSync(preload, `
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const rename = fs.renameSync;
+    const tempName = /^manifest\\.json\\.[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.tmp$/i;
+    fs.renameSync = function (from, to, ...rest) {
+      if (path.basename(String(to)) === 'manifest.json' && tempName.test(path.basename(String(from)))) {
+        const stat = fs.lstatSync(from);
+        if (!stat.isFile() || stat.isSymbolicLink() || stat.size === 0) {
+          process.stdout.write('TEMP_NOT_COMPLETE');
+          process.exit(87);
+        }
+        process.stdout.write('CRASH_BEFORE_MANIFEST_RENAME');
+        process.exit(86);
+      }
+      return rename.call(this, from, to, ...rest);
+    };
+  `);
+  return spawnSync(process.execPath, ['--require', preload, script, 'prune', '--store', store, '--recover'], {
+    encoding: 'utf8', windowsHide: true,
+  });
+}
+
+function crashCleanupAfterMove(base) {
+  const preload = path.join(base, 'crash-after-cleanup-move.cjs');
+  fs.writeFileSync(preload, `
+    const childProcess = require('node:child_process');
+    const originalSpawnSync = childProcess.spawnSync;
+    childProcess.spawnSync = function (command, args, options) {
+      let request;
+      try { request = JSON.parse(options?.input); } catch {}
+      if (request?.action !== 'move') return originalSpawnSync.call(this, command, args, options);
+      const script = args[1];
+      const marker = "fs.renameSync('../' + request.batch, 'batch');";
+      if (!script.includes(marker)) {
+        process.stdout.write('CLEANUP_MOVE_HOOK_MISSING');
+        process.exit(87);
+      }
+      const injected = script.replace(marker, marker + "\\nprocess.stdout.write('CLEANUP_MOVE_DONE'); process.exit(86);");
+      const result = originalSpawnSync.call(this, command, [...args.slice(0, 1), injected, ...args.slice(2)], options);
+      if (result.status === 86 && result.stdout === 'CLEANUP_MOVE_DONE') {
+        process.stdout.write(result.stdout);
+        process.exit(86);
+      }
+      return result;
+    };
+  `);
+  return preload;
+}
+
+function cleanupStageForBatch(rootDir, batchDir, store, { detach = true, intentPatch = {} } = {}) {
+  const stage = fs.mkdtempSync(path.join(rootDir, '.cleanup-'));
+  const stat = fs.lstatSync(batchDir);
+  const manifestBytes = fs.readFileSync(path.join(batchDir, 'manifest.json'));
+  const intent = {
+    schema: 1,
+    tool: 'continuity-prune-cleanup',
+    batch: path.basename(batchDir),
+    manifestSha256: crypto.createHash('sha256').update(manifestBytes).digest('hex'),
+    store,
+    batchIdentity: [stat.dev, stat.ino, stat.mode, stat.birthtimeMs],
+    ...intentPatch,
+  };
+  const intentText = JSON.stringify(intent) + '\n';
+  fs.writeFileSync(path.join(stage, 'intent.json'), intentText);
+  if (detach) fs.renameSync(batchDir, path.join(stage, 'batch'));
+  return { stage, intent, intentText };
+}
+
+function completeCleanupStage(record, { removeBatch = true, removeManifest = false } = {}) {
+  const completion = {
+    schema: 1,
+    tool: 'continuity-prune-cleanup-complete',
+    batch: record.intent.batch,
+    manifestSha256: record.intent.manifestSha256,
+    intentSha256: crypto.createHash('sha256').update(record.intentText).digest('hex'),
+    batchIdentity: record.intent.batchIdentity,
+  };
+  fs.writeFileSync(path.join(record.stage, 'complete.json'), JSON.stringify(completion) + '\n');
+  const batch = path.join(record.stage, 'batch');
+  if (removeManifest && fs.existsSync(path.join(batch, 'manifest.json'))) fs.unlinkSync(path.join(batch, 'manifest.json'));
+  if (removeBatch) fs.rmSync(batch, { recursive: true, force: true });
+}
+
+function emptyCompleteBatch(rootDir, name, store) {
+  const directory = path.join(rootDir, name);
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, 'manifest.json'), JSON.stringify({
+    schema: 1,
+    tool: 'continuity-prune',
+    status: 'complete',
+    createdAt: new Date().toISOString(),
+    store,
+    policy: {},
+    sessions: [],
+  }));
+  return directory;
+}
+
+function completeBatchWithPayload(rootDir, name, store) {
+  const directory = path.join(rootDir, name);
+  const cwdHash = 'a'.repeat(20);
+  const sessionHash = 'b'.repeat(20);
+  const sessionDirectory = path.join(directory, cwdHash, sessionHash);
+  fs.mkdirSync(sessionDirectory, { recursive: true });
+  const payload = Buffer.from('quarantine payload');
+  fs.writeFileSync(path.join(sessionDirectory, 'payload.bin'), payload);
+  const files = [{
+    path: 'payload.bin',
+    size: payload.length,
+    symlink: false,
+    sha256: crypto.createHash('sha256').update(payload).digest('hex'),
+  }];
+  fs.writeFileSync(path.join(directory, 'manifest.json'), JSON.stringify({
+    schema: 1,
+    tool: 'continuity-prune',
+    status: 'complete',
+    createdAt: new Date().toISOString(),
+    store,
+    policy: {},
+    sessions: [{ cwdHash, sessionHash, files, mode: 'rename', phase: 'quarantined' }],
+  }));
+  return { directory, payload: path.join(sessionDirectory, 'payload.bin') };
+}
+
+test('进程退出后的 quarantine rename 与 recovery rename 均能按持久化意图恢复', () => {
+  const base = path.join(root, 'prune-process-exit-recovery-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 30 });
+  const item = session(store, base, 'c1c2c3c4-1111-4111-8111-111111111111', 'CRASH-RECOVERY', { days: 60 });
+  const pruneCrash = crashAfterRename(base, c.location(item).dir, 'quarantine-move-pending', ['prune', '--store', store, '--apply']);
+  assert.equal(pruneCrash.status, 86, pruneCrash.stderr);
+  assert.equal(pruneCrash.stdout, 'CRASH_AFTER_RENAME');
+  assert.equal(fs.existsSync(c.location(item).dir), false);
+  assert.deepEqual(c.listQuarantine(store).batches.map(batch => batch.status), ['inprogress']);
+
+  const firstRecovery = c.recoverQuarantine(store);
+  assert.equal(firstRecovery.errors.length, 0);
+  assert.equal(fs.existsSync(c.location(item).dir), true);
+  assert.equal(c.listQuarantine(store).batches[0].status, 'recovered');
+  const firstScope = path.join(c.location(item).dir, 'scope.json');
+  fs.writeFileSync(firstScope, JSON.stringify({ ...JSON.parse(fs.readFileSync(firstScope, 'utf8')), auto: false }));
+
+  const second = session(store, base, 'd1d2d3d4-2222-4222-8222-222222222222', 'CRASH-RESTORE', { days: 60 });
+  const applied = c.prune({ store, apply: true });
+  assert.equal(applied.deleted.length, 1);
+  const batch = JSON.parse(fs.readFileSync(path.join(applied.quarantineBatch, 'manifest.json'), 'utf8'));
+  batch.status = 'partial';
+  fs.writeFileSync(path.join(applied.quarantineBatch, 'manifest.json'), JSON.stringify(batch));
+  const secondEntry = batch.sessions.find(entry => entry.sessionHash === hashOf(second));
+  const quarantinedSession = path.join(applied.quarantineBatch, secondEntry.cwdHash, secondEntry.sessionHash);
+  const recoveryCrash = crashAfterRename(base, quarantinedSession, 'restore-rename-pending', ['prune', '--store', store, '--recover']);
+  assert.equal(recoveryCrash.status, 86, recoveryCrash.stderr);
+  assert.equal(recoveryCrash.stdout, 'CRASH_AFTER_RENAME');
+  assert.equal(fs.existsSync(c.location(second).dir), true);
+  const finalRecovery = c.recoverQuarantine(store);
+  assert.equal(finalRecovery.errors.length, 0, JSON.stringify(finalRecovery.errors));
+  assert.equal(finalRecovery.restored.some(entry => entry.sessionHash === hashOf(second)), true);
+  assert.equal(c.listQuarantine(store).batches[0].status, 'recovered');
+});
+
+test('cleanup intent 各阶段在恢复时可见并只复位完整批次', () => {
+  const base = path.join(root, 'prune-cleanup-stages-' + (++seq));
+  const store = path.join(base, 'store');
+  const rootDir = path.join(base, 'quarantine');
+  pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 10 });
+  fs.mkdirSync(rootDir, { recursive: true });
+
+  const preparedBatch = emptyCompleteBatch(rootDir, '20260101T000000Z-aaaaaa', store);
+  const prepared = cleanupStageForBatch(rootDir, preparedBatch, store, { detach: false });
+  const finishedBatch = emptyCompleteBatch(rootDir, '20260102T000000Z-bbbbbb', store);
+  const finished = cleanupStageForBatch(rootDir, finishedBatch, store);
+  completeCleanupStage(finished);
+  const completionPendingBatch = emptyCompleteBatch(rootDir, '20260103T000000Z-cccccc', store);
+  const completionPending = cleanupStageForBatch(rootDir, completionPendingBatch, store);
+  completeCleanupStage(completionPending, { removeBatch: false });
+  const pendingBatch = emptyCompleteBatch(rootDir, '20260104T000000Z-dddddd', store);
+  const pending = cleanupStageForBatch(rootDir, pendingBatch, store);
+  const unprovenBatch = emptyCompleteBatch(rootDir, '20260105T000000Z-eeeeee', store);
+  const unproven = cleanupStageForBatch(rootDir, unprovenBatch, store);
+  const externalBatch = path.join(rootDir, 'external-batch');
+  fs.renameSync(path.join(unproven.stage, 'batch'), externalBatch);
+
+  const listed = c.listQuarantine(store).batches;
+  assert.equal(listed.find(batch => batch.path === prepared.stage)?.status, 'cleanup-prepared');
+  assert.equal(listed.find(batch => batch.path === finished.stage)?.status, 'cleanup-finished');
+  assert.equal(listed.find(batch => batch.path === completionPending.stage)?.status, 'cleanup-finished');
+  assert.equal(listed.find(batch => batch.path === pending.stage)?.status, 'cleanup-pending');
+  assert.equal(listed.find(batch => batch.path === unproven.stage)?.status, 'cleanup-unverified');
+
+  const result = c.recoverQuarantine(store);
+  assert.equal(result.errors.length, 1, JSON.stringify(result.errors));
+  assert.equal(fs.existsSync(preparedBatch), true, 'prepared stage cleanup leaves the original batch intact');
+  assert.equal(fs.existsSync(finishedBatch), false, 'finished cleanup does not recreate a deleted batch');
+  assert.equal(fs.existsSync(completionPendingBatch), false, 'completion receipt safely finishes manifest removal after a crash');
+  assert.equal(fs.existsSync(pendingBatch), true, 'pending cleanup restores the full batch');
+  assert.equal(fs.existsSync(externalBatch), true, 'a batch moved externally without a completion receipt is preserved');
+  assert.equal(fs.existsSync(path.join(unproven.stage, 'intent.json')), true, 'unproven cleanup intent is retained for review');
+  for (const stage of [prepared.stage, finished.stage, completionPending.stage, pending.stage]) assert.equal(fs.existsSync(stage), false);
+});
+
+test('部分删除、坏 intent、额外成员与原路径冲突均可见且不被自动清理', () => {
+  const base = path.join(root, 'prune-cleanup-unsafe-stages-' + (++seq));
+  const store = path.join(base, 'store');
+  const rootDir = path.join(base, 'quarantine');
+  pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 10 });
+  fs.mkdirSync(rootDir, { recursive: true });
+
+  const partialSource = completeBatchWithPayload(rootDir, '20260101T000000Z-aaaaaa', store);
+  const partial = cleanupStageForBatch(rootDir, partialSource.directory, store);
+  fs.unlinkSync(path.join(partial.stage, 'batch', 'a'.repeat(20), 'b'.repeat(20), 'payload.bin'));
+
+  const badStage = fs.mkdtempSync(path.join(rootDir, '.cleanup-'));
+  fs.writeFileSync(path.join(badStage, 'intent.json'), '{invalid json');
+
+  const extraSource = emptyCompleteBatch(rootDir, '20260102T000000Z-bbbbbb', store);
+  const extra = cleanupStageForBatch(rootDir, extraSource, store);
+  fs.writeFileSync(path.join(extra.stage, 'extra.txt'), 'preserve');
+
+  const conflictSource = emptyCompleteBatch(rootDir, '20260103T000000Z-cccccc', store);
+  const conflict = cleanupStageForBatch(rootDir, conflictSource, store);
+  const replacement = emptyCompleteBatch(rootDir, path.basename(conflictSource), store);
+  fs.writeFileSync(path.join(replacement, 'sentinel.txt'), 'concurrent replacement');
+
+  const listed = c.listQuarantine(store).batches;
+  assert.equal(listed.find(batch => batch.path === partial.stage)?.status, 'cleanup-incomplete');
+  assert.equal(listed.find(batch => batch.path === badStage)?.status, 'cleanup-unverified');
+  assert.equal(listed.find(batch => batch.path === extra.stage)?.status, 'cleanup-unverified');
+  assert.equal(listed.find(batch => batch.path === conflict.stage)?.status, 'cleanup-conflict');
+
+  const before = [partial.stage, badStage, extra.stage, conflict.stage].map(snapshot);
+  const result = c.recoverQuarantine(store);
+  assert.equal(result.errors.length, 4);
+  assert.deepEqual([partial.stage, badStage, extra.stage, conflict.stage].map(snapshot), before);
+  assert.equal(fs.existsSync(path.join(replacement, 'sentinel.txt')), true);
+  assert.equal(fs.existsSync(path.join(conflict.stage, 'batch', 'manifest.json')), true);
+});
+
+test('cleanup 恢复前 quarantine root 被替换时不操作替换目录', () => {
+  const base = path.join(root, 'prune-cleanup-root-replacement-' + (++seq));
+  const store = path.join(base, 'store');
+  const rootDir = path.join(base, 'quarantine');
+  const parkedRoot = path.join(base, 'quarantine-original');
+  pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 10 });
+  fs.mkdirSync(rootDir, { recursive: true });
+  const batch = emptyCompleteBatch(rootDir, '20260101T000000Z-aaaaaa', store);
+  const stage = cleanupStageForBatch(rootDir, batch, store);
+  const sentinel = path.join(base, 'replacement-sentinel.txt');
+  fs.writeFileSync(sentinel, 'preserve replacement root');
+  const originalSpawnSync = childProcess.spawnSync;
+  let replaced = false;
+  childProcess.spawnSync = function(command, args, options) {
+    let request;
+    try { request = JSON.parse(options?.input); } catch {}
+    if (!replaced && request?.action === 'restore') {
+      replaced = true;
+      fs.renameSync(rootDir, parkedRoot);
+      fs.mkdirSync(rootDir);
+      fs.writeFileSync(path.join(rootDir, 'sentinel.txt'), fs.readFileSync(sentinel));
+    }
+    return originalSpawnSync.call(this, command, args, options);
+  };
+  let result;
+  try { result = c.recoverQuarantine(store); }
+  finally { childProcess.spawnSync = originalSpawnSync; }
+
+  assert.equal(replaced, true);
+  assert.equal(result.errors.length, 1);
+  assert.equal(result.errors[0].code, 'ROOT_CHANGED');
+  assert.equal(fs.readFileSync(path.join(rootDir, 'sentinel.txt'), 'utf8'), 'preserve replacement root');
+  assert.equal(fs.existsSync(path.join(parkedRoot, path.basename(stage.stage), 'batch', 'manifest.json')), true);
+});
+
+test('cleanup 恢复在清单核验后发现 quarantine root 被替换时保留两边数据', () => {
+  const base = path.join(root, 'prune-cleanup-root-replacement-after-inventory-' + (++seq));
+  const store = path.join(base, 'store');
+  const rootDir = path.join(base, 'quarantine');
+  const parkedRoot = path.join(base, 'quarantine-original');
+  pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 10 });
+  fs.mkdirSync(rootDir, { recursive: true });
+  const source = completeBatchWithPayload(rootDir, '20260101T000000Z-aaaaaa', store);
+  const stage = cleanupStageForBatch(rootDir, source.directory, store);
+  const originalSpawnSync = childProcess.spawnSync;
+  let replaced = false;
+  childProcess.spawnSync = function(command, args, options) {
+    let request;
+    try { request = JSON.parse(options?.input); } catch {}
+    if (!replaced && request?.action === 'restore') {
+      replaced = true;
+      fs.renameSync(rootDir, parkedRoot);
+      fs.mkdirSync(rootDir);
+      fs.writeFileSync(path.join(rootDir, 'sentinel.txt'), 'replacement root');
+    }
+    return originalSpawnSync.call(this, command, args, options);
+  };
+  let result;
+  try { result = c.recoverQuarantine(store); }
+  finally { childProcess.spawnSync = originalSpawnSync; }
+
+  assert.equal(replaced, true);
+  assert.equal(result.errors.length, 1);
+  assert.equal(result.errors[0].code, 'ROOT_CHANGED');
+  assert.equal(fs.readFileSync(path.join(rootDir, 'sentinel.txt'), 'utf8'), 'replacement root');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(parkedRoot, path.basename(stage.stage), 'batch', 'manifest.json'), 'utf8')).tool,
+    'continuity-prune');
+  assert.equal(fs.readFileSync(path.join(parkedRoot, path.basename(stage.stage), 'batch', 'a'.repeat(20), 'b'.repeat(20), 'payload.bin'), 'utf8'), 'quarantine payload');
+  assert.equal(fs.readFileSync(path.join(parkedRoot, path.basename(stage.stage), 'intent.json'), 'utf8'), stage.intentText);
+});
+
+test('cleanup 恢复检查目标后遇到并发创建时保留目标和隔离批次', () => {
+  const base = path.join(root, 'prune-cleanup-destination-race-' + (++seq));
+  const store = path.join(base, 'store');
+  const rootDir = path.join(base, 'quarantine');
+  pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 10 });
+  fs.mkdirSync(rootDir, { recursive: true });
+  const source = completeBatchWithPayload(rootDir, '20260101T000000Z-aaaaaa', store);
+  const stage = cleanupStageForBatch(rootDir, source.directory, store);
+  const destination = path.join(rootDir, path.basename(source.directory));
+  const previousHook = process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK;
+  process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK = 'create-destination';
+  let result;
+  try { result = c.recoverQuarantine(store); }
+  finally {
+    if (previousHook === undefined) delete process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK;
+    else process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK = previousHook;
+  }
+
+  assert.equal(result.errors.length, 1);
+  assert.equal(result.errors[0].code, 'BATCH_DESTINATION_EXISTS');
+  assert.equal(fs.readFileSync(path.join(destination, 'concurrent-sentinel.txt'), 'utf8'), 'preserve');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(stage.stage, 'batch', 'manifest.json'), 'utf8')).tool,
+    'continuity-prune');
+  assert.equal(fs.readFileSync(path.join(stage.stage, 'batch', 'a'.repeat(20), 'b'.repeat(20), 'payload.bin'), 'utf8'), 'quarantine payload');
+  assert.equal(fs.readFileSync(path.join(stage.stage, 'intent.json'), 'utf8'), stage.intentText);
+});
+
+test('cleanup 恢复 inventory 后发现 batch 目录被替换时保留原批次和替换目录', () => {
+  const base = path.join(root, 'prune-cleanup-batch-replacement-' + (++seq));
+  const store = path.join(base, 'store');
+  const rootDir = path.join(base, 'quarantine');
+  pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 10 });
+  fs.mkdirSync(rootDir, { recursive: true });
+  const source = completeBatchWithPayload(rootDir, '20260101T000000Z-aaaaaa', store);
+  const stage = cleanupStageForBatch(rootDir, source.directory, store);
+  const previousHook = process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK;
+  process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK = 'replace-batch-after-inventory';
+  let result;
+  try { result = c.recoverQuarantine(store); }
+  finally {
+    if (previousHook === undefined) delete process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK;
+    else process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK = previousHook;
+  }
+
+  assert.equal(result.errors.length, 1, JSON.stringify(result.errors));
+  const retainedStage = stage.stage;
+  const originalBatch = path.join(retainedStage, 'batch.original');
+  const replacementBatch = path.join(retainedStage, 'batch');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(originalBatch, 'manifest.json'), 'utf8')).tool, 'continuity-prune');
+  assert.equal(fs.readFileSync(path.join(originalBatch, 'a'.repeat(20), 'b'.repeat(20), 'payload.bin'), 'utf8'), 'quarantine payload');
+  assert.equal(fs.readFileSync(path.join(replacementBatch, 'concurrent-sentinel.txt'), 'utf8'), 'preserve replacement batch');
+  assert.equal(fs.existsSync(path.join(rootDir, path.basename(source.directory))), false);
+});
+
+test('cleanup 恢复期间打开的 root 句柄阻止 quarantine root rename', { skip: process.platform !== 'win32' }, () => {
+  const base = path.join(root, 'prune-cleanup-root-handle-race-' + (++seq));
+  const store = path.join(base, 'store');
+  const rootDir = path.join(base, 'quarantine');
+  const parkedRoot = path.join(base, 'quarantine-original');
+  pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 10 });
+  fs.mkdirSync(rootDir, { recursive: true });
+  const source = completeBatchWithPayload(rootDir, '20260101T000000Z-aaaaaa', store);
+  const stage = cleanupStageForBatch(rootDir, source.directory, store);
+  const previousHook = process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK;
+  process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK = 'replace-root-after-open';
+  let result;
+  try { result = c.recoverQuarantine(store); }
+  finally {
+    if (previousHook === undefined) delete process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK;
+    else process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK = previousHook;
+  }
+
+  assert.equal(process.platform, 'win32', 'the Windows handle-sharing contract is platform-specific');
+  assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
+  assert.equal(fs.existsSync(parkedRoot), false);
+  assert.equal(fs.existsSync(rootDir + '.continuity-rename-probe'), false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(rootDir, path.basename(source.directory), 'manifest.json'), 'utf8')).tool,
+    'continuity-prune');
+  assert.equal(fs.existsSync(stage.stage), false);
+});
+
+test('cleanup recovery helper catches batch replacement after source identity check', { skip: !['win32', 'linux'].includes(process.platform) }, () => {
+  const base = path.join(root, 'prune-cleanup-batch-replacement-after-open-' + (++seq));
+  const store = path.join(base, 'store');
+  const rootDir = path.join(base, 'quarantine');
+  pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 10 });
+  fs.mkdirSync(rootDir, { recursive: true });
+  const source = completeBatchWithPayload(rootDir, '20260101T000000Z-aaaaaa', store);
+  const stage = cleanupStageForBatch(rootDir, source.directory, store);
+  const previousHook = process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK;
+  process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK = 'replace-batch-after-source-verify';
+  let result;
+  try { result = c.recoverQuarantine(store); }
+  finally {
+    if (previousHook === undefined) delete process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK;
+    else process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK = previousHook;
+  }
+
+  assert.deepEqual(result.errors.map(error => error.code), ['BATCH_CHANGED'], JSON.stringify(result.errors));
+  const formalBatch = path.join(rootDir, path.basename(source.directory));
+  assert.equal(fs.existsSync(path.join(formalBatch, 'concurrent-sentinel.txt')), false,
+    'a replacement batch must never remain at the formal quarantine batch path');
+  let originalBatch;
+  if (process.platform === 'win32') {
+    originalBatch = formalBatch;
+    assert.equal(fs.existsSync(path.join(stage.stage, 'batch', 'concurrent-sentinel.txt')), true,
+      'the replacement remains in the retained cleanup stage');
+  } else {
+    originalBatch = path.join(stage.stage, 'batch.original');
+    const replacementName = fs.readdirSync(stage.stage).find(name => name.startsWith('batch.replacement-'));
+    assert.ok(replacementName, 'the replacement is moved out of the formal batch path into a conflict entry');
+    assert.equal(fs.readFileSync(path.join(stage.stage, replacementName, 'concurrent-sentinel.txt'), 'utf8'),
+      'preserve replacement batch');
+    assert.equal(fs.existsSync(formalBatch), false);
+  }
+  assert.equal(JSON.parse(fs.readFileSync(path.join(originalBatch, 'manifest.json'), 'utf8')).tool, 'continuity-prune');
+  assert.equal(fs.readFileSync(path.join(originalBatch, 'a'.repeat(20), 'b'.repeat(20), 'payload.bin'), 'utf8'), 'quarantine payload');
+});
+
+test('Linux cleanup helper keeps the opened root directory separate from a replacement path', { skip: process.platform !== 'linux' }, () => {
+  const base = path.join(root, 'prune-cleanup-linux-root-dirfd-' + (++seq));
+  const store = path.join(base, 'store');
+  const rootDir = path.join(base, 'quarantine');
+  const parkedRoot = path.join(base, 'quarantine-original');
+  pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 10 });
+  fs.mkdirSync(rootDir, { recursive: true });
+  const source = completeBatchWithPayload(rootDir, '20260101T000000Z-aaaaaa', store);
+  const stage = cleanupStageForBatch(rootDir, source.directory, store);
+  const previousHook = process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK;
+  process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK = 'replace-root-after-open';
+  let result;
+  try { result = c.recoverQuarantine(store); }
+  finally {
+    if (previousHook === undefined) delete process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK;
+    else process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK = previousHook;
+  }
+
+  assert.deepEqual(result.errors.map(error => error.code), ['ROOT_CHANGED'], JSON.stringify(result.errors));
+  assert.equal(fs.readFileSync(path.join(rootDir, 'sentinel.txt'), 'utf8'), 'replacement root');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(parkedRoot, path.basename(stage.stage), 'batch', 'manifest.json'), 'utf8')).tool,
+    'continuity-prune');
+  assert.deepEqual(fs.readFileSync(path.join(parkedRoot, path.basename(stage.stage), 'batch', 'a'.repeat(20), 'b'.repeat(20), 'payload.bin')),
+    Buffer.from('quarantine payload'));
+});
+
+test('Linux cleanup helper maps a replaced stage path to STAGE_CHANGED and preserves its contents', { skip: process.platform !== 'linux' }, () => {
+  const base = path.join(root, 'prune-cleanup-linux-stage-race-' + (++seq));
+  const store = path.join(base, 'store');
+  const rootDir = path.join(base, 'quarantine');
+  pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 10 });
+  fs.mkdirSync(rootDir, { recursive: true });
+  const source = completeBatchWithPayload(rootDir, '20260101T000000Z-aaaaaa', store);
+  const stage = cleanupStageForBatch(rootDir, source.directory, store);
+  const parkedStage = stage.stage + '.continuity-original';
+  const originalSpawnSync = childProcess.spawnSync;
+  let replaced = false;
+  childProcess.spawnSync = function(command, args, options) {
+    let request;
+    try { request = JSON.parse(options?.input); } catch {}
+    if (!replaced && request?.action === 'restore') {
+      replaced = true;
+      fs.renameSync(stage.stage, parkedStage);
+      fs.mkdirSync(stage.stage);
+    }
+    return originalSpawnSync.call(this, command, args, options);
+  };
+  let result;
+  try { result = c.recoverQuarantine(store); }
+  finally { childProcess.spawnSync = originalSpawnSync; }
+
+  assert.equal(replaced, true);
+  assert.deepEqual(result.errors.map(error => error.code), ['STAGE_CHANGED'], JSON.stringify(result.errors));
+  assert.equal(fs.readFileSync(path.join(parkedStage, 'batch', 'manifest.json'), 'utf8').includes('continuity-prune'), true);
+  assert.deepEqual(fs.readFileSync(path.join(parkedStage, 'batch', 'a'.repeat(20), 'b'.repeat(20), 'payload.bin')),
+    Buffer.from('quarantine payload'));
+  assert.equal(fs.readdirSync(stage.stage).length, 0, 'the replacement stage remains untouched');
+  assert.equal(fs.existsSync(path.join(rootDir, path.basename(source.directory))), false);
+});
+
+test('Linux cleanup helper maps source disappearance after identity verification to BATCH_CHANGED', { skip: process.platform !== 'linux' }, () => {
+  const base = path.join(root, 'prune-cleanup-linux-source-race-' + (++seq));
+  const store = path.join(base, 'store');
+  const rootDir = path.join(base, 'quarantine');
+  pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 10 });
+  fs.mkdirSync(rootDir, { recursive: true });
+  const source = completeBatchWithPayload(rootDir, '20260101T000000Z-aaaaaa', store);
+  const stage = cleanupStageForBatch(rootDir, source.directory, store);
+  const previousHook = process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK;
+  process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK = 'remove-batch-after-source-verify';
+  let result;
+  try { result = c.recoverQuarantine(store); }
+  finally {
+    if (previousHook === undefined) delete process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK;
+    else process.env.CONTINUITY_TEST_CLEANUP_RESTORE_HOOK = previousHook;
+  }
+
+  assert.deepEqual(result.errors.map(error => error.code), ['BATCH_CHANGED'], JSON.stringify(result.errors));
+  assert.equal(fs.existsSync(path.join(rootDir, path.basename(source.directory))), false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(stage.stage, 'batch.original', 'manifest.json'), 'utf8')).tool,
+    'continuity-prune');
+  assert.deepEqual(fs.readFileSync(path.join(stage.stage, 'batch.original', 'a'.repeat(20), 'b'.repeat(20), 'payload.bin')),
+    Buffer.from('quarantine payload'));
+});
+
+test('清理批次 rename 后进程退出会留下可见 intent 并在 recovery 中复位', () => {
+  const base = path.join(root, 'prune-cleanup-process-exit-' + (++seq));
+  const store = path.join(base, 'store');
+  const rootDir = path.join(base, 'quarantine');
+  pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 3, quarantineDays: 7 });
+  fs.mkdirSync(rootDir, { recursive: true });
+  const names = [
+    '20260101T000000Z-aaaaaa',
+    '20260102T000000Z-bbbbbb',
+    '20260103T000000Z-cccccc',
+    '20260104T000000Z-dddddd',
+  ];
+  const batches = names.map(name => emptyCompleteBatch(rootDir, name, store));
+  const preload = crashCleanupAfterMove(base);
+  const crash = spawnSync(process.execPath, ['--require', preload, script, 'prune', '--store', store, '--apply'], {
+    encoding: 'utf8', windowsHide: true,
+  });
+  assert.equal(crash.status, 86, crash.stderr);
+  assert.equal(crash.stdout, 'CLEANUP_MOVE_DONE');
+  const stages = c.listQuarantine(store).batches.filter(batch => batch.name.startsWith('.cleanup-'));
+  assert.equal(stages.length, 1);
+  assert.equal(stages[0].status, 'cleanup-pending');
+  const result = c.recoverQuarantine(store);
+  assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
+  assert.equal(fs.existsSync(batches[0]), true, 'the detached batch is restored to its original path');
+  assert.equal(fs.readdirSync(rootDir).some(name => name.startsWith('.cleanup-')), false);
+});
+
+function withDirectoryRemovalFault(directory, beforeRemoval, run) {
+  const rm = fs.rmSync;
+  const spawn = childProcess.spawnSync;
+  let hits = 0;
+  const isTarget = value => path.resolve(String(value)) === path.resolve(directory);
+  fs.rmSync = function(target, ...args) {
+    if (isTarget(target)) {
+      hits++;
+      beforeRemoval();
+      fs.unlinkSync(path.join(directory, 'payload.bin'));
+      throw Object.assign(new Error('fixture partial source removal denied'), { code: 'EACCES' });
+    }
+    return rm.call(this, target, ...args);
+  };
+  childProcess.spawnSync = function(command, args, options) {
+    let request;
+    try { request = JSON.parse(options?.input); } catch {}
+    if (request?.action === 'verified-tree-remove' && isTarget(request.root)) {
+      hits++;
+      beforeRemoval();
+      args = [...args];
+      const index = args.indexOf('-EncodedCommand') + 1;
+      const script = Buffer.from(args[index], 'base64').toString('utf16le');
+      const marker = 'handles[i] = IntPtr.Zero;';
+      assert.equal(script.split(marker).length, 2, 'fault must bind the native post-delete seam');
+      const injected = script.replace(marker, marker
+        + '\n        if (paths[i].EndsWith("payload.bin", StringComparison.OrdinalIgnoreCase)) throw new IOException("fixture partial source removal denied");');
+      args[index] = Buffer.from(injected, 'utf16le').toString('base64');
+    }
+    return spawn.call(this, command, args, options);
+  };
+  try { return { value: run(), hits: () => hits }; }
+  finally { fs.rmSync = rm; childProcess.spawnSync = spawn; }
+}
+
+function withVerifiedRemovalHook(directory, beforeRemoval, editScript, run) {
+  const spawn = childProcess.spawnSync;
+  let hits = 0;
+  let nativeResult = null;
+  const isTarget = value => path.resolve(String(value)) === path.resolve(directory);
+  childProcess.spawnSync = function(command, args, options) {
+    let request;
+    try { request = JSON.parse(options?.input); } catch {}
+    if (request?.action === 'verified-tree-remove' && isTarget(request.root)) {
+      hits++;
+      beforeRemoval(request);
+      args = [...args];
+      const index = args.indexOf('-EncodedCommand') + 1;
+      const script = Buffer.from(args[index], 'base64').toString('utf16le');
+      args[index] = Buffer.from(editScript(script), 'utf16le').toString('base64');
+      nativeResult = spawn.call(this, command, args, options);
+      return nativeResult;
+    }
+    return spawn.call(this, command, args, options);
+  };
+  try { return { value: run(), hits: () => hits, nativeResult: () => nativeResult }; }
+  finally { childProcess.spawnSync = spawn; }
+}
+
 for (const [label, fault] of [
   ['截断 1 字节', dest => fs.writeFileSync(path.join(dest, 'payload.bin'), Buffer.alloc(4095, 7))],
   ['大小相同但内容不同', dest => fs.writeFileSync(path.join(dest, 'payload.bin'), Buffer.alloc(4096, 9))],
@@ -639,6 +1441,67 @@ test('T-04 正常跨设备复制逐文件核字节通过后删源并记 mode:cop
     assert.equal(moved.length, file.size);
     if (file.sha256) assert.equal(crypto.createHash('sha256').update(moved).digest('hex'), file.sha256);
   }
+});
+
+test('T-04 restore-rename-pending 在完整 EXDEV 副本已落盘后可重试收敛', () => {
+  const base = path.join(root, 'prune-copy-recovery-window-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 30 });
+  const session = payloadSession(store, base, 'a1b2c3d4-8888-4888-8888-888888888888', 'COPY-RECOVERY-WINDOW', 60);
+  const applied = withCrossDevice(session.dir, null, () => c.prune({ store, apply: true }));
+  // The source was selected by prune and is now the quarantined session.
+  assert.equal(applied.value.errors.length, 0);
+  const manifestFile = path.join(applied.value.quarantineBatch, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  const item = manifest.sessions[0];
+  const source = path.join(applied.value.quarantineBatch, item.cwdHash, item.sessionHash);
+  const target = path.join(store, item.cwdHash, item.sessionHash);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.cpSync(source, target, { recursive: true });
+  item.phase = 'restore-rename-pending';
+  item.restoreMode = 'rename';
+  manifest.status = 'partial';
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+
+  const recovered = c.recoverQuarantine(store);
+  assert.deepEqual(recovered.errors, [], JSON.stringify(recovered));
+  assert.equal(recovered.restored.length, 1);
+  assert.equal(fs.existsSync(source), false, '完整目标已存在时应清理旧副本');
+  const finalManifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  assert.equal(finalManifest.sessions[0].phase, 'restored');
+  assert.equal(finalManifest.sessions[0].restoreMode, 'copy');
+});
+
+test('T-04 atomic manifest rename 前进程退出后批次保持可见并可恢复', () => {
+  const base = path.join(root, 'prune-manifest-temp-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 30 });
+  const session = payloadSession(store, base, 'a1b2c3d4-9999-4999-8999-999999999999', 'MANIFEST-TEMP', 60);
+  const applied = c.prune({ store, apply: true });
+  const manifestFile = path.join(applied.quarantineBatch, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  const item = manifest.sessions[0];
+  const source = path.join(applied.quarantineBatch, item.cwdHash, item.sessionHash);
+  const target = session.dir;
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.cpSync(source, target, { recursive: true });
+  manifest.status = 'partial';
+  item.phase = 'restore-rename-pending';
+  item.restoreMode = 'rename';
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+
+  const crash = crashBeforeManifestRename(base, store);
+  assert.equal(crash.status, 86, crash.stderr);
+  assert.equal(crash.stdout, 'CRASH_BEFORE_MANIFEST_RENAME');
+  assert.equal(fs.existsSync(source), false, 'recovery must have completed the verified source cleanup');
+  assert.equal(fs.readdirSync(applied.quarantineBatch).some(name => /^manifest\.json\..+\.tmp$/.test(name)), true);
+  const listed = c.listQuarantine(store);
+  assert.equal(listed.batches.some(batch => batch.name === path.basename(applied.quarantineBatch)), true);
+
+  const recovered = c.recoverQuarantine(store);
+  assert.deepEqual(recovered.errors, [], JSON.stringify(recovered));
+  assert.equal(recovered.restored.length, 1);
+  assert.equal(c.listQuarantine(store).batches[0].status, 'recovered');
 });
 
 test('T-04 同设备仍走 rename 快路径，行为与改动前一致', () => {
@@ -690,29 +1553,16 @@ test('T-04 跨设备部分删源失败仍保留可见批次并恢复同批成功
   pruneConfig(store, { retentionDays: 30 });
   const successful = payloadSession(store, base, 'a1b2c3d4-4444-4444-8444-444444444444', 'MOVED-OK', 70);
   const failed = payloadSession(store, base, 'a1b2c3d4-5555-4555-8555-555555555555', 'REMOVE-FAIL', 60);
-  const originalRm = fs.rmSync;
-  let removalFaults = 0;
   let recordedBeforeRemoval = false;
-  let applied;
-  try {
-    fs.rmSync = function(directory, ...args) {
-      if (path.resolve(String(directory)) === failed.dir) {
-        removalFaults += 1;
-        const quarantine = path.join(base, 'quarantine');
-        const batch = fs.readdirSync(quarantine)[0];
-        const pending = JSON.parse(fs.readFileSync(path.join(quarantine, batch, 'manifest.json'), 'utf8'));
-        recordedBeforeRemoval = pending.sessions.some(item => item.sessionHash === hashOf(failed.o)
-          && item.phase === 'source-remove-pending' && item.files.some(file => file.path === 'payload.bin'));
-        fs.unlinkSync(failed.payload);
-        const error = new Error('partial source removal denied');
-        error.code = 'EACCES';
-        throw error;
-      }
-      return originalRm.call(this, directory, ...args);
-    };
-    applied = withCrossDevice(failed.dir, null, () => c.prune({ store, apply: true })).value;
-  } finally { fs.rmSync = originalRm; }
-  assert.equal(removalFaults, 1);
+  const removal = withDirectoryRemovalFault(failed.dir, () => {
+    const quarantine = path.join(base, 'quarantine');
+    const batch = fs.readdirSync(quarantine)[0];
+    const pending = JSON.parse(fs.readFileSync(path.join(quarantine, batch, 'manifest.json'), 'utf8'));
+    recordedBeforeRemoval = pending.sessions.some(item => item.sessionHash === hashOf(failed.o)
+      && item.phase === 'source-remove-pending' && item.files.some(file => file.path === 'payload.bin'));
+  }, () => withCrossDevice(failed.dir, null, () => c.prune({ store, apply: true })).value);
+  const applied = removal.value;
+  assert.equal(removal.hits(), 1);
   assert.equal(recordedBeforeRemoval, true, 'full inventory and pending phase must be durable before source removal');
   assert.equal(applied.errors.length, 1);
   assert.equal(applied.deleted.length, 1);
@@ -738,6 +1588,188 @@ test('T-04 跨设备部分删源失败仍保留可见批次并恢复同批成功
   assert.equal(fs.readFileSync(successful.payload).equals(Buffer.alloc(4096, 7)), true);
   assert.equal(fs.readFileSync(preservedPayload).equals(Buffer.alloc(4096, 7)), true);
   assert.equal(c.listQuarantine(store).batches[0].status, 'partial');
+});
+
+test('T-04 rename 后目标被替换时不把替换目录回滚到原会话路径', () => {
+  const base = path.join(root, 'prune-rename-destination-replaced-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 30 });
+  const { dir } = payloadSession(store, base, 'a1b2c3d4-7777-4777-8777-777777777777', 'RENAME-REPLACED', 60);
+  const parked = path.join(base, 'original-session');
+  const victim = path.join(base, 'concurrent-directory');
+  fs.mkdirSync(victim);
+  fs.writeFileSync(path.join(victim, 'sentinel.txt'), 'preserve concurrent directory');
+  const rename = fs.renameSync;
+  let destination;
+  let applied;
+  try {
+    fs.renameSync = function(from, to) {
+      const result = rename.apply(this, arguments);
+      if (!destination && path.resolve(String(from)) === dir) {
+        destination = String(to);
+        rename.call(fs, to, parked);
+        rename.call(fs, victim, to);
+      }
+      return result;
+    };
+    applied = c.prune({ store, apply: true });
+  } finally { fs.renameSync = rename; }
+  assert.ok(destination, 'replacement must occur after the actual source rename');
+  assert.deepEqual(applied.errors.map(error => error.code), ['QUARANTINE_COPY_VERIFY_FAILED']);
+  assert.equal(applied.deleted.length, 0);
+  assert.equal(fs.existsSync(dir), false, 'a replaced destination must never be renamed back into the store');
+  assert.equal(fs.readFileSync(path.join(destination, 'sentinel.txt'), 'utf8'), 'preserve concurrent directory');
+  assert.deepEqual(fs.readFileSync(path.join(parked, 'payload.bin')), Buffer.alloc(4096, 7));
+});
+
+test('T-04 recovery 跨设备部分删源失败后批次仍可列出并能核对完整恢复目标', () => {
+  const base = path.join(root, 'recover-copy-partial-remove-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 30 });
+  const { dir, payload } = payloadSession(store, base, 'a1b2c3d4-8888-4888-8888-888888888888', 'RECOVER-PARTIAL', 60);
+  const applied = c.prune({ store, apply: true });
+  const manifestFile = path.join(applied.quarantineBatch, 'manifest.json');
+  const manifest = readManifest(applied);
+  manifest.status = 'incomplete';
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+  const item = manifest.sessions[0];
+  const source = path.join(applied.quarantineBatch, item.cwdHash, item.sessionHash);
+  let pendingRecorded = false;
+  const removal = withDirectoryRemovalFault(source, () => {
+    pendingRecorded = JSON.parse(fs.readFileSync(manifestFile, 'utf8')).sessions[0].phase === 'restore-remove-pending';
+  }, () => withCrossDevice(source, null, () => c.recoverQuarantine(store)).value);
+  const first = removal.value;
+  assert.equal(removal.hits(), 1, 'fault must reach the recovery source-removal boundary');
+  assert.equal(pendingRecorded, true, 'restore intent must be durable before removing any quarantine bytes');
+  assert.equal(first.errors.length, 1);
+  assert.equal(first.restored.length, 0);
+  assert.equal(fs.existsSync(dir), true);
+  assert.deepEqual(fs.readFileSync(payload), Buffer.alloc(4096, 7));
+  const interrupted = readManifest(applied);
+  assert.equal(interrupted.sessions[0].phase, 'restore-remove-pending');
+  assert.ok(interrupted.sessions[0].restoreCleanupPendingAt);
+  assert.equal(c.listQuarantine(store).batches.length, 1, 'partial recovery must remain visible');
+  const second = c.recoverQuarantine(store);
+  assert.equal(second.restored.length, 1, JSON.stringify(second));
+  assert.deepEqual(second.errors, [], JSON.stringify(second));
+  assert.deepEqual(fs.readFileSync(payload), Buffer.alloc(4096, 7));
+  assert.equal(c.listQuarantine(store).batches[0].status, 'partial');
+});
+
+test('T-04 旧 schema-1 已恢复批次没有 phase 时仍可核对和列出', () => {
+  for (const status of ['partial', 'recovered']) {
+    const base = path.join(root, 'recover-legacy-phase-' + status + '-' + (++seq));
+    const store = path.join(base, 'store');
+    pruneConfig(store, { retentionDays: 30 });
+    const { o } = payloadSession(store, base, 'a1b2c3d4-9999-4999-8999-999999999999', 'LEGACY-RESTORED', 60);
+    const applied = c.prune({ store, apply: true });
+    const manifestFile = path.join(applied.quarantineBatch, 'manifest.json');
+    const manifest = readManifest(applied);
+    const item = manifest.sessions[0];
+    const quarantineSource = path.join(applied.quarantineBatch, item.cwdHash, item.sessionHash);
+    const restoredTarget = c.location(o).dir;
+    fs.cpSync(quarantineSource, restoredTarget, { recursive: true, errorOnExist: true });
+    fs.rmSync(quarantineSource, { recursive: true });
+    manifest.status = status;
+    item.restoredAt = new Date().toISOString();
+    delete item.phase;
+    delete item.restoreMode;
+    delete item.restoreCleanupPendingAt;
+    fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+
+    const listed = c.listQuarantine(store);
+    assert.equal(listed.batches.length, 1, status + ' legacy manifest must remain visible');
+    assert.equal(listed.batches[0].status, status);
+    if (status === 'partial') {
+      const recovered = c.recoverQuarantine(store);
+      assert.equal(recovered.restored.length, 1, JSON.stringify(recovered));
+      assert.deepEqual(recovered.errors, []);
+      assert.equal(c.listQuarantine(store).batches[0].status, 'recovered');
+    }
+  }
+});
+
+test('T-04 Windows 删源前根路径被替换时保留并发目录和隔离副本', { skip: process.platform !== 'win32' }, () => {
+  const base = path.join(root, 'prune-handle-root-replaced-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 30 });
+  const { dir } = payloadSession(store, base, 'a1b2c3d4-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'ROOT-REPLACED', 60);
+  const parked = path.join(base, 'original-session');
+  const victim = path.join(base, 'concurrent-directory');
+  fs.mkdirSync(victim);
+  fs.writeFileSync(path.join(victim, 'sentinel.txt'), 'preserve concurrent directory');
+  const rename = fs.renameSync;
+  const removal = withVerifiedRemovalHook(dir, () => {
+    rename.call(fs, dir, parked);
+    rename.call(fs, victim, dir);
+  }, script => script, () => withCrossDevice(dir, null, () => c.prune({ store, apply: true })).value);
+  const applied = removal.value;
+  assert.equal(removal.hits(), 1, 'race must land after inventory creation and before the native handle opens');
+  assert.notEqual(removal.nativeResult().status, 0);
+  assert.deepEqual(applied.errors.map(error => error.code), ['VERIFIED_DIRECTORY_REMOVAL_FAILED']);
+  assert.equal(applied.deleted.length, 0);
+  assert.equal(fs.readFileSync(path.join(dir, 'sentinel.txt'), 'utf8'), 'preserve concurrent directory');
+  assert.deepEqual(fs.readFileSync(path.join(parked, 'payload.bin')), Buffer.alloc(4096, 7));
+  assert.equal(c.listQuarantine(store).batches.length, 1, 'the verified quarantine copy remains recoverable');
+  const recovery = c.recoverQuarantine(store);
+  assert.deepEqual(recovery.errors.map(error => error.code), ['PARTIAL_TARGET_CONFLICT']);
+  assert.equal(fs.readFileSync(path.join(dir, 'sentinel.txt'), 'utf8'), 'preserve concurrent directory');
+});
+
+test('T-04 Windows 打开并核验句柄后操作系统阻止根目录 rename', { skip: process.platform !== 'win32' }, () => {
+  const base = path.join(root, 'prune-handle-rename-blocked-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 30 });
+  const { dir, payload } = payloadSession(store, base, 'a1b2c3d4-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'HANDLE-RENAME', 60);
+  const probe = '// QODER_TREE_REMOVAL_READY';
+  const removal = withVerifiedRemovalHook(dir, () => {}, script => {
+    assert.equal(script.split(probe).length, 2, 'rename attempt must occur after native identity and content verification');
+    const injected = `
+      bool renameBlocked = false;
+      int renameError = 0;
+      try {
+        Directory.Move(root, root + ".rename-probe");
+      } catch (IOException error) {
+        renameBlocked = true;
+        renameError = error.HResult & 0xffff;
+      }
+      if (!renameBlocked) Directory.Move(root + ".rename-probe", root);
+      if (renameBlocked && (renameError == 5 || renameError == 32))
+        Console.Out.Write("REMOVE_RENAME_BLOCKED:" + renameError.ToString(System.Globalization.CultureInfo.InvariantCulture));
+      else Console.Out.Write("REMOVE_RENAME_ALLOWED");
+      if (System.Diagnostics.Process.GetCurrentProcess().Id > 0) throw new IOException("fixture stops before deletion");`;
+    return script.replace(probe, probe + injected);
+  }, () => withCrossDevice(dir, null, () => c.prune({ store, apply: true })).value);
+  const applied = removal.value;
+  assert.equal(removal.hits(), 1, 'native helper must reach the final deletion boundary');
+  assert.notEqual(removal.nativeResult().status, 0);
+  assert.match(removal.nativeResult().stdout, /REMOVE_RENAME_BLOCKED:(5|32)/,
+    JSON.stringify({ status: removal.nativeResult().status, stdout: removal.nativeResult().stdout, stderr: removal.nativeResult().stderr }));
+  assert.doesNotMatch(removal.nativeResult().stdout, /REMOVE_RENAME_ALLOWED/);
+  assert.deepEqual(applied.errors.map(error => error.code), ['VERIFIED_DIRECTORY_REMOVAL_FAILED']);
+  assert.equal(applied.deleted.length, 0);
+  assert.deepEqual(fs.readFileSync(payload), Buffer.alloc(4096, 7));
+  assert.equal(fs.existsSync(dir), true);
+  assert.equal(fs.existsSync(path.join(dir, 'scope.json')), true);
+});
+
+test('T-04 Windows 跨设备删源按链接句柄移除内部相对符号链接', { skip: process.platform !== 'win32' }, t => {
+  const base = path.join(root, 'prune-handle-symlink-' + (++seq));
+  const store = path.join(base, 'store');
+  pruneConfig(store, { retentionDays: 30 });
+  const { dir } = payloadSession(store, base, 'a1b2c3d4-cccc-4ccc-8ccc-cccccccccccc', 'INTERNAL-LINK', 60);
+  const link = path.join(dir, 'payload-link.bin');
+  try { fs.symlinkSync('payload.bin', link, 'file'); }
+  catch { t.skip('Windows policy does not permit this symlink fixture'); return; }
+  const applied = withCrossDevice(dir, null, () => c.prune({ store, apply: true })).value;
+  assert.deepEqual(applied.errors, []);
+  assert.equal(applied.deleted.length, 1);
+  assert.equal(fs.existsSync(dir), false);
+  const manifest = readManifest(applied);
+  const item = manifest.sessions[0];
+  const archivedLink = path.join(applied.quarantineBatch, item.cwdHash, item.sessionHash, 'payload-link.bin');
+  assert.equal(fs.lstatSync(archivedLink).isSymbolicLink(), true);
+  assert.equal(fs.readlinkSync(archivedLink), 'payload.bin');
 });
 
 // ---- T-05：缓存键与活动判定纳入 WAL sidecar ----

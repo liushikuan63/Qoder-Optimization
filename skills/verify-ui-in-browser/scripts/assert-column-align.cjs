@@ -14,6 +14,7 @@ const {
   MAX_ROW_HEIGHT,
   isRecord,
   finiteMetric,
+  sameFilePath,
   validateCoverageContract,
   compareCoverage,
   finishCoverage,
@@ -763,7 +764,7 @@ function parseArgs(args) {
   }
   if (!file) throw new Error('measure file is required');
   if (parsed.expectPass && parsed.expectFail) throw new Error('--expect-pass and --expect-fail are mutually exclusive');
-  if (coverageFile && path.resolve(coverageFile) === path.resolve(file)) {
+  if (coverageFile && sameFilePath(coverageFile, file)) {
     throw new Error('measure and --coverage-file must be separate files');
   }
   return { ...parsed, file, coverageFile };

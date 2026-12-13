@@ -10,7 +10,7 @@ function memoryArchiveFor(root) {
   const name = 'qoder-memory-export-generic.tar.gz';
   const entries = new Map(archiveEntries(name, fs.readFileSync(path.join(root, name))).map(e => [e.name, e.data]));
   entries.set('scripts/import-memory.sh', Buffer.from('#!/bin/bash\nset -euo pipefail\nSCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"\nexec node "$SCRIPT_DIR/import-memory.cjs" "$@"\n'));
-  for (const file of ['import-memory.cjs', 'archive-entries.cjs', 'client-root.js', 'capability-roots.cjs', 'memory-risk.cjs', 'secret-patterns.cjs']) entries.set('scripts/' + file, fs.readFileSync(path.join(root, 'scripts', file)));
+  for (const file of ['import-memory.cjs', 'archive-entries.cjs', 'client-root.js', 'capability-roots.cjs', 'continuity-store-lock.cjs', 'memory-risk.cjs', 'secret-patterns.cjs']) entries.set('scripts/' + file, fs.readFileSync(path.join(root, 'scripts', file)));
   return normalizeGzipHeader(gzipSync(encodeTar([...entries].sort(([a], [b]) => a.localeCompare(b, 'en')).map(([name, data]) => ({ name, data }))), { level: 9 }));
 }
 
@@ -199,7 +199,11 @@ function metadataFor(root, options = {}) {
   install = install.replace(/^包内实物：.*$/m, `包内实物：${skills.length} 个技能（${core.length} 常驻 + ${skills.length - core.length} 按需）；常驻描述 ${coreChars} 字符，全部技能描述 ${totalChars} 字符，占比 ${percentage}%。按 catalog 计算，不是接收者的已安装数量；${core.length} 只是默认起点，常驻数量由使用者按习惯在安装时与使用中决定。`);
   const oldList = readDoc('SKILLS-清单.md');
   const exclusion = oldList.indexOf('## 明确不随包');
-  const skillList = [`# ${name} - ${version} 技能清单`, '', `共 ${skills.length} 个源码随包技能：常驻 ${core.length} / 按需 ${skills.length - core.length}。机器可读版见 skills-manifest.json 与 catalog.json。`, '', '默认按需选择安装，安装时按使用习惯询问是否常驻；层级默认值与依赖以 catalog 为准，最终常驻数量由使用者决定。', '', '- `design-taste-frontend` 的完整建站素材由同版本可选 `*-design-assets.zip` 提供；核心包保留规则、参考与脚本，安装与补装见 `README-安装说明.md`。v0.2.8 及以前的已发布包未拆分素材。', '', '## 源码随包', '', ...skillEntries.map(e => '- `' + e.name + '`（' + (e.tier === 'core' ? '常驻' : '按需') + '）—— ' + e.description), '', exclusion >= 0 ? oldList.slice(exclusion).trimEnd() : '', ''].join('\n');
+  const skillRows = skillEntries.map(entry => {
+    const aliases = entry.aliases.length ? '；合并入口：' + entry.aliases.map(alias => '`' + alias + '`').join('、') : '';
+    return '- `' + entry.name + '`（' + (entry.tier === 'core' ? '常驻' : '按需') + '）—— ' + entry.description + aliases;
+  });
+  const skillList = [`# ${name} - ${version} 技能清单`, '', `共 ${skills.length} 个源码随包技能：常驻 ${core.length} / 按需 ${skills.length - core.length}。机器可读版见 skills-manifest.json 与 catalog.json。`, '', '默认按需选择安装，安装时按使用习惯询问是否常驻；层级默认值与依赖以 catalog 为准，最终常驻数量由使用者决定。', '', '- `design-taste-frontend` 的完整建站素材由同版本可选 `*-design-assets.zip` 提供；核心包保留规则、参考与脚本，安装与补装见 `README-安装说明.md`。v0.2.8 及以前的已发布包未拆分素材。', '', '## 源码随包', '', ...skillRows, '', exclusion >= 0 ? oldList.slice(exclusion).trimEnd() : '', ''].join('\n');
   return { catalog, manifest, files: {
     VERSION: `v${version}\n${date}\n`,
     'README.md': readme,

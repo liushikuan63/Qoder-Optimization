@@ -8,7 +8,7 @@ const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
 const installer = path.join(root, 'scripts', 'install-continuity.cjs');
-const source = path.join(root, 'scripts', 'continuity.cjs');
+const runtimeNames = ['continuity.cjs', 'continuity-store-lock.cjs', 'memory-risk.cjs', 'secret-patterns.cjs'];
 
 function sandbox() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-continuity-install-'));
@@ -21,11 +21,18 @@ function sandbox() {
 }
 
 function env(o) {
-  return { ...process.env, HOME: o.home, USERPROFILE: o.home, QODER_HOME: o.client, CONTINUITY_STORE: o.store };
+  return {
+    ...process.env,
+    HOME: o.home,
+    USERPROFILE: o.home,
+    QODER_HOME: o.client,
+    CONTINUITY_STORE: o.store,
+    ...(o.transcriptRoot ? { CONTINUITY_TRANSCRIPT_ROOTS: o.transcriptRoot } : {}),
+  };
 }
 
-function run(o, args = []) {
-  return spawnSync(process.execPath, [installer, '--client-root', o.client, ...args], {
+function run(o, args = [], installerFile = installer) {
+  return spawnSync(process.execPath, [installerFile, '--client-root', o.client, ...args], {
     encoding: 'utf8',
     input: '',
     timeout: 30000,
@@ -37,6 +44,64 @@ function cleanup(o) {
   fs.rmSync(o.home, { recursive: true, force: true });
 }
 
+function assertRuntimeFiles(o, installed) {
+  for (const name of runtimeNames) {
+    const target = path.join(o.client, 'scripts', name);
+    assert.equal(fs.existsSync(target), installed, name);
+    if (installed) assert.deepEqual(fs.readFileSync(target), fs.readFileSync(path.join(root, 'scripts', name)), name);
+  }
+}
+
+function assertInstalledRuntime(o) {
+  const session = 'auto-bind-session-0001';
+  const ws = path.join(o.home, 'ws');
+  fs.mkdirSync(ws);
+  o.transcriptRoot = path.join(o.home, 'transcripts');
+  const transcript = path.join(o.transcriptRoot, 'fixture', session + '.jsonl');
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
+  fs.writeFileSync(transcript, JSON.stringify({
+    sessionId: session, cwd: ws, type: 'user', humanInput: true, uuid: 'u1',
+    message: { content: [{ type: 'text', text: '自动绑定测试请求' }] },
+  }) + '\n');
+  const options = ['--cwd', ws, '--session', session];
+  const invoke = (args, input = '') => spawnSync(process.execPath, [o.target, ...args], {
+    input, encoding: 'utf8', timeout: 30000, env: env(o),
+  });
+  const payload = { hook_event_name: 'UserPromptSubmit', cwd: ws, session_id: session, transcript_path: transcript };
+  const first = invoke(['hook'], JSON.stringify(payload));
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+  assert.doesNotMatch(first.stderr, /CONTINUITY_NOT_SAVED/);
+  const status = invoke(['status', ...options]);
+  assert.equal(status.status, 0, status.stdout + status.stderr);
+  const afterBind = JSON.parse(status.stdout);
+  assert.equal(afterBind.scope.enabled, true);
+  assert.equal(afterBind.scope.auto, true);
+  assert.match(afterBind.scope.task, /^AUTO-\d{8}-ws$/);
+  assert.equal(afterBind.records, 1, 'the installed scanner must permit the trusted request');
+
+  const capture = invoke(['capture', ...options, '--transcript', transcript]);
+  assert.equal(capture.status, 0, capture.stdout + capture.stderr);
+  assert.equal(JSON.parse(capture.stdout).status, 'CAPTURED');
+  assert.equal(JSON.parse(capture.stdout).added, 0, 'the installed capture remains idempotent');
+  const search = invoke(['search', ...options, '--query', '自动绑定']);
+  assert.equal(search.status, 0, search.stdout + search.stderr);
+  const found = JSON.parse(search.stdout);
+  assert.equal(found.status, 'FOUND');
+  assert.equal(found.matches[0].state, 'historical-quote');
+  assert.match(found.matches[0].snippet, /自动绑定测试请求/);
+  const restored = invoke(['restore', ...options]);
+  assert.equal(restored.status, 0, restored.stdout + restored.stderr);
+  assert.match(restored.stdout, /自动绑定测试请求/);
+
+  const disable = invoke(['disable', ...options]);
+  assert.equal(disable.status, 0, disable.stdout + disable.stderr);
+  const second = invoke(['hook'], JSON.stringify(payload));
+  assert.equal(second.status, 0, second.stdout + second.stderr);
+  const disabled = invoke(['status', ...options]);
+  assert.equal(disabled.status, 0, disabled.stdout + disabled.stderr);
+  assert.equal(JSON.parse(disabled.stdout).scope.enabled, false);
+}
+
 test('dry-run 只显示计划，不写脚本或 settings', () => {
   const o = sandbox();
   try {
@@ -44,7 +109,7 @@ test('dry-run 只显示计划，不写脚本或 settings', () => {
     const result = run(o, ['--dry-run']);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /dry-run/);
-    assert.equal(fs.existsSync(o.target), false);
+    assertRuntimeFiles(o, false);
     assert.equal(fs.readFileSync(o.settings, 'utf8'), before);
   } finally { cleanup(o); }
 });
@@ -54,8 +119,7 @@ test('--yes 安装脚本并合并 hooks，保留既有接线，重复运行幂�
   try {
     const first = run(o, ['--yes']);
     assert.equal(first.status, 0, first.stderr);
-    assert.equal(fs.existsSync(o.target), true);
-    assert.deepEqual(fs.readFileSync(o.target), fs.readFileSync(source));
+    assertRuntimeFiles(o, true);
     const settings = JSON.parse(fs.readFileSync(o.settings, 'utf8'));
     const commands = settings.hooks.UserPromptSubmit.map(group => group.hooks[0].command);
     assert.ok(commands.includes('existing-hook.js'));
@@ -68,8 +132,15 @@ test('--yes 安装脚本并合并 hooks，保留既有接线，重复运行幂�
     const backups = () => fs.readdirSync(o.client).filter(name => name.startsWith('settings.json.bak'));
     assert.equal(backups().length, 1);
     const afterFirst = fs.readFileSync(o.settings, 'utf8');
+    const runtimeIdentity = () => runtimeNames.map(name => {
+      const stat = fs.statSync(path.join(o.client, 'scripts', name));
+      return { name, dev: stat.dev, ino: stat.ino, mtimeMs: stat.mtimeMs };
+    });
+    const installedIdentity = runtimeIdentity();
     const second = run(o, ['--yes']);
     assert.equal(second.status, 0, second.stderr);
+    assertRuntimeFiles(o, true);
+    assert.deepEqual(runtimeIdentity(), installedIdentity);
     assert.equal(fs.readFileSync(o.settings, 'utf8'), afterFirst);
     assert.equal(backups().length, 1);
   } finally { cleanup(o); }
@@ -97,7 +168,7 @@ test('settings.json 损坏时拒绝写入', () => {
     assert.equal(result.status, 1);
     assert.match(result.stderr, /CONTINUITY_INSTALL_ERROR/);
     assert.equal(fs.readFileSync(o.settings, 'utf8'), '{bad');
-    assert.equal(fs.existsSync(o.target), false);
+    assertRuntimeFiles(o, false);
   } finally { cleanup(o); }
 });
 
@@ -108,10 +179,44 @@ test('非交互且未加 --yes 时默认跳过', () => {
     const result = run(o, []);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /非交互环境：默认跳过|已跳过/);
-    assert.equal(fs.existsSync(o.target), false);
+    assertRuntimeFiles(o, false);
     assert.equal(fs.readFileSync(o.settings, 'utf8'), before);
   } finally { cleanup(o); }
 });
+
+test('--no skips every runtime file and preserves settings', () => {
+  const o = sandbox();
+  try {
+    const before = fs.readFileSync(o.settings);
+    const result = run(o, ['--no']);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assertRuntimeFiles(o, false);
+    assert.deepEqual(fs.readFileSync(o.settings), before);
+    assert.equal(fs.existsSync(o.store), false);
+  } finally { cleanup(o); }
+});
+
+for (const missing of runtimeNames) {
+  test('missing bundled runtime fails before any publication: ' + missing, () => {
+    const o = sandbox();
+    try {
+      const packageScripts = path.join(o.home, 'package', 'scripts');
+      fs.mkdirSync(packageScripts, { recursive: true });
+      for (const name of ['install-continuity.cjs', 'client-root.js', ...runtimeNames]) {
+        if (name !== missing) fs.copyFileSync(path.join(root, 'scripts', name), path.join(packageScripts, name));
+      }
+      const before = fs.readFileSync(o.settings);
+      const result = run(o, ['--yes'], path.join(packageScripts, 'install-continuity.cjs'));
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stderr, /缺少随包脚本/);
+      assert.ok(result.stderr.includes(missing), result.stderr);
+      assertRuntimeFiles(o, false);
+      assert.deepEqual(fs.readFileSync(o.settings), before);
+      assert.equal(fs.existsSync(o.store), false);
+      assert.deepEqual(fs.readdirSync(path.join(o.client, 'scripts')), []);
+    } finally { cleanup(o); }
+  });
+}
 
 for (const mutation of ['matcher', 'type', 'timeout', 'operation', 'duplicate', 'malformed']) {
   test('conflicting continuity wiring is rejected without overwriting local settings: ' + mutation, () => {
@@ -137,43 +242,287 @@ for (const mutation of ['matcher', 'type', 'timeout', 'operation', 'duplicate', 
   });
 }
 
-for (const prior of [false, true]) {
-  test('settings publication failure rolls back only the installed script: prior=' + prior, () => {
+for (const failure of [...runtimeNames.slice(1), 'settings.json']) {
+  for (const prior of [false, true]) {
+    test('publication failure rolls back the runtime group: ' + failure + ', prior=' + prior, () => {
+      const o = sandbox();
+      try {
+        const before = fs.readFileSync(o.settings);
+        const originals = new Map(runtimeNames.map(name => [name, Buffer.from('prior bytes for ' + name)]));
+        if (prior) {
+          for (const [name, bytes] of originals) fs.writeFileSync(path.join(o.client, 'scripts', name), bytes);
+        }
+        const failureTarget = failure === 'settings.json' ? o.settings : path.join(o.client, 'scripts', failure);
+        const preload = path.join(o.home, 'publication-failure.cjs');
+        fs.writeFileSync(preload, `
+const fs = require('node:fs');
+const link = fs.linkSync;
+let failed = false;
+fs.linkSync = function(from, to) {
+  if (!failed && to === ${JSON.stringify(failureTarget)} && String(from).includes('.tmp-')) {
+    failed = true;
+    throw new Error('injected publication failure');
+  }
+  return link.call(this, from, to);
+};
+`);
+        const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
+          encoding: 'utf8', timeout: 30000, env: env(o),
+        });
+        assert.equal(result.status, 1, result.stdout + result.stderr);
+        assert.match(result.stderr, /injected publication failure/);
+        assert.deepEqual(fs.readFileSync(o.settings), before);
+        for (const [name, bytes] of originals) {
+          const target = path.join(o.client, 'scripts', name);
+          assert.equal(fs.existsSync(target), prior, name);
+          if (prior) assert.deepEqual(fs.readFileSync(target), bytes, name);
+        }
+        for (const directory of [o.client, path.join(o.client, 'scripts')]) {
+          assert.equal(fs.readdirSync(directory).some(name => /\.(?:tmp|previous)-/.test(name)), false);
+        }
+        const runtimeDirectory = path.join(o.client, 'scripts');
+        const recoveryFiles = fs.readdirSync(runtimeDirectory).filter(name => name.includes('.rollback-'));
+        assert.ok(recoveryFiles.length > 0, result.stderr);
+        assert.match(result.stderr, /CONTINUITY_INSTALL_RECOVERY_FILE/);
+        for (const name of recoveryFiles) {
+          const runtimeName = runtimeNames.find(candidate => name.startsWith(candidate + '.rollback-'));
+          assert.ok(runtimeName, name);
+          assert.deepEqual(fs.readFileSync(path.join(runtimeDirectory, name)), fs.readFileSync(path.join(root, 'scripts', runtimeName)));
+        }
+        assert.equal(fs.existsSync(o.store), false);
+      } finally { cleanup(o); }
+    });
+  }
+}
+
+for (const cleanupTarget of ['secret-patterns.cjs', 'settings.json']) {
+  test('temporary cleanup failure after publication preserves a complete install: ' + cleanupTarget, () => {
     const o = sandbox();
     try {
+      const target = cleanupTarget === 'settings.json'
+        ? o.settings
+        : path.join(o.client, 'scripts', cleanupTarget);
       const before = fs.readFileSync(o.settings);
-      if (prior) fs.writeFileSync(o.target, 'prior script bytes');
-      const preload = path.join(o.home, 'publication-failure.cjs');
-      fs.writeFileSync(preload, 'const fs=require("node:fs"),link=fs.linkSync;fs.linkSync=function(from,to){if(to===' + JSON.stringify(o.settings) + '&&String(from).includes(".tmp-"))throw new Error("injected settings failure");return link.call(this,from,to);};');
+      const preload = path.join(o.home, 'temporary-cleanup-failure.cjs');
+      fs.writeFileSync(preload, `
+const fs = require('node:fs');
+const unlink = fs.unlinkSync;
+let failed = false;
+const temporaryPrefix = ${JSON.stringify(target)} + '.tmp-';
+fs.unlinkSync = function(file) {
+  if (!failed && String(file).startsWith(temporaryPrefix)) {
+    failed = true;
+    const error = new Error('injected temporary cleanup failure');
+    error.code = 'EIO';
+    throw error;
+  }
+  return unlink.call(this, file);
+};
+`);
       const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
-        encoding: 'utf8', timeout: 30000,
-        env: env(o),
+        encoding: 'utf8', timeout: 30000, env: env(o),
       });
-      assert.equal(result.status, 1, result.stdout + result.stderr);
-      assert.deepEqual(fs.readFileSync(o.settings), before);
-      assert.equal(fs.existsSync(o.target), prior);
-      if (prior) assert.equal(fs.readFileSync(o.target, 'utf8'), 'prior script bytes');
-      assert.equal(fs.readdirSync(o.client).some(name => name.includes('.tmp-')), false);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.match(result.stderr, /CONTINUITY_INSTALL_RECOVERY_FILE/);
+      assertRuntimeFiles(o, true);
+
+      const directory = path.dirname(target);
+      const temporaryFiles = fs.readdirSync(directory).filter(name => name.startsWith(path.basename(target) + '.tmp-'));
+      assert.equal(temporaryFiles.length, 1);
+      const temporary = path.join(directory, temporaryFiles[0]);
+      assert.ok(result.stderr.includes(temporary), result.stderr);
+      const targetStat = fs.statSync(target);
+      const temporaryStat = fs.statSync(temporary);
+      assert.equal(temporaryStat.dev, targetStat.dev);
+      assert.equal(temporaryStat.ino, targetStat.ino);
+
+      if (cleanupTarget === 'settings.json') {
+        assert.notDeepEqual(fs.readFileSync(o.settings), before);
+        assert.doesNotThrow(() => JSON.parse(fs.readFileSync(o.settings, 'utf8')));
+      } else {
+        assert.deepEqual(fs.readFileSync(target), fs.readFileSync(path.join(root, 'scripts', cleanupTarget)));
+        assert.notDeepEqual(fs.readFileSync(o.settings), before);
+      }
     } finally { cleanup(o); }
   });
 }
 
-for (const prior of [false, true]) {
-  test('a concurrent replacement during rollback is preserved: prior=' + prior, () => {
+for (const replaced of runtimeNames) {
+  for (const prior of [false, true]) {
+    test('a concurrent runtime replacement during rollback is preserved: ' + replaced + ', prior=' + prior, () => {
+      const o = sandbox();
+      try {
+        if (prior) {
+          for (const name of runtimeNames) fs.writeFileSync(path.join(o.client, 'scripts', name), 'prior bytes for ' + name);
+        }
+        const replacedTarget = path.join(o.client, 'scripts', replaced);
+        const preload = path.join(o.home, 'rollback-race.cjs');
+        fs.writeFileSync(preload, `
+const fs = require('node:fs');
+const rename = fs.renameSync;
+const link = fs.linkSync;
+let failed = false;
+let fired = false;
+const target = ${JSON.stringify(replacedTarget)};
+fs.linkSync = function(from, to) {
+  if (to === ${JSON.stringify(o.settings)} && String(from).includes('.tmp-')) {
+    failed = true;
+    throw new Error('injected settings failure');
+  }
+  return link.call(this, from, to);
+};
+fs.renameSync = function(from, to) {
+  if (failed && !fired && from === target) {
+    fired = true;
+    fs.writeFileSync(target, 'concurrent script bytes');
+  }
+  return rename.call(this, from, to);
+};
+`);
+        const r = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
+          encoding: 'utf8', timeout: 30000, env: env(o),
+        });
+        assert.equal(r.status, 1, r.stdout + r.stderr);
+        assert.equal(fs.readFileSync(replacedTarget, 'utf8'), 'concurrent script bytes');
+        assert.match(r.stderr, /回滚未完成/);
+        for (const name of runtimeNames.filter(name => name !== replaced)) {
+          const target = path.join(o.client, 'scripts', name);
+          assert.equal(fs.existsSync(target), prior, name);
+          if (prior) assert.equal(fs.readFileSync(target, 'utf8'), 'prior bytes for ' + name);
+        }
+      } finally { cleanup(o); }
+    });
+  }
+}
+
+for (const unchanged of [false, true]) {
+  test('runtime changes during group publication reject settings: unchanged=' + unchanged, () => {
     const o = sandbox();
     try {
-      if (prior) fs.writeFileSync(o.target, 'prior script bytes');
-      const preload = path.join(o.home, 'rollback-race.cjs');
-      fs.writeFileSync(preload, 'const fs=require("node:fs"),rename=fs.renameSync,link=fs.linkSync,unlink=fs.unlinkSync;let failed=false,fired=false;const target=' + JSON.stringify(o.target) + ';function race(p){if(failed&&!fired&&p===target){fired=true;fs.writeFileSync(target,"concurrent script bytes");}}fs.linkSync=function(from,to){if(to===' + JSON.stringify(o.settings) + '&&String(from).includes(".tmp-")){failed=true;throw new Error("injected settings failure");}return link.call(this,from,to);};fs.renameSync=function(from,to){race(from===target?from:to);return rename.call(this,from,to);};fs.unlinkSync=function(p){race(p);return unlink.call(this,p);};');
-      const r = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
+      const before = fs.readFileSync(o.settings);
+      if (unchanged) fs.copyFileSync(path.join(root, 'scripts', runtimeNames[0]), o.target);
+      const lastTarget = path.join(o.client, 'scripts', runtimeNames.at(-1));
+      const preload = path.join(o.home, 'runtime-publication-race.cjs');
+      fs.writeFileSync(preload, `
+const fs = require('node:fs');
+const link = fs.linkSync;
+fs.linkSync = function(from, to) {
+  if (to === ${JSON.stringify(lastTarget)} && String(from).includes('.tmp-')) {
+    fs.writeFileSync(${JSON.stringify(o.target)}, 'concurrent script bytes');
+  }
+  return link.call(this, from, to);
+};
+`);
+      const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
         encoding: 'utf8', timeout: 30000, env: env(o),
       });
-      assert.equal(r.status, 1, r.stdout + r.stderr);
-      assert.equal(fs.existsSync(o.target), true);
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stderr, /运行时脚本存在并发变更/);
+      assert.deepEqual(fs.readFileSync(o.settings), before);
       assert.equal(fs.readFileSync(o.target, 'utf8'), 'concurrent script bytes');
+      for (const name of runtimeNames.slice(1)) {
+        assert.equal(fs.existsSync(path.join(o.client, 'scripts', name)), false, name);
+      }
+      assert.equal(fs.existsSync(o.store), false);
     } finally { cleanup(o); }
   });
 }
+
+test('rollback preserves a different file object even when its bytes match the published script', () => {
+  const o = sandbox();
+  try {
+    const before = fs.readFileSync(o.settings);
+    const preload = path.join(o.home, 'rollback-file-identity.cjs');
+    fs.writeFileSync(preload, `
+const fs = require('node:fs');
+const rename = fs.renameSync;
+const link = fs.linkSync;
+let failed = false;
+let fired = false;
+const target = ${JSON.stringify(o.target)};
+fs.linkSync = function(from, to) {
+  if (to === ${JSON.stringify(o.settings)} && String(from).includes('.tmp-')) {
+    failed = true;
+    throw new Error('injected settings failure');
+  }
+  return link.call(this, from, to);
+};
+fs.renameSync = function(from, to) {
+  if (failed && !fired && from === target) {
+    fired = true;
+    const replacement = target + '.concurrent';
+    fs.copyFileSync(target, replacement);
+    fs.unlinkSync(target);
+    rename.call(this, replacement, target);
+  }
+  return rename.call(this, from, to);
+};
+`);
+    const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
+      encoding: 'utf8', timeout: 30000, env: env(o),
+    });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /检测到并发变更/);
+    assert.deepEqual(fs.readFileSync(o.settings), before);
+    assert.deepEqual(fs.readFileSync(o.target), fs.readFileSync(path.join(root, 'scripts', runtimeNames[0])));
+    for (const name of runtimeNames.slice(1)) {
+      assert.equal(fs.existsSync(path.join(o.client, 'scripts', name)), false, name);
+    }
+  } finally { cleanup(o); }
+});
+
+test('rollback checks an opened file handle when the recovery path is replaced after lstat', () => {
+  const o = sandbox();
+  try {
+    const before = fs.readFileSync(o.settings);
+    const preload = path.join(o.home, 'rollback-lstat-race.cjs');
+    fs.writeFileSync(preload, `
+const fs = require('node:fs');
+const lstat = fs.lstatSync;
+const link = fs.linkSync;
+const rename = fs.renameSync;
+const copyFile = fs.copyFileSync;
+const target = ${JSON.stringify(o.target)};
+let failed = false;
+let replaced = false;
+fs.linkSync = function(from, to) {
+  if (to === ${JSON.stringify(o.settings)} && String(from).includes('.tmp-')) {
+    failed = true;
+    throw new Error('injected settings failure');
+  }
+  return link.call(this, from, to);
+};
+fs.lstatSync = function(file, ...args) {
+  const name = String(file);
+  if (failed && !replaced && name.startsWith(target + '.rollback-')) {
+    replaced = true;
+    const original = name + '.concurrent-original';
+    rename.call(this, name, original);
+    copyFile.call(this, original, name);
+  }
+  return lstat.call(this, file, ...args);
+};
+`);
+    const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
+      encoding: 'utf8', timeout: 30000, env: env(o),
+    });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /检测到并发变更/);
+    assert.deepEqual(fs.readFileSync(o.settings), before);
+    assert.deepEqual(fs.readFileSync(o.target), fs.readFileSync(path.join(root, 'scripts', runtimeNames[0])));
+    const runtimeDirectory = path.join(o.client, 'scripts');
+    const recovery = fs.readdirSync(runtimeDirectory).find(name => name.startsWith('continuity.cjs.rollback-'));
+    assert.ok(recovery);
+    const recoveryPath = path.join(runtimeDirectory, recovery);
+    const originalPath = recoveryPath + '.concurrent-original';
+    assert.equal(fs.existsSync(originalPath), true);
+    assert.deepEqual(fs.readFileSync(originalPath), fs.readFileSync(o.target));
+    assert.equal(fs.statSync(recoveryPath).ino, fs.statSync(o.target).ino);
+    for (const name of runtimeNames.slice(1)) {
+      assert.equal(fs.existsSync(path.join(runtimeDirectory, name)), false, name);
+    }
+  } finally { cleanup(o); }
+});
 
 test('--yes 默认写入 auto-bind 策略', () => {
   const o = sandbox();
@@ -189,8 +538,11 @@ test('--yes 默认写入 auto-bind 策略', () => {
 test('dry-run 不写 auto-bind 策略', () => {
   const o = sandbox();
   try {
+    const before = fs.readFileSync(o.settings);
     const result = run(o, ['--yes', '--dry-run']);
     assert.equal(result.status, 0, result.stdout + result.stderr);
+    assertRuntimeFiles(o, false);
+    assert.deepEqual(fs.readFileSync(o.settings), before);
     assert.equal(fs.existsSync(path.join(o.store, 'auto-bind.json')), false);
     assert.match(result.stdout, /自动绑定：开启/);
   } finally { cleanup(o); }
@@ -205,6 +557,7 @@ test('显式关闭的 auto-bind 策略不被重开', () => {
     fs.writeFileSync(file, prior);
     const result = run(o, ['--yes']);
     assert.equal(result.status, 0, result.stdout + result.stderr);
+    assertRuntimeFiles(o, true);
     assert.equal(fs.readFileSync(file, 'utf8'), prior);
     assert.match(result.stdout, /保留此前的显式关闭/);
   } finally { cleanup(o); }
@@ -215,6 +568,7 @@ test('--no-auto-bind 只接线不写策略', () => {
   try {
     const result = run(o, ['--yes', '--no-auto-bind']);
     assert.equal(result.status, 0, result.stdout + result.stderr);
+    assertRuntimeFiles(o, true);
     assert.equal(fs.existsSync(path.join(o.store, 'auto-bind.json')), false);
     assert.match(result.stdout, /未开启（--no-auto-bind）/);
     const settings = JSON.parse(fs.readFileSync(o.settings, 'utf8'));
@@ -237,33 +591,10 @@ test('损坏的 auto-bind 策略被重写为开启', () => {
 test('运行期 hook 自动绑定，显式 disable 后不再重开', () => {
   const o = sandbox();
   try {
-    const session = 'auto-bind-session-0001';
-    const ws = path.join(o.home, 'ws');
-    fs.mkdirSync(ws);
-    const transcript = path.join(o.home, session + '.jsonl');
-    fs.writeFileSync(transcript, JSON.stringify({
-      sessionId: session, cwd: ws, type: 'user', humanInput: true, uuid: 'u1',
-      message: { content: [{ type: 'text', text: '自动绑定测试请求' }] },
-    }) + '\n');
-    fs.mkdirSync(o.store, { recursive: true });
-    fs.writeFileSync(path.join(o.store, 'auto-bind.json'), JSON.stringify({ schema: 1, enabled: true }));
-    const payload = { hook_event_name: 'UserPromptSubmit', cwd: ws, session_id: session, transcript_path: transcript };
-    const hook = () => spawnSync(process.execPath, [source, 'hook'], { input: JSON.stringify(payload), encoding: 'utf8', timeout: 30000, env: env(o) });
-    const status = () => JSON.parse(spawnSync(process.execPath, [source, 'status', '--cwd', ws, '--session', session], { encoding: 'utf8', timeout: 30000, env: env(o) }).stdout);
-
-    const first = hook();
-    assert.equal(first.status, 0, first.stdout + first.stderr);
-    const afterBind = status();
-    assert.equal(afterBind.scope.enabled, true);
-    assert.equal(afterBind.scope.auto, true);
-    assert.match(afterBind.scope.task, /^AUTO-\d{8}-ws$/);
-
-    const disable = spawnSync(process.execPath, [source, 'disable', '--cwd', ws, '--session', session], { encoding: 'utf8', timeout: 30000, env: env(o) });
-    assert.equal(disable.status, 0, disable.stderr);
-    const second = hook();
-    assert.equal(second.status, 0, second.stdout + second.stderr);
-    const afterDisable = status();
-    assert.equal(afterDisable.scope.enabled, false);
+    const result = run(o, ['--yes']);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assertRuntimeFiles(o, true);
+    assertInstalledRuntime(o);
   } finally { cleanup(o); }
 });
 
@@ -273,10 +604,13 @@ test('catalog installation includes the continuity installer runtime closure', (
     const childEnv = env(o);
     const result = spawnSync(process.execPath, [path.join(root, 'scripts/pkg-catalog.cjs'), 'install', 'script:install-continuity.cjs', '--apply', '--catalog', path.join(root, 'catalog.json')], { env: childEnv, encoding: 'utf8', timeout: 30000 });
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.equal(fs.existsSync(o.target), true, 'continuity runtime must be installed as a dependency');
+    assertRuntimeFiles(o, true);
     const installed = path.join(o.client, 'scripts/install-continuity.cjs');
     const preview = spawnSync(process.execPath, [installed, '--client-root', o.client, '--yes', '--dry-run'], { env: childEnv, encoding: 'utf8', timeout: 30000 });
     assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+    const enable = spawnSync(process.execPath, [installed, '--client-root', o.client, '--yes'], { env: childEnv, encoding: 'utf8', timeout: 30000 });
+    assert.equal(enable.status, 0, enable.stdout + enable.stderr);
+    assertInstalledRuntime(o);
   } finally { cleanup(o); }
 });
 
@@ -288,7 +622,7 @@ test('unsupported Node keeps the original mode and writes nothing', () => {
     const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], { encoding: 'utf8', input: '', timeout: 30000, env: env(o) });
     assert.equal(result.status, 3, result.stdout + result.stderr);
     assert.match(result.stderr, /保持原有方式/);
-    assert.equal(fs.existsSync(o.target), false);
+    assertRuntimeFiles(o, false);
     assert.equal(fs.existsSync(o.settings), true);
     assert.equal(fs.existsSync(path.join(o.store, 'auto-bind.json')), false);
   } finally { cleanup(o); }

@@ -11,8 +11,10 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
 const SOURCE = path.join(__dirname, '..', 'scripts', 'continuity.cjs');
+const STORE_LOCK_SOURCE = path.join(__dirname, '..', 'scripts', 'continuity-store-lock.cjs');
 const src = fs.readFileSync(SOURCE, 'utf8');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-continuity-mutation-'));
+fs.copyFileSync(STORE_LOCK_SOURCE, path.join(root, 'continuity-store-lock.cjs'));
 process.env.CONTINUITY_PRUNE_TMP = root;
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 

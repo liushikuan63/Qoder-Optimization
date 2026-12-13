@@ -3,7 +3,7 @@
 **An opt-in toolkit for making Qoder workflows more repeatable and verifiable.** It adds rules, on-demand skills, hooks, commands, scripts, and MCP templates through Qoder's extension points; it does not modify Qoder itself.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.4.2-blue.svg)](VERSION)
+[![Version](https://img.shields.io/badge/version-0.4.3-blue.svg)](VERSION)
 [![Node](https://img.shields.io/badge/node-24-brightgreen.svg)](https://nodejs.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20(primary)-lightgrey.svg)](#requirements-and-limits)
 
@@ -24,6 +24,7 @@ Starting with v0.2.9, frontend design materials are in an optional `*-design-ass
 
 | Version | Released | Highlights | Download |
 |---|---|---|---|
+| 0.4.3 | 2026-12-13 | Bind recall text to current sources, serialize Continuity writers and recover interrupted archives, harden import boundaries, refine desktop/WebView2/HID/Actions/channel triage, and align UI coverage contracts | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.3/Qoder-Optimization-0.4.3.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.3) |
 | 0.4.2 | 2026-12-12 | Memory write and recall safeguards, isolated Continuity and Context Governor recovery, source-trust checks, repair triage, and measured UI placement contracts | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.2/Qoder-Optimization-0.4.2.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.2) |
 | 0.4.1 | 2026-12-11 | Narrow benign-request triage routing so standalone “complete safely” wording does not trigger it, preserve explicit refusal-context triage and legacy-description compatibility, and link the original XSTest paper | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.1/Qoder-Optimization-0.4.1.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.1) |
 | 0.4.0 | 2026-12-11 | Harden local-memory writes, trusted-source recall and quarantined archive recovery; improve benign-request triage and repair-contract routing; add schema-v3 UI measurement; retain optional same-version design assets | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.0/Qoder-Optimization-0.4.0.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.0) |
@@ -95,10 +96,10 @@ AI coding assistants can lose track of process: a check may be claimed without e
 | Included | Count | Examples |
 |---|---:|---|
 | Skills | 160 | Verification, code review, delivery, databases, documents, desktop automation |
-| Scripts | 203 | Guardrails, self-tests, packaging, validation, tool helpers |
+| Scripts | 204 | Guardrails, self-tests, packaging, validation, tool helpers |
 | Commands | 14 | Clarification, checkpoints, skill search, cleanup |
 | Sub-agents | 3 | Runtime-truth and post-deployment verification |
-| Catalog entries | 380 | Skills, scripts, commands, and agents |
+| Catalog entries | 381 | Skills, scripts, commands, and agents |
 
 ### How it fits together
 
@@ -194,7 +195,7 @@ Details: [installation and tiers](README-安装说明.md), [working rules](Qoder
 
 ### Catalog snapshot
 
-In the catalog generated on 2026-12-12, 5 core skill descriptions total 984 characters; all 160 skill descriptions total 34,214 characters. The core descriptions are 2.9% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
+In the catalog generated on 2026-12-13, 5 core skill descriptions total 984 characters; all 160 skill descriptions total 33,806 characters. The core descriptions are 2.9% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
 
 ### Requirements and limits
 
@@ -206,7 +207,7 @@ In the catalog generated on 2026-12-12, 5 core skill descriptions total 984 char
 
 The continuity and Context Governor SQLite paths use per-session isolated stores. Their main database and WAL/SHM identities are checked around each managed open, while read-only inspection uses a stable copy. This closes detected replacement and sidecar drift without claiming an atomic descriptor handoff that the Node `DatabaseSync` path API cannot provide.
 
-Context Governor checks the current bytes and safe path chain of a referenced file before marking its source reusable. Fold search/show and generated handoffs are bound to the transcript range, and a caller-reported hash alone cannot establish freshness. Retrieved content remains untrusted evidence and is subject to risk screening. Continuity excludes assistant-authored notes from automatic restoration. Risk scanning and quarantine updates share the SQLite write transaction so a concurrent writer cannot replace the scanned record before its update. Archive recovery also checks the exact batch-root members. Cross-device quarantine copies are byte-verified before source removal. The complete inventory and `source-remove-pending` phase are persisted before deletion, followed by another verification of both copies. A failed copy is cleaned up before that phase is recorded. A later failure preserves the recorded batch for recovery, and a partially removed source produces `PARTIAL_TARGET_CONFLICT` for review.
+Context Governor checks the current bytes and safe path chain of a referenced file before marking its source reusable. Fold search/show and generated handoffs are bound to the transcript range, and a caller-reported hash alone cannot establish freshness. Retrieved content remains untrusted evidence and is subject to risk screening. Continuity excludes assistant-authored notes from automatic restoration. Risk scanning and quarantine updates share the SQLite write transaction so a concurrent writer cannot replace the scanned record before its update. Archive recovery also checks the exact batch-root members. Cross-device quarantine copies are byte-verified before source removal. The complete inventory and `source-remove-pending` phase are persisted before deletion, followed by another verification of both copies. A failed copy is cleaned up before that phase is recorded. A later failure preserves the recorded batch for recovery, and a partially removed source produces `PARTIAL_TARGET_CONFLICT` for review. If a process exits after a complete cross-device restore copy but before its phase transition, recovery verifies the target, removes the duplicate source and records `restored`. A UUID-shaped temporary manifest from an interrupted atomic write remains bounded and visible instead of hiding the batch.
 
 ### FAQ
 
@@ -249,6 +250,7 @@ MIT; see [LICENSE](LICENSE). This is an unofficial community project and is not 
 
 | 版本 | 发布日期 | 主要内容 | 下载 |
 |---|---|---|---|
+| 0.4.3 | 2026-12-13 | 召回正文绑定当前来源，串行化 Continuity 写入与中断归档恢复，加固导入边界，完善桌面/WebView2/HID/Actions/通道分诊并统一 UI 覆盖量测契约 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.3/Qoder-Optimization-0.4.3.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.3) |
 | 0.4.2 | 2026-12-12 | 加固记忆写入与召回来源，隔离 Continuity / Context Governor 恢复路径，补齐修复与敏感请求分诊及 UI 控件量测契约 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.2/Qoder-Optimization-0.4.2.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.2) |
 | 0.4.1 | 2026-12-11 | 收窄疑似过度拒答分诊路由，普通请求中的孤立“安全完成”不再触发；保留明确拒答语境分诊和旧安装描述兼容，并补充 XSTest 原论文链接 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.1/Qoder-Optimization-0.4.1.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.1) |
 | 0.4.0 | 2026-12-11 | 加固本地记忆写入、来源可信召回与归档隔离恢复；完善疑似过度拒答分诊与 `repair-contract` 修复分诊路由；新增 schema v3 UI 量测，并保留同版本可选设计素材包 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.0/Qoder-Optimization-0.4.0.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.0) |
@@ -322,10 +324,10 @@ AI 编码助手常见的问题包括：没有证据就声称验证通过、失�
 | 内容 | 数量 | 示例 |
 |---|---:|---|
 | 技能 | 160 | 验证、代码评审、交付、数据库、文档、桌面自动化 |
-| 脚本 | 203 | 守卫、自测、打包、校验与工具补强 |
+| 脚本 | 204 | 守卫、自测、打包、校验与工具补强 |
 | 命令 | 14 | 需求澄清、接续检查、技能检索、清理 |
 | 子智能体 | 3 | 运行期真值核验、部署后验收 |
-| 目录条目 | 380 | 技能、脚本、命令与子智能体 |
+| 目录条目 | 381 | 技能、脚本、命令与子智能体 |
 
 ### 工作方式
 
@@ -420,7 +422,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 
 ### 目录快照
 
-截至 2026-12-12 生成的目录，5 个常驻技能的描述共 984 字符；160 个技能的描述共 34,214 字符。常驻描述占全部技能描述文本的 2.9%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
+截至 2026-12-13 生成的目录，5 个常驻技能的描述共 984 字符；160 个技能的描述共 33,806 字符。常驻描述占全部技能描述文本的 2.9%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
 
 ### 环境与限制
 
@@ -475,7 +477,7 @@ These repositories target different clients; their rules, skills, hooks and inst
 <!-- offline-bundle:start -->
 ### Optional offline bundle / 可选离线附件
 
-The core ZIP excludes MCP offline binaries. Download the [offline bundle](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.2/Qoder-Optimization-0.4.2-offline.zip) only when needed; verify its separate .sha256 and extract both ZIPs into the same directory. Links become available when that version is published.
+The core ZIP excludes MCP offline binaries. Download the [offline bundle](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.3/Qoder-Optimization-0.4.3-offline.zip) only when needed; verify its separate .sha256 and extract both ZIPs into the same directory. Links become available when that version is published.
 
 核心包不含 MCP 离线二进制；需要时单独下载离线附件，核对各自的 .sha256 后解压到同一目录。无需离线组件时只取核心包；链接仅在对应版本发布后可用。
 <!-- offline-bundle:end -->
@@ -483,7 +485,7 @@ The core ZIP excludes MCP offline binaries. Download the [offline bundle](https:
 <!-- design-assets:start -->
 ### Optional frontend design assets / 可选前端设计素材
 
-Split builds keep the design skill rules, references and scripts in the core ZIP; photos, icons, demos, system.css, system.js and starter.html are in [design assets](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.2/Qoder-Optimization-0.4.2-design-assets.zip). Verify its separate .sha256, then extract it beside the same-version core ZIP so both merge into one package directory. Install the skill from that merged directory. Without this attachment, use the design guidance only, not bundled templates or asset-copying commands.
+Split builds keep the design skill rules, references and scripts in the core ZIP; photos, icons, demos, system.css, system.js and starter.html are in [design assets](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.3/Qoder-Optimization-0.4.3-design-assets.zip). Verify its separate .sha256, then extract it beside the same-version core ZIP so both merge into one package directory. Install the skill from that merged directory. Without this attachment, use the design guidance only, not bundled templates or asset-copying commands.
 
 拆包版本另行提供素材附件；v0.2.8 及以前的已发布核心包仍内置素材，没有独立素材附件。拆包版本需要素材时，下载同版本 `*-design-assets.zip` 及 `.sha256`，校验后与核心包解压到同一父目录，合并到 `skills/design-taste-frontend/assets/`，再按安装说明安装或补装。只需规则时不必下载；源码仓库仍保留完整素材。
 <!-- design-assets:end -->

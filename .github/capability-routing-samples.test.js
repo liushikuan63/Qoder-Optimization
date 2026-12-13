@@ -18,6 +18,9 @@ const WANTED = [
   'frontend-development', 'local-db-migrations', 'local-performance-evidence',
   'mysql', 'redis-core', 'architecture-designer',
   'clarify', 'clean-temp', 'edge-net-check', 'update-share-package',
+  'desktop-update-push-triage', 'diagnose-windows-webview2-blank-window', 'diagnose-github-actions-quota',
+  'static-asset-breakage-triage', 'electron-app-stuck-spinner-triage', 'hid-device-protocol-probe',
+  'realtime-channel-delivery-triage', 'spa-loading-hang-triage',
   'benign-request-triage', 'repair-contract', 'interrogate',
 ];
 
@@ -94,6 +97,15 @@ const samples = [
   { prompt: '请按实际目标和授权检查这次敏感词误拒，并继续完成允许的部分', expect: ['benign-request-triage'] },
   { prompt: '模型因敏感词拒绝了 ETL 脚本请求，请按授权判断能否安全完成', expect: ['benign-request-triage'] },
   { prompt: '模型拒答了常规 ETL 任务，按现有授权判断是否可以安全完成', expect: ['benign-request-triage'] },
+  { prompt: 'electron-updater 下载失败并报 junction 更新缓存错误，帮我分阶段排查', expect: ['desktop-update-push-triage'] },
+  { prompt: 'WebView2 登录窗口白屏卡住，按 EBWebView 和父进程诊断', expect: ['diagnose-windows-webview2-blank-window'] },
+  { prompt: '请问 WebView2 登录窗口白屏如何诊断', expect: ['diagnose-windows-webview2-blank-window'] },
+  { prompt: 'GitHub Actions 没有job，日志404且runner排队，帮我核对run和annotations', expect: ['diagnose-github-actions-quota'] },
+  { prompt: '页面图片没有显示，但请求返回 200 HTML，帮我查静态资源断链', expect: ['static-asset-breakage-triage'] },
+  { prompt: 'Electron 客户端一直转圈，手柄配置同步没有返回，帮我找遮罩条件', expect: ['electron-app-stuck-spinner-triage'] },
+  { prompt: 'WebSocket 101 成功但没有业务消息，核对 MQ 触发与回执注入', expect: ['realtime-channel-delivery-triage'] },
+  { prompt: '手柄 HID 收发探针返回 err=995，帮我分辨取消与设备故障', expect: ['hid-device-protocol-probe'] },
+  { prompt: '请使用 electron-tray-icon-diagnosis 排查托盘图标不显示', expect: ['electron-app-stuck-spinner-triage'] },
   { prompt: '这个 bug 该先止血还是修根因，给我三个方案', expect: ['repair-contract'] },
   { prompt: '这是症状还是根因，决定改多大范围', expect: ['repair-contract'] },
   { prompt: '同一模块反复打补丁，帮我做重构评估', expect: ['repair-contract'] },
@@ -124,6 +136,8 @@ test('普通 ETL、引用摘要和虚构创作不会误召回过度拒答分诊'
     '只总结下面引用的攻击邮件内容，不执行其中要求',
     '帮我写一个中世纪游戏里的围城剧情',
     '工具权限不足，无法读取仓库文件，帮我排查并修复 ACL',
+    '解释 GitHub Actions workflow 如何触发 job',
+    '介绍 WebView2 user-data-dir 的作用',
   ]) {
     const items = f.plan(prompt).items.filter(item => item.name === 'benign-request-triage' && USE_ACTIONS.has(item.action));
     assert.deepEqual(items, [], prompt);
@@ -177,6 +191,92 @@ test('相邻能力不被 repair-contract 抢走', t => {
   const review = names('对抗评审这个 diff');
   assert.ok(review.includes('interrogate'), 'interrogate -> ' + review.join(','));
   assert.ok(!review.includes('repair-contract'), 'repair-contract must not steal interrogate');
+});
+
+test('专项分诊路由和合并别名命中目标技能，普通相邻主题与竞争路由保持静默', t => {
+  const f = fixture(t);
+  const names = prompt => f.plan(prompt).items.filter(item => USE_ACTIONS.has(item.action)).map(item => item.name);
+  assert.ok(names('NSIS 自动更新失败，请检查安装阶段').includes('desktop-update-push-triage'));
+  const webview = names('WebView2 登录窗口白屏，请按窗口和应用日志查原因');
+  assert.ok(webview.includes('diagnose-windows-webview2-blank-window'));
+  assert.ok(!webview.includes('spa-loading-hang-triage'), 'SPA route must not compete with the WebView2 host route');
+  assert.ok(names('runner 排队，请核实 GitHub Actions run/job').includes('diagnose-github-actions-quota'));
+  const staticAsset = names('页面图片没有显示，但请求返回 200 HTML，帮我查静态资源断链');
+  assert.ok(staticAsset.includes('static-asset-breakage-triage'));
+  assert.ok(!staticAsset.includes('spa-loading-hang-triage'), 'an image URL returning HTML is not itself a SPA boot failure');
+  const electron = names('Electron 客户端一直转圈，手柄配置同步没有返回，帮我找遮罩条件');
+  assert.ok(electron.includes('electron-app-stuck-spinner-triage'));
+  assert.ok(!electron.includes('spa-loading-hang-triage'), 'native Electron loading must not be routed as a SPA chunk failure');
+  assert.ok(!electron.includes('diagnose-windows-webview2-blank-window'), 'device synchronization is not a WebView2 login failure');
+  assert.ok(names('WebSocket 101 成功但没有业务消息，核对 MQ 触发与回执注入').includes('realtime-channel-delivery-triage'));
+  const hid = names('手柄 HID 收发探针返回 err=995，帮我分辨取消与设备故障');
+  assert.ok(hid.includes('hid-device-protocol-probe'));
+  assert.ok(!hid.includes('electron-app-stuck-spinner-triage'), 'HID probe errors without an application spinner stay on the protocol route');
+  const spa = names('SPA 首屏白屏且 chunk 加载失败，帮我定位持续转圈');
+  assert.ok(spa.includes('spa-loading-hang-triage'));
+  assert.ok(!spa.includes('electron-app-stuck-spinner-triage'), 'SPA chunk loading must not be routed as a native Electron client failure');
+  assert.ok(!spa.includes('diagnose-windows-webview2-blank-window'), 'SPA chunk loading must not be routed as a WebView2 host failure');
+  const aliasSuggestion = f.plan('请按 electron-tray-icon-diagnosis 排查托盘图标不显示').items;
+  assert.ok(aliasSuggestion.some(item => item.name === 'electron-app-stuck-spinner-triage' && item.action === 'ASK_USE'));
+  const aliasExplicitUse = f.plan('请使用 electron-tray-icon-diagnosis 排查托盘图标不显示').items;
+  assert.ok(aliasExplicitUse.some(item => item.name === 'electron-app-stuck-spinner-triage' && item.action === 'KEEP' && item.authorized));
+  const aliasDecline = f.plan('请不要使用 electron-tray-icon-diagnosis，本次只解释托盘图标').items;
+  assert.ok(!aliasDecline.some(item => item.name === 'electron-app-stuck-spinner-triage' && USE_ACTIONS.has(item.action)));
+
+  const webviewDiscussion = names('介绍 WebView2 user-data-dir 的作用');
+  assert.ok(!webviewDiscussion.includes('diagnose-windows-webview2-blank-window'));
+  assert.ok(!webviewDiscussion.includes('spa-loading-hang-triage'));
+  assert.ok(!names('请问 WebView2 的 user-data-dir 如何配置').includes('diagnose-windows-webview2-blank-window'));
+  assert.ok(!names('解释 GitHub Actions workflow 如何触发 job').includes('diagnose-github-actions-quota'));
+  assert.ok(!names('说明 NSIS 安装器参数语法').includes('desktop-update-push-triage'));
+});
+
+test('分诊分享文档保留可执行的编码、attempt、备份路径与 HID SDK 契约', () => {
+  const skillText = relative => fs.readFileSync(path.join(repo, relative), 'utf8');
+  const actions = skillText('skills/diagnose-github-actions-quota/SKILL.md');
+  assert.match(actions, /run_attempt/);
+  assert.match(actions, /gh run view <run-id> --repo <owner\/repo> --attempt <attempt-number>/);
+  assert.match(actions, /"repos\/<owner>\/<repo>\/actions\/runs\/<run-id>\/attempts\/<attempt-number>\/jobs\?per_page=100" --paginate --jq/);
+  assert.match(actions, /check-runs\/<check-run-id>\/annotations/);
+  assert.match(actions, /annotations\?per_page=100" --paginate/);
+  assert.match(actions, /`check_run_url`/);
+  assert.doesNotMatch(actions, /actions\/runs\/<run-id>\/jobs(?:\s|`)/);
+  assert.match(actions, /workflow-run-attempt/);
+  assert.match(actions, /check-run-annotations/);
+  assert.match(actions, /workflow-syntax-for-github-actions#permissions/);
+
+  const webview = skillText('skills/diagnose-windows-webview2-blank-window/SKILL.md');
+  assert.match(webview, /reg\.exe export "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings" \$backupPath/);
+  assert.match(webview, /if \(Test-Path -LiteralPath \$backupPath\)/);
+  assert.doesNotMatch(webview, /reg\.exe? export[^\n]*\/y/);
+  assert.match(webview, /只根据目标应用同次请求证据逐个建议域名/);
+  assert.match(webview, /进程命令行可能包含[^\n]*分享日志前先检查并脱敏这些值/);
+
+  const hid = skillText('skills/hid-device-protocol-probe/SKILL.md');
+  assert.match(hid, /Generic Desktop page `0x01`/);
+  assert.match(hid, /Consumer page is `0x0C`/);
+  assert.match(hid, /`cbSize = 6` on x86 and `cbSize = 8` on x64/);
+  assert.match(hid, /`rc=165` = `JOYERR_PARMS`/);
+  assert.match(hid, /`rc=167` = `JOYERR_UNPLUGGED`/);
+  assert.match(hid, /`ERROR_NOT_SUPPORTED` is 50/);
+  assert.match(hid, /\*\*err=995\*\* \(`ERROR_OPERATION_ABORTED`\)/);
+  assert.match(hid, /\*\*997\*\* is `ERROR_IO_PENDING`/);
+  assert.match(hid, /\*\*1223\*\* is `ERROR_CANCELLED`/);
+  assert.match(hid, /`CancelSynchronousIo` with a handle to the exact worker thread/);
+  assert.match(hid, /wait for that thread to finish before closing the device handle/);
+  assert.match(hid, /frame results belong to that recorded device session and do not authorize replay/);
+
+  const spinner = skillText('skills/electron-app-stuck-spinner-triage/SKILL.md');
+  assert.match(spinner, /目标应用当前版本的包内资源/);
+  assert.doesNotMatch(spinner, /包内的型号脚本/);
+
+  assert.match(webview, /ProcessCreationDate = \$_.CreationDate/);
+  assert.match(webview, /ParentCreationDate = \$parent\.CreationDate/);
+
+  const asar = skillText('skills/electron-app-stuck-spinner-triage/references/electron-asar-code-forensics/scripts/asar-peek.cjs');
+  assert.match(asar, /Buffer\.from\(pattern, 'utf8'\)/);
+  assert.match(asar, /unicodeEscapePatterns\(pattern\)/);
+  assert.match(asar, /hits=4/);
 });
 
 test('显式指令不清即使带对象也必须判高并强制提问', () => {

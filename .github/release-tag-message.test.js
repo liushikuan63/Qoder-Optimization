@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { chineseSummary, composeTagMessage, assertTagMessage, remoteTagMessage } = require('./publish-release.js');
+const { execFileSync } = require('node:child_process');
+const { chineseSummary, composeTagMessage, assertTagMessage, remoteTagMessage, createAnnotatedTag } = require('./publish-release.js');
 
 function fixture(changelog) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-tagmsg-'));
@@ -67,6 +68,9 @@ test('负对照：标题被 git cleanup 吃掉（条目仍在）必须判红并�
 
 test('负对照：有标题但零条目必须判红', () => {
   assert.throws(() => assertTagMessage('Qoder-Optimization 0.2.0\n\n### 中文摘要\n', 'v0.2.0'), /中文摘要为空/);
+  assert.throws(() => assertTagMessage('### 中文摘要\n\n### English Summary\n- English only.\n', 'v0.2.0'), /中文摘要为空/);
+  assert.throws(() => assertTagMessage('中文摘要\n- 缺少 Markdown 标题。\n', 'v0.2.0'), /缺中文摘要/);
+  assert.throws(() => assertTagMessage('### 中文摘要\n- \n', 'v0.2.0'), /中文摘要为空/);
 });
 
 test('负对照：空/null 附注必须判红', () => {
@@ -89,4 +93,33 @@ test('负对照：轻量 tag（type=commit）返回 null ⇒ 调用方判红', (
 
 test('负对照：tag ref 不可读必须抛错而不是静默放行', () => {
   assert.throws(() => remoteTagMessage(() => JSON.stringify({}), 'o/r', 'v0.2.0'), /unreadable/);
+});
+
+test('真实 Git 入口保留摘要标题并绑定提交，重复创建保留已有 tag', t => {
+  const dir = fixture(GOOD);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const run = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  run('init', '--quiet');
+  run('config', 'user.name', 'Release fixture');
+  run('config', 'user.email', 'release-fixture@example.invalid');
+  run('config', 'commit.gpgsign', 'false');
+  run('config', 'tag.gpgsign', 'false');
+  run('config', 'core.commentChar', '#');
+  fs.writeFileSync(path.join(dir, 'VERSION'), 'v0.2.0\n2026-11-15\n');
+  run('add', 'VERSION', 'CHANGELOG.md');
+  run('commit', '--quiet', '-m', 'frozen release fixture');
+  const commit = run('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), 'uncommitted content must not enter the tag\n');
+
+  assert.deepEqual(createAnnotatedTag({ root: dir, tag: 'v0.2.0', ref: commit }), { tag: 'v0.2.0', commit });
+  const object = run('rev-parse', 'refs/tags/v0.2.0');
+  const message = run('for-each-ref', '--format=%(contents)', 'refs/tags/v0.2.0');
+  assert.match(message, /^### 中文摘要$/m);
+  assert.match(message, /新增载体入包契约门/);
+  assert.doesNotMatch(message, /uncommitted/);
+  assert.equal(run('rev-parse', 'v0.2.0^{commit}'), commit);
+  assert.throws(() => createAnnotatedTag({ root: dir, tag: 'v0.2.0', ref: commit }), /already exists/);
+  assert.equal(run('rev-parse', 'refs/tags/v0.2.0'), object);
+  assert.throws(() => createAnnotatedTag({ root: dir, tag: 'v0.2.1', ref: commit }), /VERSION/);
+  assert.equal(run('tag', '--list'), 'v0.2.0');
 });

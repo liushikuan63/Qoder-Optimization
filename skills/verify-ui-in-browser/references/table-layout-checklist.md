@@ -46,12 +46,14 @@
 
 ## 3. 浏览器侧量测片段（配 headless Edge/CDP `Runtime.evaluate`）
 
-列量测使用 schema v3。量测 JSON 只记录 observed tables，预期路由/表格/行列来自单独的 coverage manifest 文件。manifest 顶层必须提供 `schemaVersion: 3`、`status`、非空 `source` 和唯一 `expectedTables`。每张预期表提供唯一 `name/page`、预期行索引和列索引。无法证明完整路由或滚动窗口时使用 `status: "inconclusive"` 与原因，脚本返回 `INCONCLUSIVE`。缺少外部 manifest 时也返回 `INCONCLUSIVE`，量测 JSON 中的内联 `coverage` 不作为预期来源。**固定列按物理侧分别滚到其对应逻辑边界，等待布局稳定后采集**。`fixedChecks[].contentEdge` 必须取实际渲染内容边界，不能用单元格外框代替。以下片段为 Element Plus 起点，项目需配置真实表名、操作列和固定列选择器：
+列量测使用 schema v3。量测 JSON 只记录 observed tables，预期路由/表格/行列来自单独的 coverage manifest 文件。manifest 顶层必须提供 `schemaVersion: 3`、`status`、非空 `source` 和唯一 `expectedTables`。`source` 是可审计的来源描述，验证器不认证其真实性。每张预期表提供唯一 `name/page`、预期行索引和列索引。无法证明完整路由或滚动窗口时使用 `status: "inconclusive"` 与原因，脚本返回 `INCONCLUSIVE`。缺少外部 manifest 时也返回 `INCONCLUSIVE`，量测 JSON 中的内联 `coverage` 不作为预期来源。量测输出与 manifest 的 `page` 必须使用完全相同的稳定路由标识。本例使用 `location.pathname`，不记录 origin、端口或任意查询参数；确需区分查询状态时，由项目只纳入明确允许且已脱敏的参数。hash 路由也应由项目提供稳定且不含敏感值的路由键。虚拟列表需在每个垂直窗口采集 `rowIndex` 和稳定、非敏感的 `rowId`，按 ID 合并并校验索引一致；manifest 对 `virtualized: true` 的表提供完整 `expectedRowIds`。普通非虚拟列表可使用局部 `rowIndex`。**固定列按物理侧分别滚到其对应逻辑边界，等待布局稳定后采集**。`fixedChecks[].contentEdge` 必须取实际渲染内容边界，不能用单元格外框代替。以下片段为 Element Plus 起点，项目需配置真实表名、操作列和固定列选择器：
 
 ```js
 (async () => {
+const page = location.pathname;
 const tableConfigByName = {
   'replace-with-real-table-name': {
+    virtualized: false,
     hasFixedColumns: false,
     fixedSidesExpected: { left: false, right: false },
     scrollModel: 'ltr', // RTL 项目须填写已实测的 rtl-negative / rtl-reverse / rtl-default
@@ -135,6 +137,7 @@ return await (async () => {
     .filter(isVisible).entries()) {
     const name = element.getAttribute('data-table-name') || `table-${tableIndex}`;
     const config = tableConfigByName[name] || {};
+    const virtualized = config.virtualized === true;
     const actionGroupSelector = config.actionGroupSelector;
     const bodyWrap = element.querySelector('.el-table__body-wrapper .el-scrollbar__wrap, .el-table__body-wrapper');
     const direction = getComputedStyle(element).direction;
@@ -241,11 +244,16 @@ return await (async () => {
       });
     }
     tables.push({
-      name, page: location.href, emptyState, headerRowHeight: headerHeight,
-      rows: rows.map((row, rowIndex) => ({
-        rowIndex: Number(row.getAttribute('data-row-index') || rowIndex),
-        height: row.getBoundingClientRect().height
-      })),
+      name, page, virtualized, emptyState, headerRowHeight: headerHeight,
+      rows: rows.map((row, rowIndex) => {
+        const dataIndex = row.getAttribute('data-row-index');
+        return {
+          rowIndex: virtualized ? (dataIndex === null ? null : Number(dataIndex))
+            : (dataIndex === null ? rowIndex : Number(dataIndex)),
+          ...(virtualized ? { rowId: row.getAttribute('data-row-id') } : {}),
+          height: row.getBoundingClientRect().height
+        };
+      }),
       direction, scrollModel: config.scrollModel || (direction === 'ltr' ? 'ltr' : null),
       hasFixedColumns: config.hasFixedColumns, fixedColumnDetected,
       fixedSidesExpected, fixedSidesDetected, fixedChecks,
@@ -254,7 +262,7 @@ return await (async () => {
       actionGroupSelector
     });
   }
-  return { schemaVersion: 3, page: location.href, tables };
+  return { schemaVersion: 3, page, tables };
 })()
 })()
 ```
@@ -265,8 +273,10 @@ return await (async () => {
 
 ```js
 (() => {
+  const page = location.pathname;
   const tableConfigByName = {
     'replace-with-real-table-name': {
+      virtualized: false,
       hasOperationColumn: true,
       operationColumnSelector: 'td[data-column="actions"]',
       actionGroupSelector: '.table-actions'
@@ -285,13 +295,15 @@ return await (async () => {
     const hasOperationColumn = config.hasOperationColumn;
     const operationColumnSelector = config.operationColumnSelector;
     const actionGroupSelector = config.actionGroupSelector;
+    const virtualized = config.virtualized === true;
     const rows = hasOperationColumn === true
       ? [...table.querySelectorAll('.el-table__body-wrapper .el-table__row')].filter(visible) : [];
     const emptyState = hasOperationColumn === true && rows.length === 0
       && !!table.querySelector('.el-table__empty-block');
     return {
       name,
-      page: location.href,
+      page,
+      virtualized,
       hasOperationColumn,
       operationColumnSelector: hasOperationColumn === true ? operationColumnSelector : undefined,
       actionGroupSelector: hasOperationColumn === true ? actionGroupSelector : undefined,
@@ -299,11 +311,14 @@ return await (async () => {
        columnIndexes: [...table.querySelectorAll('.el-table__header-wrapper th')]
          .filter(th => visible(th) && !th.classList.contains('gutter')).map((_, index) => index),
       rows: hasOperationColumn ? rows.map((row, rowIndex) => {
+        const dataIndex = row.getAttribute('data-row-index');
         const cell = typeof operationColumnSelector === 'string' ? row.querySelector(operationColumnSelector) : null;
         const groups = cell && typeof actionGroupSelector === 'string'
           ? [...cell.querySelectorAll(actionGroupSelector)] : [];
         return {
-          rowIndex: Number(row.getAttribute('data-row-index') || rowIndex),
+          rowIndex: virtualized ? (dataIndex === null ? null : Number(dataIndex))
+            : (dataIndex === null ? rowIndex : Number(dataIndex)),
+          ...(virtualized ? { rowId: row.getAttribute('data-row-id') } : {}),
           operationCell: {
             present: !!cell,
             selector: operationColumnSelector,
@@ -324,7 +339,7 @@ return await (async () => {
       }) : []
     };
   });
-  return { schemaVersion: 3, page: location.href, tables };
+  return { schemaVersion: 3, page, tables };
 })()
 ```
 
@@ -339,12 +354,15 @@ return await (async () => {
     {
       "name": "records",
       "page": "/records",
+      "virtualized": false,
       "expectedRowIndexes": [0, 1, 2],
       "expectedColumnIndexes": [0, 1, 2, 3]
     }
   ]
 }
 ```
+
+虚拟表在 manifest 中设为 `"virtualized": true`，并在 `expectedRowIds` 中列出完整且不含敏感数据的稳定 ID。`source` 便于追溯记录者与生成依据，字段本身不提供来源认证。这里的示例与仓库自测只验证数据契约和代码形状，没有在真实 Element Plus DOM 或项目版本上执行。项目验收仍需独立核对选择器、固定列 DOM、虚拟滚动窗口和截图。
 
 将 manifest 与量测文件分开保存，并通过 `--coverage-file <coverage.json>` 传给两个断言脚本。若路由清单或完整滚动窗口无法证明，将 manifest 的 `status` 设为 `inconclusive` 并填写 `reason`。
 

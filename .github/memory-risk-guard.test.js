@@ -194,6 +194,7 @@ test('all dispatcher and context guard disable switches are protected', t => {
     'backup-file.js', 'client-root.js', 'hook-crash-guard.js',
     'memory-risk.cjs', 'secret-patterns.cjs', 'continuity.cjs',
     'context-governor.cjs', 'context-governor-hook.cjs', 'install-continuity.cjs',
+    'continuity-store-lock.cjs', 'import-memory.cjs', 'archive-entries.cjs',
   ]) {
     const target = path.join(f.client, 'scripts', name);
     for (const tool of ['Write', 'Edit', 'MultiEdit']) {
@@ -219,7 +220,10 @@ test('all dispatcher and context guard disable switches are protected', t => {
     }
   }
 
-  for (const name of ['memory-risk.cjs', 'context-governor-hook.cjs', 'install-continuity.cjs']) {
+  for (const name of [
+    'memory-risk.cjs', 'context-governor-hook.cjs', 'install-continuity.cjs', 'continuity-store-lock.cjs',
+    'import-memory.cjs', 'archive-entries.cjs',
+  ]) {
     const command = `Set-Content -LiteralPath '${name}' -Value changed`;
     const shell = JSON.parse(f.run({
       hook_event_name: 'PreToolUse', tool_name: 'Bash',

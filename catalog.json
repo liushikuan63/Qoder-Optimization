@@ -2,13 +2,13 @@
  "schema": 1,
  "package": {
   "name": "Qoder-Optimization",
-  "version": "0.4.2"
+  "version": "0.4.3"
  },
- "generated": "2026-12-12",
+ "generated": "2026-12-13",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
   "skill": 160,
-  "script": 203,
+  "script": 204,
   "command": 14,
   "agent": 3
  },
@@ -429,7 +429,7 @@
    "name": "desktop-update-push-triage",
    "status": "shipped",
    "tier": "library",
-   "description": "Windows 客户端（electron-updater + NSIS）更新失败分层取证：读状态文件 lastError 与日志状态机，按 checking→downloading→installing 分段；下载失败查缓存目录符号链接/junction 拦截，安装失败走 NSIS 静默重装（/S，spawn 必 EACCES）；版本三处一致收口。触发词：收不到更新推送、更新不生效、自动更新失败、junction 更新、electron-updater、NSIS 静默重装；不用于：edge-net-check、disk-junction-migration。",
+   "description": "Windows 桌面客户端更新失败的分层取证。按产品版本、状态文件和日志区分更新检查、下载与安装阶段，核对缓存路径策略、安装器参数和运行版本；修复依据当前授权与实际错误。触发词：收不到更新推送、更新不生效、自动更新失败、junction 更新、electron-updater、NSIS 静默重装。",
    "install": {
     "mode": "copy-skill",
     "tier": "library"
@@ -444,7 +444,7 @@
    "name": "diagnose-github-actions-quota",
    "status": "shipped",
    "tier": "library",
-   "description": "GitHub Actions 无job、零步骤、日志缺失、runner排队或账户限制疑点的只读取证。按实际run、attempt、job、step、annotations与可比成功运行区分原因；短时失败或404不直接判配额。成本优化另用audit-ci-cost-levers。",
+   "description": "GitHub Actions 无job、零步骤、日志缺失、runner排队或账户限制疑点的只读取证。按实际run、attempt、job、step、annotations与可比成功运行区分原因；短时失败或404不直接判配额。触发词：GitHub Actions无job、Actions日志404、runner排队、Actions付款限制、GitHub Actions预算注释。成本优化另用audit-ci-cost-levers。",
    "install": {
     "mode": "copy-skill",
     "tier": "library"
@@ -459,7 +459,7 @@
    "name": "diagnose-windows-webview2-blank-window",
    "status": "shipped",
    "tier": "library",
-   "description": "诊断 Windows WebView2 壳应用白屏、无限转圈或卡在那正在登录（new Outlook olk.exe 与 Microsoft.OutlookForWindows、Edge 系 AppX、任何持有 EBWebView user-data-dir 的应用）。先抓真实窗口把渲染空白与登录流程停滞分开，再按 --user-data-dir 与父进程归属 msedgewebview2、读应用自己的日志，最后用被代理与直连对照证明或否证 WinINET 系统代理继承。用于桌面 WebView2 应用什么都不显示或登录不完。普通浏览器标签打不开网页用 /edge-net-check。",
+   "description": "诊断 Windows WebView2 桌面应用白屏、持续转圈或卡登录。按真实窗口、--user-data-dir、父子进程和应用日志区分渲染、登录与网络问题，再根据运行参数和受控直连/代理对照核验代理路径。触发词：WebView2白屏、WebView2卡登录、WebView2登录转圈、EBWebView诊断。不用于：浏览器标签打不开网页。",
    "install": {
     "mode": "copy-skill",
     "tier": "library"
@@ -534,7 +534,7 @@
    "name": "electron-app-stuck-spinner-triage",
    "status": "shipped",
    "tier": "library",
-   "description": "定位 Windows 桌面客户端（尤其 Electron 老客户端、外设配套软件）界面无限转圈且不报错——先按进程有无 ESTABLISHED 对外 TCP 一刀切开云同步与设备握手两类原因，再用界面上的逐字中文串反查遮罩的置位与清除条件与超时兜底，然后主动发只读帧自证发得出去收不回来，最后核对设备主注册 PID 与实际在俗 PID。用于某客户端一直转圈、重启重插换 USB 口都无效、手柄或 2.4G 接收器配置同步失败。HID 收发见 hid-device-protocol-probe，包内代码取证见 electron-asar-code-forensics。",
+   "description": "分诊 Windows Electron 桌面应用持续转圈。结合相关进程连接、请求日志、界面文案和遮罩生命周期区分网络、业务触发与设备握手；单次连接快照不作为根因判据。用于客户端一直转圈、重启重插无效、手柄或2.4G接收器配置同步失败。",
    "install": {
     "mode": "copy-skill",
     "tier": "library"
@@ -813,7 +813,7 @@
    "name": "hid-device-protocol-probe",
    "status": "shipped",
    "tier": "library",
-   "description": "Windows 上不用厂商软件、从 PowerShell 探 USB HID 收发通路——用 SetupAPI 加 HidP_GetCaps 枚举每个 collection 的 UsagePage 与 Usage 及报告长度找厂商命令通道；用 joyGetPosEx 证明手柄真的在；读写各放可取消工作线程；发只读查询帧按回复直方图区分发不出去与设备答了但客户端收不到。用于手柄、2.4G 接收器、外设配置工具卡在同步转圈且不报错，或 HID P-Invoke 读数离谱如 CreateFile err=123、ReadFile err=87、探针睡死。",
+   "description": "Windows 上诊断 USB HID 收发通路：按 collection 的 UsagePage、Usage 与报告长度定位命令通道，区分设备离线、探针错误与客户端接收问题。用于 HID 协议枚举、手柄 HID 探针、2.4G 接收器同步转圈、err=123/87/995。分享包只提供流程说明，不含本机 HID 探针脚本。触发词：HID 探针、HID 收发、HID 协议、手柄 HID、接收器 HID。",
    "install": {
     "mode": "copy-skill",
     "tier": "library"
@@ -1746,7 +1746,7 @@
    "name": "realtime-channel-delivery-triage",
    "status": "shipped",
    "tier": "library",
-   "description": "实时通道（浏览器 WebSocket→网关→推送服务→MQ 触发链）无数据/断线的分层排查与验收：101 握手不等于有数据、客户端地址真实来源、nginx Upgrade/路径前缀、服务端注册与推送触发、MQ 地址统一性与运行期 broker、断线重连与回执注入；含正负对照与日志/截图证据。触发词：WebSocket 101 无数据、WS 收不到消息、断线重连、MQ 地址不一致、推送链路断裂、VMS 实时状态。",
+   "description": "实时通道（浏览器 WebSocket→网关→推送服务→MQ 触发链）无数据/断线的分层排查与验收：101 握手不等于有业务消息、协议未定义 echo 时不以任意回包判断双向、客户端地址真实来源、nginx Upgrade/路径前缀、服务端注册与推送触发、MQ 地址与运行期 broker、隔离测试回执与真实状态边界。触发词：WebSocket 101 无业务消息、WS 收不到消息、断线重连、MQ 地址不一致、MQ 触发链、回执注入、推送链路断裂、VMS 实时状态。",
    "source": "skills/realtime-channel-delivery-triage",
    "install": {
     "mode": "copy-skill",
@@ -2117,7 +2117,7 @@
    "name": "spa-loading-hang-triage",
    "status": "shipped",
    "tier": "library",
-   "description": "Web SPA「加载慢/持续转圈」的取证与修复：按入口缓存、路由分包 404、请求悬挂/超时、页面 loading 复位四条链路定位；用主包 404、瞬时分包 404、持续分包 404、接口悬挂、HTTP 203 五类故障注入验收；修复模板含 index no-store、启动看门狗、分包重试浮层、请求超时、首屏兜底与轮询防叠加。触发词：SPA 转圈、无限加载、白屏、分包 404、chunk 加载失败、请求悬挂、203 误跳登录。不用于 Electron 客户端转圈。",
+   "description": "Web SPA「加载慢/持续转圈」的取证与修复：按入口缓存、路由分包 404、请求悬挂/超时、页面 loading 复位四条链路定位；故障注入仅限本地、测试或隔离的合成页面，生产环境仅做无注入观察；修复模板含 index no-store、启动看门狗、分包重试浮层、请求超时、首屏兜底与轮询防叠加。触发词：SPA 转圈、SPA 白屏、单页应用白屏、分包 404、chunk 加载失败、请求悬挂、203 误跳登录。不用于 Electron 客户端转圈。",
    "source": "skills/spa-loading-hang-triage",
    "install": {
     "mode": "copy-skill",
@@ -3014,6 +3014,17 @@
    "dependencies": []
   },
   {
+   "id": "script:continuity-store-lock.cjs",
+   "category": "script",
+   "name": "continuity-store-lock.cjs",
+   "status": "shipped",
+   "source": "scripts/continuity-store-lock.cjs",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": []
+  },
+  {
    "id": "script:continuity.cjs",
    "category": "script",
    "name": "continuity.cjs",
@@ -3023,6 +3034,7 @@
     "mode": "copy-file"
    },
    "dependencies": [
+    "script:continuity-store-lock.cjs",
     "script:memory-risk.cjs"
    ]
   },
@@ -3665,6 +3677,7 @@
    "dependencies": [
     "script:archive-entries.cjs",
     "script:client-root.js",
+    "script:continuity-store-lock.cjs",
     "script:memory-risk.cjs"
    ]
   },

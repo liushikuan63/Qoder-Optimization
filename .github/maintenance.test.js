@@ -12,13 +12,55 @@ const { metadataFor } = require('../scripts/pack-share-extras.cjs');
 const { createNonSystemTemp } = require('./helpers/non-system-temp.cjs');
 const source = path.resolve(__dirname, '..');
 
-function fixture(body, { t, nonSystem = false } = {}) {
+function secureWindowsLockProfile(directory) {
+  const script = String.raw`
+$ErrorActionPreference = 'Stop'
+$path = [IO.Path]::GetFullPath($env:QODER_TEST_LOCK_PROFILE)
+$currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$adminsSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+$acl = [IO.Directory]::GetAccessControl($path)
+$acl.SetAccessRuleProtection($true, $false)
+foreach ($rule in @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))) {
+  $acl.RemoveAccessRuleAll($rule)
+}
+$inheritance = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
+foreach ($sid in @($currentSid, $systemSid, $adminsSid)) {
+  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+    $sid,
+    [Security.AccessControl.FileSystemRights]::FullControl,
+    $inheritance,
+    [Security.AccessControl.PropagationFlags]::None,
+    [Security.AccessControl.AccessControlType]::Allow))
+}
+[IO.Directory]::SetAccessControl($path, $acl)
+`;
+  const powershell = process.env.SystemRoot
+    ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    : 'powershell.exe';
+  const result = spawnSync(powershell, [
+    '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script,
+  ], {
+    encoding: 'utf8',
+    timeout: 15000,
+    windowsHide: true,
+    env: { ...process.env, QODER_TEST_LOCK_PROFILE: directory },
+  });
+  if (result.error || result.status !== 0) {
+    throw new Error('could not isolate maintenance test lock profile: ' + (result.stderr || result.error));
+  }
+}
+
+function fixture(body, { t, nonSystem = false, privateLockProfile = false } = {}) {
   const selected = nonSystem ? createNonSystemTemp({ source }) : null;
   if (selected && !selected.base) { t.skip(selected.reason); return; }
   const base = selected ? selected.base : fs.mkdtempSync(path.join(os.tmpdir(), 'maintenance-test-'));
   const home = path.join(base, 'home'), client = path.join(home, '.qoder');
   fs.mkdirSync(home);
-  const env = { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client, TEMP: base, TMP: base, TMPDIR: base, APPDATA: path.join(home, 'AppData'), LOCALAPPDATA: path.join(home, 'Local') };
+  const localAppData = path.join(home, 'Local');
+  fs.mkdirSync(localAppData);
+  if (privateLockProfile && process.platform === 'win32') secureWindowsLockProfile(localAppData);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client, TEMP: base, TMP: base, TMPDIR: base, APPDATA: path.join(home, 'AppData'), LOCALAPPDATA: localAppData };
   const run = (script, args) => spawnSync(process.execPath, [path.join(source, 'scripts', script), ...args], { env, encoding: 'utf8', timeout: 60000 });
   const archive = (entries, name = 'memory.tar.gz') => {
     const file = path.join(base, name);
@@ -43,7 +85,7 @@ for (const prefix of ['', 'qoder-memory-export-demo/']) {
       assert.equal(fs.readFileSync(path.join(quarantineItems, itemSha256 + '.bin'), 'utf8'), text);
     }
     assert.equal(f.run('import-memory.cjs', [file, '--apply']).status, 0);
-  }));
+  }, { privateLockProfile: true }));
 }
 
 test('memory import leaves active files untouched and quarantines all imported files', () => fixture(f => {
@@ -61,14 +103,14 @@ test('memory import leaves active files untouched and quarantines all imported f
     const itemSha256 = crypto.createHash('sha256').update(text).digest('hex');
     assert.equal(fs.readFileSync(path.join(quarantineItems, itemSha256 + '.bin'), 'utf8'), text);
   }
-}));
+}, { privateLockProfile: true }));
 
 test('generic memory export includes a runnable importer and its risk-scanner dependencies', () => fixture(f => {
   const generated = metadataFor(source).files['qoder-memory-export-generic.tar.gz'];
   const packagedFiles = new Map(archiveEntries('qoder-memory-export-generic.tar.gz', generated).map(entry => [entry.name, entry.data]));
   const required = [
     'import-memory.cjs', 'archive-entries.cjs', 'client-root.js', 'capability-roots.cjs',
-    'memory-risk.cjs', 'secret-patterns.cjs',
+    'continuity-store-lock.cjs', 'memory-risk.cjs', 'secret-patterns.cjs',
   ];
   for (const name of required) {
     const relative = 'scripts/' + name;
@@ -83,11 +125,12 @@ test('generic memory export includes a runnable importer and its risk-scanner de
     cwd: f.base,
     encoding: 'utf8',
     timeout: 20000,
+    env: f.env,
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).items[0].reviewStatus, 'preview-only');
   assert.equal(fs.existsSync(f.client), false);
-}));
+}, { privateLockProfile: true }));
 
 test('archive path traversal and corrupted headers are rejected before import', () => fixture(f => {
   assert.throws(() => encodeTar([{ name: '../escape.md', data: Buffer.from('x') }]), /unsafe/);
@@ -97,7 +140,7 @@ test('archive path traversal and corrupted headers are rejected before import', 
   fs.writeFileSync(file, zlib.gzipSync(data));
   assert.equal(f.run('import-memory.cjs', [file, '--apply']).status, 2);
   assert.equal(fs.existsSync(f.client), false);
-}));
+}, { privateLockProfile: true }));
 
 test('archive encoder roundtrip preserves independent input bytes', () => {
   const entries = [{ name: 'MEMORY.md', data: Buffer.from('index') }, { name: 'a.md', data: Buffer.from([0, 127, 255]) }];
@@ -1102,6 +1145,18 @@ test('skill guidance avoids unsupported forensic and scope claims', () => {
   const asar = read('skills/electron-app-stuck-spinner-triage/references/electron-asar-code-forensics/SKILL.md');
   assert.equal(asar.includes('出厂二进制未被改动，缺陷不在'), false);
   assert.ok(asar.includes('不能单独证明出厂原版'));
+  for (const instructions of [spinner, asar]) {
+    assert.match(instructions, /node "\$P"/);
+    assert.doesNotMatch(instructions, /^P="node |^\$P /m);
+  }
+  const hid = read('skills/hid-device-protocol-probe/SKILL.md');
+  assert.match(hid, /err=31 \(`ERROR_GEN_FAILURE`\)/);
+  assert.match(hid, /`ERROR_NOT_SUPPORTED` is 50/);
+  assert.match(hid, /-File "<已审查辅助脚本目录>\\hid-rw-probe\.ps1"/);
+  assert.doesNotMatch(hid, /-WindowMs 2500 \\\s*\r?\n/);
+  const realtime = read('skills/realtime-channel-delivery-triage/SKILL.md');
+  assert.match(realtime, /协议明确定义的 echo 响应仅证明该次探测往返成功/);
+  assert.doesNotMatch(realtime, /echo 只能证明双向通道/);
   const shipped = read('skills/shipped-app-js-patch-hygiene/SKILL.md');
   assert.ok(shipped.includes('官方安装包/发布哈希'));
   assert.ok(shipped.includes('不能单凭它认定原版'));

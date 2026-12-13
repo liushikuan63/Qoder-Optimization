@@ -1,4 +1,4 @@
-# Qoder-Optimization-0.4.2 安装说明
+# Qoder-Optimization-0.4.3 安装说明
 
 ## 包内容与落点
 
@@ -163,7 +163,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 - **按使用记录给建议，不自动改层级**：`skill-load --record` 记录一次检索需求，实际采用后运行 `skill-usage.cjs log <名> --source use`；`skill-usage.cjs report` 查看 30/90 天使用，`suggest` 按阈值给建议——按需技能 30 天 ≥3 次或 90 天 ≥5 次建议晋升；用户自选常驻且 90 天未用建议降级；包内 CORE 默认常驻不建议降级。建议必须先用 `AskUserQuestion` 确认，再运行 `tier-skills --promote/--demote --apply`。原生 Skill 调用无法被脚本自动观测，未显式 log 的使用不进入统计。
 - 包内 5 个常驻只是**默认起点**（基础路由与跨域元技能），不是要求接收者照搬的数量。常驻越多，每轮注入的描述越长；以「这条技能是否靠描述自动命中」为准，不靠堆数量。
 
-包内实物：160 个技能（5 常驻 + 155 按需）；常驻描述 984 字符，全部技能描述 34214 字符，占比 2.9%。按 catalog 计算，不是接收者的已安装数量；5 只是默认起点，常驻数量由使用者按习惯在安装时与使用中决定。
+包内实物：160 个技能（5 常驻 + 155 按需）；常驻描述 984 字符，全部技能描述 33806 字符，占比 2.9%。按 catalog 计算，不是接收者的已安装数量；5 只是默认起点，常驻数量由使用者按习惯在安装时与使用中决定。
 
 ## 按需加装（分享包索引）
 
@@ -180,7 +180,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 
 索引：`catalog.json`（机器可读）/ `INDEX.md`（人读），状态区分随包 / 外部 / 模板 / 已停用。
 
-记忆归档导入使用 `node scripts/import-memory.cjs <归档> [--client-root <客户端目录>]` 预演，批准后加 `--apply`。新批次写入 `.memory-quarantine/<archive-sha256>/`，历史 `.memory-quarantine/imports/<archive-sha256>/` 只用于校验后回放，不会被迁移或改写。导入失败时仅在客户端根目录和隔离目录身份仍稳定的条件下尝试清理未发布暂存目录；任何路径身份变化都会停止处理，不会写入正式记忆。
+记忆归档导入使用 `node scripts/import-memory.cjs <归档> [--client-root <客户端目录>]` 预演，批准后加 `--apply`。预览和应用按客户端根目录身份在系统临时目录的 SQLite 控制库串行；进程退出时操作系统释放事务锁。新批次写入 `.memory-quarantine/<archive-sha256>/`，历史 `.memory-quarantine/imports/<archive-sha256>/` 只用于校验后回放，不会被迁移或改写。旧版遗留的 `.memory-quarantine/operation.lock` 会使导入停止，先确认没有旧版导入进程后再由维护者明确移除。异常退出可能留下私有 `.stage-*` 暂存目录，重试会创建独立批次，不会把残留暂存内容重放进正式记忆；先检查并按本机策略处理该目录。任何路径身份变化都会停止处理，不会写入正式记忆。
 
 ## 需求澄清与提示词优化
 

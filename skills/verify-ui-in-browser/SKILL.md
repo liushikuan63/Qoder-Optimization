@@ -26,7 +26,7 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 2. 用真实浏览器走**完整用户路径**，包含**负向用例**（无权限 / 未登录 / 边界输入）。
 3. 双重取证：**页面快照 / 截图 + 后端任务事件 / 接口返回**，两者对照。
 4. HTTP 判活用对照组：本环境 SPA fallback 会把任意编造路径答成 `200 text/html`，真实 API 回 `application/json` —— 必须用 **content-type / 特征串 / 错误码**区分，否则对照组永远 200，看不出问题。
-5. **列表/表格页必跑布局判据**：`assert-no-wrap.cjs`（操作按钮换行 / 横向溢出）+ `assert-column-align.cjs`（表头行高 / th-td 对齐 / 省略全文可达 / 左右固定列遮挡）+ `assert-edge-gutter.cjs`（四向内缩）。表格脚本使用 schema v3，必须把独立路由清单中的页面、表名、预期行索引与列索引作为 coverage 输入。虚拟滚动要汇总完整数据窗口，不能只测当前视口。缺少 coverage 返回 `INCONCLUSIVE`，不计为通过。旧构建只有存在对应真实缺陷时才跑 `--expect-fail`，新构建用 `--expect-pass`；收尾逐条列出脚本名 + verdict + EXIT + 截图路径 + 比对结论。完整缺陷→判据矩阵见 [references/table-layout-checklist.md](references/table-layout-checklist.md)。
+5. **列表/表格页必跑布局判据**：`assert-no-wrap.cjs`（操作按钮换行 / 横向溢出）+ `assert-column-align.cjs`（表头行高 / th-td 对齐 / 省略全文可达 / 左右固定列遮挡）+ `assert-edge-gutter.cjs`（四向内缩）。表格脚本使用 schema v3，必须把独立路由清单中的页面、表名、预期行索引与列索引作为 coverage 输入。虚拟滚动要汇总完整数据窗口，以稳定、非敏感的 `rowId` 去重并同时核对逻辑行索引，不能只测当前视口。缺少 coverage 返回 `INCONCLUSIVE`，不计为通过。旧构建只有存在对应真实缺陷时才跑 `--expect-fail`，新构建用 `--expect-pass`；收尾逐条列出脚本名 + verdict + EXIT + 截图路径 + 比对结论。完整缺陷→判据矩阵见 [references/table-layout-checklist.md](references/table-layout-checklist.md)。
 
 ## 一·五、改动回归矩阵（防「只验了首页」）
 
@@ -94,7 +94,7 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 2. 从独立路由清单生成 coverage manifest，分别保存量测 JSON 与预期 manifest，再运行 `assert-no-wrap.cjs <measure.json> --coverage-file <coverage.json>` 与 `assert-column-align.cjs <measure.json> --coverage-file <coverage.json>`：
    - 核心判据：每行所有可见按钮 `top` 相同（±2px）= 单行；单元格 `scrollWidth > clientWidth+1` 判红；
    - `--check-row-height` 默认关——**文本列长内容合法换行也会让行高不同**，不能当换行判据；
-   - **独立 coverage**：manifest 声明完整页面、表名及预期行列索引。缺少 manifest 返回 `INCONCLUSIVE`，量测 JSON 内联的 coverage 不作为预期；虚拟滚动表需汇总完整数据窗口，不能只测当前视口；
+   - **独立 coverage**：manifest 声明完整页面、表名及预期行列索引。虚拟滚动表还声明 `virtualized: true` 与完整稳定 `expectedRowIds`。`source` 只是可追溯描述，脚本不认证其真实性。缺少 manifest 返回 `INCONCLUSIVE`，量测 JSON 内联的 coverage 不作为预期；虚拟滚动表需汇总完整数据窗口，不能只测当前视口；
    - **同类扫描（用户点出一处＝扫一片）**：把**全部声明路由 × 全部页签 × 弹窗内表格**一次量测汇总成 flat measure 再整批判定；非操作表可从 `assert-no-wrap.cjs` 的量测中省略，也可显式声明 `hasOperationColumn:false` 并获得 `NOT_APPLICABLE`，但仍由独立 coverage 与列量测检查路由和列覆盖；
    - **表头换行与列内对齐**：表头文字换行会把表头行高撑高，看起来像列不齐。判据比较表头行高与正文行高中位数（默认容差 12px），并要求每列提供完整几何、th/td 物理对齐一致、`thWrapped=false`。省略时验证全文字符串完全一致且提示经真实交互可见、键盘/触屏可达并能按 Esc 关闭。复合控件记录跳过坐标比较的理由。修法：按实测宽处理换行与省略，操作组对齐方式与表头一致；
    - **左右固定列与 RTL**：固定列按物理 `left/right` 分别声明；每个固定侧在其对应逻辑边界采集独立几何。LTR 的物理左/右分别对应逻辑 start/end，RTL 则分别对应逻辑 end/start。双侧固定列必须在两个滚动位置各采一次，不能用一张截图声称同时到达两端。脚本只接受渲染内容边缘，固定侧误差超过 1 CSS px 判红；
