@@ -12,6 +12,17 @@ const { metadataFor } = require('../scripts/pack-share-extras.cjs');
 const { createNonSystemTemp } = require('./helpers/non-system-temp.cjs');
 const source = path.resolve(__dirname, '..');
 
+function spawnDetails(result) {
+  return JSON.stringify({
+    status: result.status,
+    signal: result.signal,
+    elapsedMs: result.elapsedMs,
+    error: result.error && { code: result.error.code, syscall: result.error.syscall, message: result.error.message },
+    stdout: result.stdout,
+    stderr: result.stderr,
+  });
+}
+
 function secureWindowsLockProfile(directory) {
   const script = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -61,7 +72,12 @@ function fixture(body, { t, nonSystem = false, privateLockProfile = false } = {}
   fs.mkdirSync(localAppData);
   if (privateLockProfile && process.platform === 'win32') secureWindowsLockProfile(localAppData);
   const env = { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client, TEMP: base, TMP: base, TMPDIR: base, APPDATA: path.join(home, 'AppData'), LOCALAPPDATA: localAppData };
-  const run = (script, args) => spawnSync(process.execPath, [path.join(source, 'scripts', script), ...args], { env, encoding: 'utf8', timeout: 60000 });
+  const run = (script, args) => {
+    const startedAt = Date.now();
+    const result = spawnSync(process.execPath, [path.join(source, 'scripts', script), ...args], { env, encoding: 'utf8', timeout: 60000 });
+    result.elapsedMs = Date.now() - startedAt;
+    return result;
+  };
   const archive = (entries, name = 'memory.tar.gz') => {
     const file = path.join(base, name);
     fs.writeFileSync(file, zlib.gzipSync(encodeTar(entries.map(([name, text]) => ({ name, data: Buffer.from(text) })))));
@@ -76,7 +92,7 @@ for (const prefix of ['', 'qoder-memory-export-demo/']) {
     assert.equal(f.run('import-memory.cjs', [file]).status, 0);
     assert.equal(fs.existsSync(f.client), false);
     const r = f.run('import-memory.cjs', [file, '--apply']);
-    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.status, 0, spawnDetails(r));
     assert.equal(fs.existsSync(f.memory), false);
     const archiveSha256 = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
     const quarantineItems = path.join(f.client, '.memory-quarantine', archiveSha256, 'items');
@@ -94,7 +110,7 @@ test('memory import leaves active files untouched and quarantines all imported f
   const existingIndex = path.join(f.client, 'memory/MEMORY.md');
   fs.writeFileSync(existingIndex, 'existing index');
   const r = f.run('import-memory.cjs', [file, '--apply']);
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 0, spawnDetails(r));
   assert.equal(fs.readFileSync(existingIndex, 'utf8'), 'existing index');
   assert.equal(fs.existsSync(path.join(f.client, 'memory/a.md')), false);
   const archiveSha256 = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -121,13 +137,15 @@ test('generic memory export includes a runnable importer and its risk-scanner de
   }
 
   const input = f.archive([['MEMORY.md', 'safe preview']]);
+  const startedAt = Date.now();
   const result = spawnSync(process.execPath, [path.join(f.base, 'scripts/import-memory.cjs'), input, '--client-root', f.client], {
     cwd: f.base,
     encoding: 'utf8',
     timeout: 20000,
     env: f.env,
   });
-  assert.equal(result.status, 0, result.stderr);
+  result.elapsedMs = Date.now() - startedAt;
+  assert.equal(result.status, 0, spawnDetails(result));
   assert.equal(JSON.parse(result.stdout).items[0].reviewStatus, 'preview-only');
   assert.equal(fs.existsSync(f.client), false);
 }, { privateLockProfile: true }));

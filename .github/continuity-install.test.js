@@ -10,6 +10,24 @@ const root = path.resolve(__dirname, '..');
 const installer = path.join(root, 'scripts', 'install-continuity.cjs');
 const runtimeNames = ['continuity.cjs', 'continuity-store-lock.cjs', 'memory-risk.cjs', 'secret-patterns.cjs'];
 
+function spawnDetails(result) {
+  return JSON.stringify({
+    status: result.status,
+    signal: result.signal,
+    elapsedMs: result.elapsedMs,
+    error: result.error && { code: result.error.code, syscall: result.error.syscall, message: result.error.message },
+    stdout: result.stdout,
+    stderr: result.stderr,
+  });
+}
+
+function timedSpawnSync(command, args, options) {
+  const startedAt = Date.now();
+  const result = spawnSync(command, args, options);
+  result.elapsedMs = Date.now() - startedAt;
+  return result;
+}
+
 function sandbox() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-continuity-install-'));
   const client = path.join(home, '.qoder');
@@ -32,7 +50,7 @@ function env(o) {
 }
 
 function run(o, args = [], installerFile = installer) {
-  return spawnSync(process.execPath, [installerFile, '--client-root', o.client, ...args], {
+  return timedSpawnSync(process.execPath, [installerFile, '--client-root', o.client, ...args], {
     encoding: 'utf8',
     input: '',
     timeout: 30000,
@@ -64,15 +82,15 @@ function assertInstalledRuntime(o) {
     message: { content: [{ type: 'text', text: '自动绑定测试请求' }] },
   }) + '\n');
   const options = ['--cwd', ws, '--session', session];
-  const invoke = (args, input = '') => spawnSync(process.execPath, [o.target, ...args], {
+  const invoke = (args, input = '') => timedSpawnSync(process.execPath, [o.target, ...args], {
     input, encoding: 'utf8', timeout: 30000, env: env(o),
   });
   const payload = { hook_event_name: 'UserPromptSubmit', cwd: ws, session_id: session, transcript_path: transcript };
   const first = invoke(['hook'], JSON.stringify(payload));
-  assert.equal(first.status, 0, first.stdout + first.stderr);
+  assert.equal(first.status, 0, spawnDetails(first));
   assert.doesNotMatch(first.stderr, /CONTINUITY_NOT_SAVED/);
   const status = invoke(['status', ...options]);
-  assert.equal(status.status, 0, status.stdout + status.stderr);
+  assert.equal(status.status, 0, spawnDetails(status));
   const afterBind = JSON.parse(status.stdout);
   assert.equal(afterBind.scope.enabled, true);
   assert.equal(afterBind.scope.auto, true);
@@ -80,25 +98,25 @@ function assertInstalledRuntime(o) {
   assert.equal(afterBind.records, 1, 'the installed scanner must permit the trusted request');
 
   const capture = invoke(['capture', ...options, '--transcript', transcript]);
-  assert.equal(capture.status, 0, capture.stdout + capture.stderr);
+  assert.equal(capture.status, 0, spawnDetails(capture));
   assert.equal(JSON.parse(capture.stdout).status, 'CAPTURED');
   assert.equal(JSON.parse(capture.stdout).added, 0, 'the installed capture remains idempotent');
   const search = invoke(['search', ...options, '--query', '自动绑定']);
-  assert.equal(search.status, 0, search.stdout + search.stderr);
+  assert.equal(search.status, 0, spawnDetails(search));
   const found = JSON.parse(search.stdout);
   assert.equal(found.status, 'FOUND');
   assert.equal(found.matches[0].state, 'historical-quote');
   assert.match(found.matches[0].snippet, /自动绑定测试请求/);
   const restored = invoke(['restore', ...options]);
-  assert.equal(restored.status, 0, restored.stdout + restored.stderr);
+  assert.equal(restored.status, 0, spawnDetails(restored));
   assert.match(restored.stdout, /自动绑定测试请求/);
 
   const disable = invoke(['disable', ...options]);
-  assert.equal(disable.status, 0, disable.stdout + disable.stderr);
+  assert.equal(disable.status, 0, spawnDetails(disable));
   const second = invoke(['hook'], JSON.stringify(payload));
-  assert.equal(second.status, 0, second.stdout + second.stderr);
+  assert.equal(second.status, 0, spawnDetails(second));
   const disabled = invoke(['status', ...options]);
-  assert.equal(disabled.status, 0, disabled.stdout + disabled.stderr);
+  assert.equal(disabled.status, 0, spawnDetails(disabled));
   assert.equal(JSON.parse(disabled.stdout).scope.enabled, false);
 }
 

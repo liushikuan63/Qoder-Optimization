@@ -19,6 +19,76 @@ const {
 } = require('../scripts/import-memory.cjs');
 const { MAX_SCAN_BYTES, scanMemoryText } = require('../scripts/memory-risk.cjs');
 
+const nativeChildSpawnSync = childProcess.spawnSync;
+childProcess.spawnSync = function (command, args, options) {
+  const workerSource = Array.isArray(args) && args[0] === '-e' ? String(args[1] || '') : '';
+  if (process.platform !== 'win32' || command !== process.execPath
+      || !workerSource.includes('protectPrivateDirectory') || !Buffer.isBuffer(options?.input)) {
+    return nativeChildSpawnSync.call(childProcess, command, args, options);
+  }
+
+  let request;
+  try { request = JSON.parse(options.input.toString('utf8').split('\n', 1)[0]); }
+  catch { return nativeChildSpawnSync.call(childProcess, command, args, options); }
+
+  const result = nativeChildSpawnSync.call(childProcess, command, args, options);
+  const cwd = options.cwd;
+  let stageDirectory;
+  let expectedNames;
+  const cwdName = path.basename(cwd || '');
+  if (request.action === 'protect-private-directory' && cwdName.startsWith('.stage-')) {
+    stageDirectory = cwd;
+    expectedNames = [];
+  } else if (request.action === 'mkdir-child' && request.name === 'items' && cwdName.startsWith('.stage-')) {
+    stageDirectory = cwd;
+    expectedNames = ['items'];
+  } else if (request.action === 'write-items' && cwdName === 'items'
+      && path.basename(path.dirname(cwd)).startsWith('.stage-')) {
+    stageDirectory = path.dirname(cwd);
+    expectedNames = ['items'];
+  } else if (request.action === 'write-manifest' && cwdName.startsWith('.stage-')) {
+    stageDirectory = cwd;
+    expectedNames = ['items', 'manifest.json'];
+  } else if (request.action === 'publish' && request.name.startsWith('.stage-')) {
+    stageDirectory = path.join(cwd, request.finalName);
+    expectedNames = ['items', 'manifest.json'];
+  } else {
+    return result;
+  }
+
+  let response;
+  try { response = JSON.parse(String(result.stdout || '').trim().split(/\r?\n/).at(-1)); }
+  catch { return result; }
+  if (response.ok !== true) return result;
+
+  let entries;
+  try { entries = nativeReaddirSync(stageDirectory, { withFileTypes: true }); }
+  catch { return result; }
+
+  const unexpected = entries.filter(entry => !expectedNames.includes(entry.name)
+    || entry.name === 'manifest.json' && (!entry.isFile() || entry.isSymbolicLink())
+    || entry.name === 'items' && (!entry.isDirectory() || entry.isSymbolicLink()));
+  if (entries.length !== expectedNames.length || unexpected.length) {
+    process.stderr.write('QODER_IMPORT_STAGE_PHASE_MISMATCH ' + JSON.stringify({
+      action: request.action,
+      expected: expectedNames,
+      entryCount: entries.length,
+      entries: entries.map(entry => ({
+        expectedName: expectedNames.includes(entry.name) ? entry.name : null,
+        nameBytes: Buffer.byteLength(entry.name),
+        nameSha256: crypto.createHash('sha256').update(entry.name).digest('hex'),
+        file: entry.isFile(),
+        directory: entry.isDirectory(),
+        symbolicLink: entry.isSymbolicLink(),
+      })),
+      status: result.status,
+      spawnError: result.error && result.error.code,
+      signal: result.signal,
+    }) + '\n');
+  }
+  return result;
+};
+
 const nativeReaddirSync = fs.readdirSync.bind(fs);
 fs.readdirSync = (target, options) => {
   const entries = nativeReaddirSync(target, options);
@@ -218,10 +288,24 @@ function quarantineItem(client, archive, itemSha256) {
   return path.join(batch, 'items', itemSha256 + '.bin');
 }
 
+function spawnDetails(result) {
+  return JSON.stringify({
+    status: result.status,
+    signal: result.signal,
+    elapsedMs: result.elapsedMs,
+    error: result.error && { code: result.error.code, syscall: result.error.syscall, message: result.error.message },
+    stdout: result.stdout,
+    stderr: result.stderr,
+  });
+}
+
 function runCli(client, args) {
-  return spawnSync(process.execPath, [cli, ...args, '--client-root', client], {
+  const startedAt = Date.now();
+  const result = spawnSync(process.execPath, [cli, ...args, '--client-root', client], {
     encoding: 'utf8', timeout: 20000, env: { ...process.env, QODER_HOME: client },
   });
+  result.elapsedMs = Date.now() - startedAt;
+  return result;
 }
 
 function wrapNativePowerShellInjection(workerSource, replacements) {
@@ -427,7 +511,7 @@ test('legacy promote CLI refuses matching digests and other approval arguments w
   assert.equal(fs.existsSync(f.client), false);
   const hash = JSON.parse(preview.stdout).items.find(item => item.itemSha256 === itemHash(note)).itemSha256;
   const applied = runCli(f.client, [f.archive, '--apply']);
-  assert.equal(applied.status, 0, applied.stderr);
+  assert.equal(applied.status, 0, spawnDetails(applied));
   const stored = quarantineItem(f.client, f.archive, hash);
   const batch = path.dirname(path.dirname(stored));
   const manifestFile = path.join(batch, 'manifest.json');
@@ -674,7 +758,7 @@ test('a killed importer releases its OS file lock and the next import can retry 
   assert.equal(fs.existsSync(f.memory), false);
 
   const retry = runCli(f.client, [f.archive, '--apply']);
-  assert.equal(retry.status, 0, retry.stdout + retry.stderr);
+  assert.equal(retry.status, 0, spawnDetails(retry));
   const quarantine = path.join(f.client, '.memory-quarantine');
   assert.equal(fs.existsSync(path.join(quarantine, 'operation.lock')), false);
   assert.equal(fs.readdirSync(quarantine).filter(name => /^[a-f0-9]{64}$/.test(name)).length, 1);
@@ -698,7 +782,7 @@ test('a legacy quarantine lock is retained and blocks import until explicitly re
 
   fs.unlinkSync(legacyLock);
   const retry = runCli(f.client, [f.archive, '--apply']);
-  assert.equal(retry.status, 0, retry.stdout + retry.stderr);
+  assert.equal(retry.status, 0, spawnDetails(retry));
   assert.equal(fs.existsSync(f.memory), false);
 }));
 
@@ -722,7 +806,7 @@ test('scanner findings and --allow-risk never bypass the quarantine boundary', (
   assert.ok(scanMemoryText(risky.toString('utf8')).high.length > 0);
   writeArchive(f.archive, [{ name: 'MEMORY.md', data: 'index' }, { name: 'risky.md', data: risky }]);
   const run = runCli(f.client, [f.archive, '--apply', '--allow-risk']);
-  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.status, 0, spawnDetails(run));
   const receipt = JSON.parse(run.stdout);
   const hash = itemHash(risky);
   assert.equal(receipt.items.find(item => item.itemSha256 === hash).reviewStatus, 'pending-review');

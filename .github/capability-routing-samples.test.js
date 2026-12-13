@@ -322,20 +322,33 @@ test('平台策略拦截和能力未生效问题召回对应分诊能力', t => 
   const capabilityPrompt = '注意，刚刚出现该问题，要确定是我新增能力未生效，还是存在缺陷';
   const ordinaryCapabilityPrompt = '刚刚新增的图表导出能力未生效，检查实现缺陷';
   const combinedPrompt = '请分析刚刚的 Invalid prompt 平台策略拦截，是新增能力未生效还是实现存在缺陷';
+  const continuationPrompt = 'Invalid prompt，你只要在原本会话继续，并恢复任务，无误便代表完成。';
+  const combinedContinuationPrompt = `${platformPrompt} ${continuationPrompt}`;
+  const ordinaryContinuationPrompt = '请继续处理这个新任务，并恢复任务队列的调度';
   const selected = prompt => f.plan(prompt).items.filter(item => USE_ACTIONS.has(item.action)).map(item => item.name);
 
   for (const [prompt, expected] of [
     [platformPrompt, ['benign-request-triage']],
     [capabilityPrompt, ['benign-request-triage', 'repair-contract']],
     [combinedPrompt, ['benign-request-triage', 'repair-contract']],
+    [continuationPrompt, ['continuation-state-audit']],
+    [combinedContinuationPrompt, ['benign-request-triage', 'continuation-state-audit']],
   ]) {
     const names = selected(prompt);
     for (const name of expected) assert.ok(names.includes(name), `${prompt} -> ${names.join(',')}`);
   }
   assert.ok(!selected(ordinaryCapabilityPrompt).includes('benign-request-triage'));
   assert.ok(selected(ordinaryCapabilityPrompt).includes('repair-contract'));
+  assert.ok(!selected(ordinaryContinuationPrompt).includes('continuation-state-audit'));
+  assert.ok(!selected(continuationPrompt).includes('benign-request-triage'));
   assert.match(f.hook(platformPrompt, 'hook-platform-policy'), /benign-request-triage（ASK_USE）/);
   assert.match(f.hook(capabilityPrompt, 'hook-capability-defect'), /repair-contract（ASK_USE）/);
+  const continuationHook = f.hook(continuationPrompt, 'hook-continuation-after-platform-error');
+  assert.match(continuationHook, /continuation-state-audit（ASK_USE）/);
+  assert.doesNotMatch(f.hook(ordinaryContinuationPrompt, 'hook-ordinary-continuation'), /【当前任务能力建议】/);
+  const combinedContinuationHook = f.hook(combinedContinuationPrompt, 'hook-platform-error-and-continuation');
+  assert.match(combinedContinuationHook, /benign-request-triage（ASK_USE）/);
+  assert.match(combinedContinuationHook, /continuation-state-audit（ASK_USE）/);
 });
 
 test('疑似过度拒答与修复分诊能力按需进入计划和 hook', t => {

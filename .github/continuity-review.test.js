@@ -10,13 +10,29 @@ const runtime = path.join(root, 'scripts/continuity.cjs');
 const continuity = require(runtime);
 const installer = path.join(root, 'scripts/install-continuity.cjs');
 
+function spawnDetails(result) {
+  return JSON.stringify({
+    status: result.status,
+    signal: result.signal,
+    elapsedMs: result.elapsedMs,
+    error: result.error && { code: result.error.code, syscall: result.error.syscall, message: result.error.message },
+    stdout: result.stdout,
+    stderr: result.stderr,
+  });
+}
+
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-continuity-review-'));
   const client = path.join(dir, 'client'), store = path.join(dir, 'store'), cwd = path.join(dir, 'workspace');
   fs.mkdirSync(client); fs.mkdirSync(store); fs.mkdirSync(cwd);
   const env = { ...process.env, HOME: dir, USERPROFILE: dir, QODER_HOME: client, CONTINUITY_STORE: store };
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const run = (code, args = []) => spawnSync(process.execPath, ['-e', code, ...args], { cwd: root, env, encoding: 'utf8', timeout: 30000 });
+  const run = (code, args = []) => {
+    const startedAt = Date.now();
+    const result = spawnSync(process.execPath, ['-e', code, ...args], { cwd: root, env, encoding: 'utf8', timeout: 30000 });
+    result.elapsedMs = Date.now() - startedAt;
+    return result;
+  };
   return { dir, client, store, cwd, env, run, session: 'continuity-review-session-001' };
 }
 
@@ -32,7 +48,7 @@ test('malformed truthy enabled values never authorize collection or hook capture
       assert.equal(c.hook({hook_event_name:'UserPromptSubmit',cwd:o.cwd,session_id:o.session},{store:o.store}),'');
       assert.equal(fs.existsSync(c.databasePath(c.location(o))),false);
     }`);
-  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.status, 0, spawnDetails(r));
 });
 
 test('disable before the first hook persists the explicit session choice', t => {
@@ -42,7 +58,7 @@ test('disable before the first hook persists the explicit session choice', t => 
     fs.writeFileSync(path.join(o.store,'auto-bind.json'),JSON.stringify({schema:1,enabled:true}));
     c.disable(o);c.hook({hook_event_name:'UserPromptSubmit',cwd:o.cwd,session_id:o.session},{store:o.store});
     console.log(fs.readFileSync(path.join(c.location(o).dir,'scope.json'),'utf8'));`);
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 0, spawnDetails(r));
   assert.equal(JSON.parse(r.stdout).enabled, false);
 });
 
@@ -52,7 +68,7 @@ test('manual enable can assign a task after disabling an unbound session', t => 
     const o=${JSON.stringify({ store: f.store, cwd: f.cwd, session: f.session })};
     c.disable(o);c.enable({...o,task:'manually-selected-task'});
     console.log(fs.readFileSync(path.join(c.location(o).dir,'scope.json'),'utf8'));`);
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 0, spawnDetails(r));
   assert.equal(JSON.parse(r.stdout).task, 'manually-selected-task');
   assert.equal(JSON.parse(r.stdout).enabled, true);
 });
@@ -80,7 +96,7 @@ test('scope operations reject a linked session directory before writing outside 
     fs.writeFileSync(path.join(o.store,'auto-bind.json'),JSON.stringify({schema:1,enabled:true}));
     assert.equal(c.autoBind(c.location(o)),null);
     assert.deepEqual(fs.readdirSync(${JSON.stringify(outside)}),[]);`);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(result.status, 0, spawnDetails(result));
 });
 
 test('a late auto-bind attempt never re-enables an already disabled scope', t => {
@@ -91,7 +107,7 @@ test('a late auto-bind attempt never re-enables an already disabled scope', t =>
     c.hook({hook_event_name:'UserPromptSubmit',cwd:o.cwd,session_id:o.session},{store:o.store});
     c.disable(o);c.autoBind(c.location(o));
     console.log(fs.readFileSync(path.join(c.location(o).dir,'scope.json'),'utf8'));`);
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 0, spawnDetails(r));
   assert.equal(JSON.parse(r.stdout).enabled, false);
 });
 

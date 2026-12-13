@@ -29,7 +29,7 @@ const ROUTES = {
   'verify-before-claim': [['验证'], ['验收'], ['回归'], ['测试'], ['verify'], ['test']],
   'verify-ui-in-browser': [['浏览器'], ['页面'], ['界面'], ['playwright'], ['browser'], ['ui'], ['审美'], ['美观'], ['样式'], ['视觉'], ['表格布局'], ['按钮换行'], ['表头换行'], ['列对齐'], ['固定列'], ['操作列']],
   'ship-clean-pr': [['提交'], ['推送'], ['pull request'], ['pr'], ['commit']],
-  'continuation-state-audit': [['接续'], ['继续任务'], ['恢复进度'], ['压缩'], ['continuation'], ['上次', '做完'], ['上次', '完成'], ['交付', '复核']],
+  'continuation-state-audit': [['接续'], ['继续任务'], ['恢复进度'], ['压缩'], ['continuation'], ['上次', '做完'], ['上次', '完成'], ['交付', '复核'], ['原本会话', '继续'], ['原本会话', '恢复任务'], ['恢复原会话']],
   'concurrent-edit-attribution-check': [['同一文件'], ['多人编辑'], ['并发编辑'], ['并行会话'], ['共享工作区'], ['concurrent']],
   'benign-request-triage': [['敏感词', '误拒'], ['误拒', '分诊'], ['过度拒答'], ['拒答原因'], ['内容审查', '误判'], ['拒绝', '按语境判断'], ['拒绝', '安全完成'], ['拒答', '安全完成'], ['安全边界', '误判'], ['invalid prompt', 'usage policy'], ['prompt was flagged', 'usage policy'], ['平台策略', '拦截'], ['平台', '提示词', '拦截'], ['刚刚', '该问题', '新增能力', '未生效', '缺陷']],
   'desktop-update-push-triage': [['electron-updater'], ['NSIS', '更新失败'], ['junction', '更新缓存'], ['自动更新', '下载失败']],
