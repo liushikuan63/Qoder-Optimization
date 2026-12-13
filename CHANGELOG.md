@@ -9,10 +9,12 @@ During the 0.x line, minor versions may contain breaking changes.
 ## [0.4.4] - 2026-12-13
 
 ### 中文摘要
-- Windows 导入锁目录仅在 DACL 不符合私有策略时重设权限，避免重复 ACL 写入；为 Windows 锁初始化和原生启动器编译设置 60 秒启动预算，覆盖受限 runner 上的进程启动抖动。
+- Windows 导入锁目录仅在 DACL 不符合私有策略时重设权限，避免重复 ACL 写入；为 Windows 锁初始化、隔离导入暂存 ACL worker 和原生启动器编译设置 60 秒启动预算，覆盖受限 runner 上的进程启动抖动。
+- 补齐英文平台 `Invalid prompt` / `usage policy` 拦截文案及“新增能力未生效”问题的分诊路由和 hook 正反例，区分平台策略拒绝、路由覆盖与宿主运行证据，不尝试绕过平台限制。
 
 ### English Summary
-- Reapply the Windows importer lock-directory DACL only when it differs from the private policy, and allow 60 seconds for lock initialization and native launcher compilation on constrained Windows runners.
+- Reapply the Windows importer lock-directory DACL only when it differs from the private policy, and allow 60 seconds for lock initialization, the isolated-import staging ACL worker and native launcher compilation on constrained Windows runners.
+- Add triage routes and hook cases for the English `Invalid prompt` / `usage policy` service message and reports that a new capability did not take effect. Separate provider policy rejection, route coverage and host-runtime evidence without bypassing platform controls.
 
 ## [0.4.3] - 2026-12-13
 

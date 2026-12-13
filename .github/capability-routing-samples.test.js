@@ -118,6 +118,8 @@ const negatives = [
   '我在考虑要不要用 kafka，先讲原理',
   '解释一下什么是根因分析',
   '谢谢',
+  '解释一下开发工具里 invalid prompt 校验错误的含义',
+  '介绍 usage policy 文档的版本变化',
 ];
 
 test('口语请求稳定召回对应能力（正例）', t => {
@@ -148,7 +150,7 @@ test('旧安装技能描述中的孤立安全完成词不会误召回过度拒�
   const f = fixture(t);
   const installedSkill = path.join(f.client, 'skills-library', 'benign-request-triage', 'SKILL.md');
   const original = fs.readFileSync(installedSkill, 'utf8');
-  const legacy = original.replace('触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判。', '触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、安全完成。');
+  const legacy = original.replace('触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、平台提示词拦截。', '触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、安全完成。');
   assert.notEqual(legacy, original, 'fixture must contain the current triage description');
   fs.writeFileSync(installedSkill, legacy);
 
@@ -165,7 +167,7 @@ test('当前包未登记的旧安装分诊技能也忽略孤立安全完成词',
 
   const installedSkill = path.join(f.client, 'skills-library', 'benign-request-triage', 'SKILL.md');
   const original = fs.readFileSync(installedSkill, 'utf8');
-  const legacy = original.replace('触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判。', '触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、安全完成。');
+  const legacy = original.replace('触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、平台提示词拦截。', '触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、安全完成。');
   assert.notEqual(legacy, original, 'fixture must contain the current triage description');
   fs.writeFileSync(installedSkill, legacy);
 
@@ -312,6 +314,28 @@ test('真实 hook 注入正例建议、负例静默，显式指令不清强制�
   const unclear = f.hook('指令不清，帮我看看', 'hook-unclear');
   assert.match(unclear, /【需求含混 · 规则初筛命中（高）】/);
   assert.match(unclear, /必须先提问/);
+});
+
+test('平台策略拦截和能力未生效问题召回对应分诊能力', t => {
+  const f = fixture(t);
+  const platformPrompt = 'Invalid prompt: your prompt was flagged as potentially violating our usage policy. Please try again with a different prompt.';
+  const capabilityPrompt = '注意，刚刚出现该问题，要确定是我新增能力未生效，还是存在缺陷';
+  const ordinaryCapabilityPrompt = '刚刚新增的图表导出能力未生效，检查实现缺陷';
+  const combinedPrompt = '请分析刚刚的 Invalid prompt 平台策略拦截，是新增能力未生效还是实现存在缺陷';
+  const selected = prompt => f.plan(prompt).items.filter(item => USE_ACTIONS.has(item.action)).map(item => item.name);
+
+  for (const [prompt, expected] of [
+    [platformPrompt, ['benign-request-triage']],
+    [capabilityPrompt, ['benign-request-triage', 'repair-contract']],
+    [combinedPrompt, ['benign-request-triage', 'repair-contract']],
+  ]) {
+    const names = selected(prompt);
+    for (const name of expected) assert.ok(names.includes(name), `${prompt} -> ${names.join(',')}`);
+  }
+  assert.ok(!selected(ordinaryCapabilityPrompt).includes('benign-request-triage'));
+  assert.ok(selected(ordinaryCapabilityPrompt).includes('repair-contract'));
+  assert.match(f.hook(platformPrompt, 'hook-platform-policy'), /benign-request-triage（ASK_USE）/);
+  assert.match(f.hook(capabilityPrompt, 'hook-capability-defect'), /repair-contract（ASK_USE）/);
 });
 
 test('疑似过度拒答与修复分诊能力按需进入计划和 hook', t => {

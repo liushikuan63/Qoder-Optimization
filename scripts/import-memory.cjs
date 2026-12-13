@@ -422,7 +422,7 @@ function importerDirectoryWorker(windowsHandleFileOpsSource) {
     ].join('\n');
     const secured = childProcess.spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
       encoding: 'utf8',
-      timeout: 10000,
+      timeout: 60000,
       maxBuffer: 1024 * 1024,
       windowsHide: true,
     });
