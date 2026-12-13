@@ -19,6 +19,32 @@ const {
 } = require('../scripts/import-memory.cjs');
 const { MAX_SCAN_BYTES, scanMemoryText } = require('../scripts/memory-risk.cjs');
 
+const nativeReaddirSync = fs.readdirSync.bind(fs);
+fs.readdirSync = (target, options) => {
+  const entries = nativeReaddirSync(target, options);
+  if (typeof target === 'string'
+      && options && options.withFileTypes === true
+      && /^[a-f0-9]{64}$/.test(path.basename(target))
+      && ['.memory-quarantine', 'imports'].includes(path.basename(path.dirname(target)))
+      && (entries.length !== 2 || entries.some(entry =>
+        (entry.name === 'manifest.json' && (!entry.isFile() || entry.isSymbolicLink()))
+        || (entry.name === 'items' && (!entry.isDirectory() || entry.isSymbolicLink()))
+        || !['manifest.json', 'items'].includes(entry.name)))) {
+    process.stderr.write('QODER_IMPORT_BATCH_DIRECTORY_MISMATCH ' + JSON.stringify({
+      entryCount: entries.length,
+      entries: entries.map(entry => ({
+        expectedName: ['manifest.json', 'items'].includes(entry.name) ? entry.name : null,
+        nameBytes: Buffer.byteLength(entry.name),
+        nameSha256: crypto.createHash('sha256').update(entry.name).digest('hex'),
+        file: entry.isFile(),
+        directory: entry.isDirectory(),
+        symbolicLink: entry.isSymbolicLink(),
+      })),
+    }) + '\n');
+  }
+  return entries;
+};
+
 const previousProfile = {
   HOME: process.env.HOME,
   USERPROFILE: process.env.USERPROFILE,
