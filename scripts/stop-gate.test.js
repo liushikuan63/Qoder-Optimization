@@ -390,6 +390,38 @@ r18run('R18 负对照：无载体名词的口头承诺不拦（宁窄勿滥）',
   transcript([user('记住'), tool('Bash', { command: 'ls' }), asst('已记住这个偏好，本轮继续推进。')]), 'allow', 'r18n');
 r18run('R18 负对照：只说记录候选不算沉淀载体',
   transcript([user('记录一下'), tool('Bash', { command: 'ls' }), asst('已记录候选到 inbox，待授权晋升，本轮不改载体。')]), 'allow', 'r18o');
+// 平台记忆通道（UpdateMemory / node-repl memory_write）：写结构化存储 + 镜像 md 进 MEMORY.md 索引，
+// 不经 Write/Edit。判据只换"谁写的"，索引与文件两条可失败断言保留。
+const MEM_MIRROR = path.join(ROOT, '.qoder', 'memory');
+fs.mkdirSync(MEM_MIRROR, { recursive: true });
+fs.writeFileSync(path.join(MEM_MIRROR, '平台镜像标题.md'), '# 平台镜像标题\n\n非空正文，供 R8 / R18 取证。\n', 'utf8');
+fs.writeFileSync(path.join(MEM_MIRROR, 'MEMORY.md'),
+  '- [平台镜像标题](平台镜像标题.md) — 镜像在位且非空\n- [镜像缺失标题](镜像缺失标题.md) — 索引有、文件没有\n', 'utf8');
+const memTool = (input, result, failed) => tool('UpdateMemory', input, result, failed);
+r18run('R18 对照组：UpdateMemory 成功且镜像已进索引则放行',
+  r18pos([memTool({ action: 'update', title: '平台镜像标题' }, '<success action="update">记忆已更新</success>')]), 'allow', 'r18p');
+r18run('R18 违规必须拦：索引有标题但镜像文件不存在',
+  r18pos([memTool({ action: 'create', title: '镜像缺失标题' }, '<success action="create">记忆已保存</success>')]), 'block', 'r18q');
+r18run('R18 违规必须拦：UpdateMemory 标题未进索引',
+  r18pos([memTool({ action: 'create', title: '从没登记过的标题' }, '<success action="create">记忆已保存</success>')]), 'block', 'r18r');
+r18run('R18 违规必须拦：delete 回执不算沉淀证据',
+  r18pos([memTool({ action: 'delete', title: '平台镜像标题' }, '<success action="delete">记忆已删除</success>')]), 'block', 'r18s');
+r18run('R18 违规必须拦：UpdateMemory 回执失败不算证据',
+  r18pos([memTool({ action: 'update', title: '平台镜像标题' }, 'permission denied', true)]), 'block', 'r18t');
+check('R4 对照组：平台记忆通道写入则放行',
+  run({ transcript_path: transcript([user(corr), memTool({ action: 'create', title: '平台镜像标题' }, '<success action="create">记忆已保存</success>'), asst(r4okText)]), session_id: 'r4mem' }, 'r4mem').decision,
+  'allow');
+// 强制层脚本住在 <客户端根>/scripts/（hooks 从 settings.json 指向这里），算载体；普通项目的 scripts 不算。
+const hookScript = path.join(ROOT, '.qoder', 'scripts', 'stop-gate.js');
+fs.mkdirSync(path.dirname(hookScript), { recursive: true });
+fs.writeFileSync(hookScript, "'use strict';\n// 非空守卫脚本\n", 'utf8');
+r18run('R18 对照组：改客户端根 scripts 下的守卫脚本则放行',
+  r18pos([tool('Write', { file_path: hookScript.replace(/\\/g, '/') })]), 'allow', 'r18u');
+const bizScript = path.join(ROOT, 'proj', 'scripts', 'build.js');
+fs.mkdirSync(path.dirname(bizScript), { recursive: true });
+fs.writeFileSync(bizScript, 'console.log(1);\n', 'utf8');
+r18run('R18 违规必须拦：普通项目 scripts 不算载体证据',
+  r18pos([tool('Write', { file_path: bizScript.replace(/\\/g, '/') })]), 'block', 'r18v');
 // 改坏必红：摘掉 R18 判据 → 上面的违规必须变放行；抹掉证据检查 → 对照组必须变拦。
 const R18_MUT = path.join(ROOT, 'r18-mut');
 const R18_DEPS = ['stop-gate.js', 'stop-gate-text.js', 'client-root.js', 'hook-crash-guard.js', 'kickoff-core.cjs', 'capability-roots.cjs'];

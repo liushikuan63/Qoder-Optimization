@@ -9,10 +9,16 @@ During the 0.x line, minor versions may contain breaking changes.
 ### 中文摘要
 - 新增按需技能 `repair-contract`：修复前先分诊（根因链 + 回滚/止血、责任边界修一次、接口级调整三方案与成本表），选定后按范围契约执行，按行为/系统/结构/范围/遗留五组验收；补充同模块补丁热点触发重构评估、预备性重构与行为修复分提交、后续建议带触发条件与去向。
 - 通用规则「排查纪律」同步新增最小充分修复、修复分诊、范围契约、两顶帽子与债务记账条款，并接线 `repair-contract`。
+- 新增按需技能 `share-package-skill-intake`：分享包新增技能到现役稳定触发的端到端流程（脱敏入包、advisor 祈使句正负样本、元数据重建、契约门与 RED_NEW 归因、基线/新包三路部署、baseReady 解封与落位验证；不含发版打包）。
+- 新增按需技能 `mq-consume-volume-forensics`：MQ 消费量归因与重复消费取证（只读指标、来源构成、msg_id 去重率、幂等命中、按小时分布与日志对照，区分计数器与实际入库行）。
+- `stop-gate` R8/R18 的记忆证据判据接上平台通道：新增 `memoryRoots()` 与 `indexedMemoryLeaf()`，`UpdateMemory` / `memory_write` 的成功回执也算写入证据（仍要求镜像文件存在非空、`MEMORY.md` 索引按标题精确命中；delete 回执、未入索引、回执失败一律不算）；`CARRIER_TARGET` 补 `<客户端根>/.qoder{,-cn}/scripts/` 一条，守卫脚本改动算载体落盘而普通项目 scripts 不算。新增 7 条用例（含 4 条负向），本机与仓库副本各跑一遍均 666/666 绿；同输入下改前代码仍判红，证明断言可失败。
 
 ### English Summary
 - Add the on-demand `repair-contract` skill: triage before touching code (evidence-backed causal chain plus stopgap / root-boundary / interface-level options with cost columns), a scope contract after selection, and five acceptance groups (behavior, system, structure, scope, leftovers); add patch-hotspot refactor assessments, preparatory refactor vs behavior-fix commits, and follow-ups with triggers and destinations.
 - Extend the general rules' troubleshooting section with minimal-sufficient-fix, triage, scope-contract, two-hats, and debt-accounting clauses, and wire them to `repair-contract`.
+- Add the on-demand `share-package-skill-intake` skill: end-to-end intake and live deployment with stable triggers (sanitized packaging, imperative advisor samples with adjacent-skill negatives, metadata rebuild, contract gate and RED_NEW attribution, baseline/new three-way deploy, baseReady unblocking and placement checks; release packaging excluded).
+- Add the on-demand `mq-consume-volume-forensics` skill: MQ consume-volume attribution and duplicate-consumption forensics (read-only metrics, source composition, msg_id dedupe rate, idempotent hits, hourly distribution and log correlation; counter vs actual inserted rows).
+- Wire the R8/R18 memory-evidence check into the platform memory channel: `memoryRoots()` and `indexedMemoryLeaf()` accept a successful `UpdateMemory` / `memory_write` receipt while keeping both falsifiable assertions (mirrored file present and non-empty, exact title match in `MEMORY.md`); delete receipts, unindexed titles and failed receipts still count as no evidence. `CARRIER_TARGET` now also covers `<client-root>/.qoder{,-cn}/scripts/`, so guard-script edits count while a project's own scripts dir does not. Seven new cases (four negative); 666/666 green both locally and from the packaged copy, and the pre-fix code still blocks the same input.
 
 ## [0.3.9] - 2026-12-10
 

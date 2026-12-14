@@ -484,9 +484,66 @@ function toolName(tool) {
   return (tool.input.toolName || tool.name || '').split('__').pop().replace(/^functions\./, '');
 }
 
+// 平台记忆通道（UpdateMemory / node-repl memory_write）写的是结构化存储，不走 Write/Edit，
+// 但会镜像成 <客户端>/memory/<slug>.md 与 <客户端>/projects/<cwd-slug>/memory/<slug>.md 并登记进
+// MEMORY.md（2026-12-14 实测 projects/D--project-workzone-flow/memory/ 与索引同批 16:01 落盘）。
+// 这里只换"谁写的"，不放宽可失败断言：仍要求索引里真有该标题的条目 + 链接文件存在且非空；
+// 标题没进索引、镜像文件缺失、回执失败都算无证据（正文写"我记过了"依旧拦）。
+function memoryRoots(ctx) {
+  const out = [];
+  const push = (d) => { if (d && out.indexOf(d) < 0) out.push(d); };
+  push(path.join(CLIENT_ROOT, 'memory'));
+  const dirs = new Set([ctx && ctx.cwd, process.cwd()].filter(Boolean));
+  let projects = [];
+  try {
+    projects = fs.readdirSync(path.join(CLIENT_ROOT, 'projects'));
+  } catch { projects = []; }
+  for (const cwd of dirs) {
+    const norm = String(cwd).toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!norm) continue;
+    for (const name of projects) {
+      // 宿主出现过两种 slug 写法（D--project-x / D-project-x），按分隔符归一化匹配，不猜规则。
+      if (name.toLowerCase().replace(/[^a-z0-9]/g, '') === norm) push(path.join(CLIENT_ROOT, 'projects', name, 'memory'));
+    }
+  }
+  return out;
+}
+
+function indexedMemoryLeaf(dir, title) {
+  const pending = ['MEMORY.md'];
+  const visited = new Set();
+  try {
+    while (pending.length) {
+      const name = pending.shift();
+      if (visited.has(name)) continue;
+      visited.add(name);
+      const index = fs.readFileSync(path.join(dir, name), 'utf8');
+      for (const m of index.matchAll(/\[([^\]]+)\]\(([^)\s]+\.md)\)/g)) {
+        if (m[1].trim() !== title) continue;
+        try {
+          const st = fs.statSync(path.join(dir, m[2]));
+          if (st.isFile() && st.size > 0) return true;
+        } catch { /* 索引指向不存在的叶子：不算证据 */ }
+      }
+      for (const m of index.matchAll(/\]\(([\w.-]+-index\.md)\)/g)) pending.push(m[1]);
+    }
+  } catch { return false; }
+  return false;
+}
+
 function memoryWritten(ctx) {
   return ctx.turnTools.some((tool) => {
-    if (!tool.success || !['Write', 'Edit', 'NotebookEdit'].includes(toolName(tool))) return false;
+    if (!tool.success) return false;
+    const name = toolName(tool);
+    if (name === 'UpdateMemory' || name === 'memory_write') {
+      if (tool.input.dryRun) return false;
+      const action = String(tool.input.action || tool.input.op || '');
+      if (action !== 'create' && action !== 'update') return false;
+      const title = String(tool.input.title || '').trim();
+      if (!title) return false;
+      return memoryRoots(ctx).some((dir) => indexedMemoryLeaf(dir, title));
+    }
+    if (!['Write', 'Edit', 'NotebookEdit'].includes(name)) return false;
     const target = tool.input.file_path || tool.input.notebook_path;
     if (typeof target !== 'string' || path.basename(target) === 'MEMORY.md' || !/[\\/]memory[\\/]/.test(target)) return false;
     try {
@@ -511,7 +568,9 @@ function memoryWritten(ctx) {
 // 自进化载体落盘证据（R18 用）：规则 / 技能 / hook / 命令 / agent / AGENTS / 经验记录 / 记忆。
 // 只认执行面：真写盘且文件非空，或真跑过 evolution.js record|commit。
 // 命令字符串里提到载体名字不算证据（引用≠动手），写盘失败也不算。
-const CARRIER_TARGET = /[\\/](?:rules|skills|skills-library|hooks|commands|agents|memory)[\\/]|[\\/]AGENTS\.md$|[\\/]evolution[\\/]records[\\/][^\\/]+\.json$/i;
+// 强制层脚本住在 <客户端根>/scripts/（settings.json 的 hooks 指向那里），故单列一条**限客户端根**的分支，
+// 不把任意项目的 scripts 目录当载体（负对照见测试）。
+const CARRIER_TARGET = /[\\/](?:rules|skills|skills-library|hooks|commands|agents|memory)[\\/]|[\\/]AGENTS\.md$|[\\/]evolution[\\/]records[\\/][^\\/]+\.json$|(?:[\\/]|^)\.qoder(?:-cn)?[\\/]scripts[\\/]/i;
 function carrierWritten(ctx) {
   return ctx.turnTools.some((tool) => {
     if (!tool.success) return false;
