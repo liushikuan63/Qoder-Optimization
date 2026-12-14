@@ -1,7 +1,7 @@
 ---
 name: vibecoding-doc
-description: "触发：写 vibecoding 文档、SPEC、实施规格、AGENTS.md、上下文工程、氛围编程、需求扩维后文档同步。把模糊需求变成可交 AI 实施的四层文档：AGENTS.md（地图/命令/禁区）、spec.md（what/why+验收）、plan/tasks、运行时上下文按需装载；按风险定强度，小项目只留宪法+窄契约+验收。不用于明确需求的直接实施、架构评审、代码评审。"
-when_to_use: 需求模糊或要生成 Vibecoding 文档/规格；项目缺 AGENTS.md/spec/plan 持久载体；AI 反复猜错需求、返工多；长任务要拆成可顺序执行的文档；存量系统改造走多文件包。
+description: "触发：写 vibecoding 文档、SPEC、实施规格、AGENTS.md、上下文工程、氛围编程、需求扩维后文档同步、整体新建（greenfield）一稿成型与整站规格。把模糊需求变成可交 AI 实施的四层文档：AGENTS.md（地图/命令/禁区）、spec.md（what/why+验收）、plan/tasks、运行时上下文按需装载；按风险定强度，小项目只留宪法+窄契约+验收；从零整站/落地页按「整体新建」变体写满设计令牌、区块解剖、资产与禁止项。不用于明确需求的直接实施、架构评审、代码评审。"
+when_to_use: 需求模糊或要生成 Vibecoding 文档/规格；项目缺 AGENTS.md/spec/plan 持久载体；AI 反复猜错需求、返工多；长任务要拆成可顺序执行的文档；存量系统改造走多文件包；从零新建页面/站点/演示原型，需要内容、设计令牌、区块与资产都可一次成型的完整规格。
 ---
 
 # Vibecoding 规格与上下文治理（四层分工）
@@ -106,7 +106,7 @@ when_to_use: 需求模糊或要生成 Vibecoding 文档/规格；项目缺 AGENT
 5. **🚫 Constraints**：不做什么、兼容性要求
 6. **✨ Success Vibe**：什么样的体验算"就是它"；尽量落成 `- [ ]`
 
-**它不可执行**：一旦要交给 AI 实施，升级成 `spec.md`（六节内容并入 §1 / §4），不要拿氛围稿当验收。
+**它不可执行**：一旦要交给 AI 实施，升级成 `spec.md`（六节内容并入 §1 / §4），不要拿氛围稿当验收。整体新建（整站 / 落地页 / 演示页）升级为 `形态: 整体新建` 的 spec（§4.1），并把设计令牌、区块解剖、资产与禁止项写满。
 
 ## 3.6 写 spec 前先做需求面试（grill）
 
@@ -147,7 +147,41 @@ when_to_use: 需求模糊或要生成 Vibecoding 文档/规格；项目缺 AGENT
 ## 10. UI 规格            # 页面 + 区块 + 空/加载/错误/成功四态
 ```
 
-**边界**：spec 只写 **what / why + 验收**；技术栈、架构、目录、任务分解**默认**归 `plan.md`。高配时把契约集中进 spec 第 7–10 节也可以，但同一事实只出现一次；把 plan 的内容成段塞进 spec，就是回到"一份文档承担四层角色"。
+**边界**：spec 只写 **what / why + 验收**；技术栈、架构、目录、任务分解**默认**归 `plan.md`。高配时把契约集中进 spec 第 7–10 节也可以，但同一事实只出现一次；把 plan 的内容成段塞进 spec，就是回到"一份文档承担四层角色"。从零整体新建（单页站 / 落地页 / 演示原型）走 §4.1 的 `形态: 整体新建` 变体。交付给用户审核的 spec 按 §9.5 提供中英双语；喂给模型的提示词只用英文。
+
+### 4.1 整体新建：一稿成型 spec（greenfield）
+
+**触发**：从零新建、无存量系统；交付物能在单篇说清（单页站、落地页、单场景原型、演示页、小程序单流程）；内容与视觉精度要求高；希望 AI 一次成形而不是多批增量。
+
+**形态**：仍是 `spec.md`（顶部写 `形态: 整体新建`），不是新文件类型。四层分工不变：spec 定完整交付契约；`plan.md` / `tasks.md` 只在实现需要分步或多方协作时才补。
+
+六节骨架照旧，内容物换位：
+
+| 节 | 整体新建下写什么 |
+|---|---|
+| §1 目标与成功画面 | Brief：受众是谁、从哪个惊叹走到哪个动作、语调用 2–3 个形容词；打开后第一屏是什么 |
+| §2 明确不做 | 范围禁令：无后端 / 无真实机构 / 无结账流程 / 不做 SEO 工作等，每条可核查 |
+| §3 关键路径 | 3–5 条 UC：浏览 → 选择 → 保存或提交 → 确认；含空态、失败与降级 |
+| §4 数据与行为约束 | 内容参数化：变量表 + 派生规则（如 slug）+ 默认值 + 「替换后哪些必须跟着改」；示例数据必须标注为示例 |
+| §5 非功能约束 | 构建不变量：构建命令、base 路径、sourcemap、产物体积预算、资源全部自托管、无障碍降级（如 prefers-reduced-motion） |
+| §6 验收标准 | 构建命令 + 真实浏览器截图 + 负向用例 + 最终检测审计（§8.1） |
+
+**固定加档（`形态: 整体新建` 时必写，与「强度: 大」的 §7–10 高配四节互斥，不混用）**：
+
+1. **§7 设计令牌** — 颜色表（十六进制 + 语义角色 + 只允许出现在哪）；字体族 / 字重 / 来源（自托管）；间距、圆角、栅格数值；动效表（对象、时长、缓动、是否循环、降级后行为）。禁止「高级感」「现代感」这类不可判定词。
+2. **§8 区块解剖** — 逐区块写清：结构（元素顺序）、文案（原文或内容文件键名）、桌面与移动布局、动效（何时动、动多久）、数据来源。每区块至少一句「何时静态、何时动」。
+3. **§9 资产清单** — 每项写文件名、尺寸或比例、格式、alt 文本、来源与再分发说明；图标与字体包点名；声明全部自托管、无 CDN。
+4. **§10 禁止事项** — 与 §2 分工：§2 管范围，§10 管实现红线（不硬编码文案、不引外部 CDN、不伪造品牌与合作、不用真实时钟算日期、不频闪或大幅透明度波动、不复制参考站文案与素材）。
+
+**三条硬判据（缺一不可）**：
+
+- **内容集中**：所有文案、数据、图片路径、链接进一个内容文件（如 `src/content.ts`），组件不硬编码文案；换内容不碰组件。
+- **变量可替换**：参数以 `[VAR]` 集中声明，带默认值与派生规则（如 `[BRAND_SLUG]`）；写清替换后哪些文案必须按同长度、同语调重写。
+- **禁止项可核查**：每条 Don't 都能用 grep、构建产物或浏览器检查验证；不写「尽量不…」。
+
+**验收加档**：构建 exit 0；真实浏览器走完整路径并截图；负向用例（空 / 失败 / 禁用态）截图；按 §5 实测降级行为（如 reduced-motion 下动效停止、点击态保留）；产物体积与 sourcemap 检查；资源无外链（grep `http(s)://`，仅剩许可链接）。
+
+**不适用**：有存量系统、需要多批次交付、规则以字段级业务为主——回普通窄契约（§4），不要硬套。完整骨架与示例：[references/build-spec-example.md](references/build-spec-example.md)。
 
 ## 5. 计划：plan.md ≤60 行 + tasks.md 一卡一验收
 
@@ -294,52 +328,79 @@ node ~/.qoder/scripts/readiness-report-check.cjs "<报告路径>/readiness-repor
 **初始化 AGENTS.md（只读）**：
 
 ```text
-读取仓库，为陌生 agent 建立一份可复用 AGENTS.md。不超过两页。
-必须亲自运行 bootstrap/build/lint/test，记录真实命令与版本；
-不写 secrets、绝对路径、任务级细节；明确禁区、当前地图、验证入口和按需阅读索引。
-完成后列出 5 条最可能导致 agent 失败的项目事实。
+Read the repository and produce a reusable AGENTS.md for an unfamiliar agent. Max two pages.
+Run bootstrap/build/lint/test yourself and record the real commands and versions.
+No secrets, absolute paths, or task-level details. State forbidden areas, the current map,
+verification entry points and an on-demand reading index.
+Finish by listing the 5 project facts most likely to trip up an agent.
 ```
 
 **只读研究 → 60 行计划**：
 
 ```text
-进入只读模式，禁止编辑。目标：<功能>。
-1. 读 AGENTS.md、spec.md 和相关入口；
-2. 列出最多 5 个必改文件、3 个可能受影响文件；
-3. 给首选方案、回退方案和代价；
-4. 识别共享状态、并发、迁移、缓存风险；
-5. 写出验收命令、预期结果、回滚步骤。
-计划写入 plan.md，≤60 行；有歧义先问，不擅自选型。
+Enter read-only mode; no edits. Goal: <feature>.
+1. Read AGENTS.md, spec.md and the relevant entry points;
+2. List up to 5 files that must change and 3 likely affected files;
+3. Give the preferred approach, the fallback, and their costs;
+4. Identify shared state, concurrency, migration and cache risks;
+5. Write the verification command, expected result and rollback steps.
+Write the plan to plan.md, max 60 lines; ask on ambiguity, do not choose stacks on your own.
 ```
 
 **单任务实现**：
 
 ```text
-只实现 tasks.md 中的 T-03，禁止顺手重构其他模块。
-锚点：apps/api/src/orders/create.ts:42-88。
-先给 3–7 行变更方案，再编辑；只输出变更文件的 diff，不回显未改动代码。
-完成后运行：pnpm typecheck && pnpm test --filter api -t "idempotency"。
-失败：把命令、最后 30 行输出、最小复现写入 IMPLEMENTATION_LOG.md，停止，不宣布完成。
+Implement only T-03 in tasks.md. Do not refactor other modules.
+Anchor: apps/api/src/orders/create.ts:42-88.
+First give a 3-7 line change plan, then edit; output only the diff of changed files, do not echo unchanged code.
+Then run: pnpm typecheck && pnpm test --filter api -t "idempotency".
+On failure: write the command, the last 30 lines and a minimal repro to IMPLEMENTATION_LOG.md, stop, do not claim done.
+```
+
+**整体新建（一稿成型）**：
+
+```text
+Implement spec.md only (form: greenfield build spec), in one pass, no batching.
+Put all copy / data / image paths / links in <content file>; components must not hard-code copy; replace variables per the variable table.
+First give a <=10-line implementation outline, then output all changed files at once; do not echo unchanged files.
+Then run <build command>; open a real browser, walk UC1-UC4 and take screenshots;
+check the reduced-motion fallback, negative cases, artifact size and sourcemaps, and external links.
+On failure: command, exit code, last 30 lines and minimal repro go to IMPLEMENTATION_LOG.md; stop, do not claim done.
 ```
 
 **checkpoint / 压缩**：
 
 ```text
-你的目标是压缩，不是复述。输出 ≤40 行：
-当前目标 / 三个不可违反约束 / 已确认决策 / 未决问题 /
-最近失败命令与 30 行内错误 / 下次先读的三个 file:line / 风险与回滚点。
-删除重复 diff、寒暄、工具中间输出和无关探索。
+Your goal is compression, not repetition. Output <=40 lines:
+current goal / three non-negotiable constraints / confirmed decisions / open questions /
+latest failed command and error within 30 lines / the next three files to read as file:line / risks and rollback point.
+Drop repeated diffs, greetings, intermediate tool output and unrelated exploration.
 ```
 
 **子 agent 委托**：
 
 ```text
-研究：定位 POST /orders 的幂等键、并发控制和缓存依赖。
-只读、不改文件；探索预算 10 个文件、5 条命令；返回 ≤1500 字；
-必须给 file:line 证据、结论、风险和至少 3 条未决问题；不返回完整文件内容。
+Research: locate the idempotency key, concurrency control and cache dependencies of POST /orders.
+Read-only, no file changes; budget 10 files and 5 commands; return <=1500 words;
+include file:line evidence, conclusions, risks and at least 3 open questions; do not return full file contents.
 ```
 
-## 10. 发送前 8 问（有一条"否"就不要发）
+## 9.5 双语交付与英文投喂（全部 vibecoding 载体适用）
+
+**两类受众，两种版本**：
+
+- **审阅面（给人看）**：spec / plan / tasks / B0x 批次卡 / 总发起指令 / 验收矩阵 / 交付报告 / 提示词预览，一律**中文 + English 双语成对**呈现，语义等价。推荐版式：每节先中文、后 English，或左右 / 上下对照；标题带双语（`## 1. 目标与成功画面 / Goal & Success`）。
+- **执行面（给模型）**：真正发出去的提示词、上下文包、任务指令**只带英文版**，不附中文副本——重复指令浪费 token，还容易在执行时产生口径分歧。中文内容数据（界面文案、用户原话）保留原文，用英文说明其用途。
+
+**同源与同步**：两版从同一份内容生成；英文版是执行真源，中文版只作审阅。任何一版修改都要同步另一版；冲突时先停下对齐，不各改各的。
+
+**不翻译**：数字、单位、命令、路径、代码、API 名、配置键保持原文；用户原话引用保留原语言并给英文注释。
+
+**例外**：内部草稿（不交付、不审批）可不双语；代码块与生成产物本身不翻译。
+
+**校验边界**：语言检测不可靠，校验器不自动判双语；由 §10 发送前清单人工确认成对与等义。
+
+## 10. 发送前 8 问 + 整体新建 1 问 + 双语 1 问（有一条"否"就不要发）
 
 1. 有没有 `AGENTS.md`：地图 / 命令 / 禁区 / 按需阅读？
 2. 本轮是不是一份**窄 spec**，而不是大而全？
@@ -349,6 +410,8 @@ node ~/.qoder/scripts/readiness-report-check.cjs "<报告路径>/readiness-repor
 6. 验收是能跑的命令吗？失败会写日志并停下吗？
 7. 稳定前缀有没有被重写或重排？
 8. **最终审计**做了吗？交付前是否已跑 `production-readiness-audit`、报告过校验器且 EXIT=0；未执行是否写了「未执行 + 原因」？
+9. **整体新建**了吗（`形态: 整体新建`）：§7 设计令牌 / §8 区块解剖 / §9 资产清单 / §10 禁止事项齐不齐？内容是否集中一个文件？验收是否含真实浏览器截图与降级实测？
+10. **双语**了吗（§9.5）：审阅件是否中文 + English 成对且语义等价？真正发给模型的提示词是否只含英文版本（无中文副本）？
 
 ## 11. 出稿后必跑校验（结构判据）
 
@@ -360,11 +423,14 @@ node ~/.qoder/skills/vibecoding-doc/scripts/check-vibecoding-doc.js <AGENTS.md |
 
 - **AGENTS.md**：地图 / 命令 / 硬约束 / 按需阅读齐；命令 ≥2 条；根文件 >500 行提示、>1000 行判红；出现明文 secrets 判红；软要求只提示。
 - **spec.md（窄契约）**：6 节齐；§2 有清单；§3 有 UC 编号与路径链；§6 有可执行命令与 `- [ ]`。`强度: 大` 或出现第 7–10 节时，加查技术栈版本+禁用项、字段级契约代码块、UI 四态；历史遗留的旧九节 SPEC 仍兼容校验。
+- **spec.md（形态: 整体新建）**：6 节核心之外，§7 设计令牌（颜色 hex / 字体 / 动效时长 / reduced-motion 降级）、§8 区块解剖（≥3 区块，含布局、动效、数据来源）、§9 资产清单（尺寸 / alt / 来源 / 自托管）、§10 禁止事项（≥3 条）必须齐；要求内容集中一个文件；§6 验收须含构建命令、真实浏览器截图与异常用例。
 - **plan.md**：改动集合 / 方案 / 验证 / 回滚齐；>80 行提示、>120 行判红。
 - **tasks.md**：每张卡有 只做 / 明确不做 / 入口 / 验证；单卡 >1500 字提示。
 - **四层仓库**：根 `AGENTS.md` + `spec.md`；有 `CLAUDE.md` 时查 `@AGENTS.md` 桥接；`plan.md` / `tasks.md` 存在则一并校验。
 - **旧任务包**：`B00` + 总发起指令 + 批次卡连续 + 四件齐 + 台账；包内有 `spec.md` / `plan.md` / `tasks.md` 时一并校验，且 B00 须引用 spec。
 - **旧单篇**：六节氛围稿（Vibe / Intent / User Stories / Tech Stack / Constraints / Success）。
+
+双语成对与语言版本（§9.5）属于人工审阅项：语言检测不可靠，校验器不自动判定，由发送前清单确认。
 
 它是**结构检查不是质量检查**——"都写了"和"都写对了"是两回事；颗粒度要对照 `references/spec-example.md` 与反面写法逐条过。**判据以脚本实际实现为准**。
 
@@ -411,7 +477,7 @@ node ~/.qoder/skills/vibecoding-doc/scripts/check-vibecoding-doc.js <AGENTS.md |
 - `rules/vibe-coding.md` 仍是**多批次任务包**的权威格式：B00 ≈ 宪法快照，`B0x` ≈ tasks，台账 ≈ IMPLEMENTATION_LOG。新包优先用根 `AGENTS.md + spec + plan + tasks`，旧 B00 包继续有效。
 - `vibe-coding-workflow` 管五阶段流程；本技能管"产物怎么分层、每层写多深"。
 - `vibecoding-batch-append` 立卡、`vibecoding-batch-execution` 执行；两者都应先读包内 AGENTS/spec/plan/tasks。
-- 不另造第二套格式：分层是概念，落到哪个文件按项目现状决定。
+- 不另造第二套格式：分层是概念，落到哪个文件按项目现状决定。整体新建是 `spec.md` 的形态变体（§4.1），不是第五层；需要分步实施时再补 plan/tasks。
 - 最终检测审计（交付 / 上线前）⇒ `production-readiness-audit`：清单式生产就绪审查 + 报告校验器（见 §8.1）。本技能负责把审计要求写进 spec §6 验收与交付汇报，不代替它取证。
 
 ## 13. 反面写法（对照）
@@ -427,6 +493,9 @@ node ~/.qoder/skills/vibecoding-doc/scripts/check-vibecoding-doc.js <AGENTS.md |
 - ❌ 相信"已完成"自述，不跑 typecheck/lint/test——自述不是执行结果。
 - ❌ 为每个小需求跑全套 `/clarify → /checklist → /analyze`——文档速度低于编码速度。
 - ❌ 改 bug 时重读全仓、回显所有文件——锚点 + diff 才是低成本路径。
+- ❌ 整体新建只给"感觉"不给数值——颜色、字体、间距、动效时长全凭执行者发挥。
+- ❌ 区块只写结构不写文案与数据来源——执行者自造内容，验收时才发现对不上。
+- ❌ 整站规格拆成多份散落文档——设计口径漂移，改一处漏四处。
 - ❌ 把 typecheck/lint/test 全绿当成能上生产——最终检测审计（`production-readiness-audit`）没跑，越权、租户串号、备份不可恢复这类问题不在单测覆盖里。
 
 ## 14. 依据（2026-10 核实）

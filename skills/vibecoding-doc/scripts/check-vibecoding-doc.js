@@ -8,12 +8,13 @@
 //   AGENTS.md  —— 地图/命令/硬约束/按需阅读齐；命令≥2；根文件≤1000 行；无明文凭据
 //   spec.md    —— 窄契约 6 节（目标/不做/关键路径/数据与行为约束/非功能/验收）；
 //                 `强度: 大` 或存在第 7–10 节时，加查技术栈/目录/字段级/UI 四态；
+//                 `形态: 整体新建` 时改查设计令牌/区块解剖/资产清单/禁止事项 + 内容集中 + 浏览器验收；
 //                 旧九节 SPEC 仍兼容校验
 //   plan.md    —— 改动集合/方案/技术栈/验证/回滚齐；≤120 行
 //   tasks.md   —— 每张卡有 只做/明确不做/入口/验证
 //   CLAUDE.md  —— 前 10 行有 @AGENTS.md 桥接
 //   目录        —— 根有 AGENTS.md 时按四层仓库查；否则按旧任务包查
-//   其他 .md    —— 旧六节氛围稿，或自动识别的 spec
+//   其他 .md    —— 旧六节氛围稿，或自动识别的 spec / 整体新建 spec
 //
 // 只查结构，不查内容对错——"都写了"和"都写对了"是两回事。
 'use strict';
@@ -345,9 +346,104 @@ function checkSpecNarrow(file, prefix = '') {
   if (pending) notes.push(`${prefix}有 ${pending} 处 [待确认]——交付前集中列给用户`);
 }
 
+// ---------- 新：整体新建 spec（形态: 整体新建） ----------
+const BUILD_SPEC_MARK = /形态\s*[:：]\s*整体新建/;
+
+// 只保留围栏外的文本：示例文档里引用的 `形态: 整体新建` 不应触发真实文档的模式识别。
+function unfencedText(text) {
+  const out = [];
+  let fence = null;
+  for (const line of text.split('\n')) {
+    const m = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
+    if (m) {
+      const run = m[1];
+      if (!fence) fence = { ch: run[0], len: run.length };
+      else if (run[0] === fence.ch && run.length >= fence.len && !m[2].trim()) fence = null;
+      continue;
+    }
+    if (!fence) out.push(line);
+  }
+  return out.join('\n');
+}
+
+function checkBuildSpec(file, prefix = '') {
+  const text = read(file);
+  const secs = topSections(text);
+  const core = [1, 2, 3, 4, 5, 6].map((n) => sectionOfNumber(secs, n));
+  core.forEach((s, i) => {
+    if (!s) problems.push(`${prefix}缺小节: ${SPEC_CORE[i].key}`);
+    else if (!s.body) problems.push(`${prefix}小节是空的: ${s.title}`);
+  });
+  const body = (i) => (core[i] ? core[i].body : '');
+
+  const s2 = body(1);
+  const bullets2 = (s2.match(/^\s*[-*]\s+\S+/gm) || []).length;
+  if (!bullets2) problems.push(`${prefix}§2「明确不做」没有清单条目（\`- xxx\`）——这是最省钱的一段`);
+
+  const s3 = body(2);
+  if (!/UC\s*\d/i.test(s3)) problems.push(`${prefix}§3「关键路径」没有 UC 编号（形如 \`UC1: …\`）`);
+  if (!/→|->/.test(s3)) problems.push(`${prefix}§3「关键路径」没有路径链（\`A → B → C\`）`);
+
+  const s6 = body(5);
+  if (!hasCode(s6) || !CMD_RE.test(s6)) problems.push(`${prefix}§6「验收标准」没有可执行命令`);
+  if (!/^\s*[-*]\s*\[[ xX]\]/m.test(s6)) problems.push(`${prefix}§6「验收标准」没有可勾选条目（\`- [ ]\`）`);
+  if (!/浏览器|截图|browser|playwright|e2e/i.test(s6)) {
+    problems.push(`${prefix}§6「验收标准」没有真实浏览器 / 截图判据——整体新建必须真跑，单测与构建不算`);
+  }
+  if (s6 && !/异常|失败|错误|冲突|空态|负向|禁用/.test(s6)) {
+    notes.push(`${prefix}§6 验收建议至少覆盖一条异常路径（空 / 冲突 / 失败 / 权限）`);
+  }
+
+  const extra = [7, 8, 9, 10].map((n) => sectionOfNumber(secs, n));
+  const labels = ['7 设计令牌', '8 区块解剖', '9 资产清单', '10 禁止事项'];
+  extra.forEach((s, i) => {
+    if (!s) problems.push(`${prefix}整体新建缺小节: ${labels[i]}`);
+    else if (!s.body) problems.push(`${prefix}小节是空的: ${s.title}`);
+  });
+
+  const s7 = extra[0] ? extra[0].body : '';
+  if (extra[0]) {
+    if (!/#[0-9a-fA-F]{3,8}\b/.test(s7)) problems.push(`${prefix}§7 设计令牌没有十六进制颜色值`);
+    if (!/字体|font/i.test(s7)) problems.push(`${prefix}§7 设计令牌没有字体声明`);
+    if (!/\d+\s*(?:ms|s)\b/i.test(s7)) problems.push(`${prefix}§7 设计令牌没有动效时长数值（如 500ms / 0.2s）`);
+    if (!/reduced-motion|减少动态|降级/i.test(s7)) problems.push(`${prefix}§7 设计令牌没有 reduced-motion / 降级行为`);
+  }
+
+  const s8 = extra[1] ? extra[1].body : '';
+  if (extra[1]) {
+    const blocks8 = (s8.match(/^###\s+\S+/gm) || []).length;
+    if (blocks8 < 3) problems.push(`${prefix}§8 区块解剖只有 ${blocks8} 个区块（至少 3 个，用 \`### 区块名\`）`);
+    if (!/布局|双栏|单列|栅格/.test(s8)) problems.push(`${prefix}§8 区块解剖没有布局说明`);
+    if (!/动效|静态/.test(s8)) problems.push(`${prefix}§8 区块解剖没有动效 / 静态说明`);
+    if (!/文案|内容文件|content/i.test(s8)) problems.push(`${prefix}§8 区块解剖没有文案或数据来源`);
+  }
+
+  const s9 = extra[2] ? extra[2].body : '';
+  if (extra[2]) {
+    const items9 = (s9.match(/^\s*[-*]\s+\S+/gm) || []).length;
+    if (items9 < 2) problems.push(`${prefix}§9 资产清单少于 2 条`);
+    if (!/alt/i.test(s9)) problems.push(`${prefix}§9 资产清单没有 alt 文本`);
+    if (!/\d+:\d+|\d+×\d+|\d+px/.test(s9)) problems.push(`${prefix}§9 资产清单没有尺寸 / 比例`);
+    if (!/来源|下载|生成|自托管|source/i.test(s9)) problems.push(`${prefix}§9 资产清单没有来源或自托管说明`);
+    if (!/自托管|本地|cdn/i.test(s9)) problems.push(`${prefix}§9 资产清单没有自托管 / 无 CDN 声明`);
+  }
+
+  const s10 = extra[3] ? extra[3].body : '';
+  if (extra[3]) {
+    const items10 = (s10.match(/^\s*[-*]\s+\S+/gm) || []).length;
+    if (items10 < 3) problems.push(`${prefix}§10 禁止事项少于 3 条（实现红线要能逐条核查）`);
+  }
+
+  if (!/内容文件|content\.(?:ts|js|json|tsx)/i.test(text)) {
+    problems.push(`${prefix}没有声明统一内容文件（文案 / 数据集中一处，组件不硬编码）`);
+  }
+  notes.push(`${prefix}整体新建模式：六节核心 + 设计令牌 / 区块解剖 / 资产清单 / 禁止事项检查完成`);
+}
+
 function checkSpecAuto(file, prefix = '') {
   const text = read(file);
-  if (looksLegacyHeavy(text)) checkSpecLegacy(file, prefix);
+  if (BUILD_SPEC_MARK.test(unfencedText(text))) checkBuildSpec(file, prefix);
+  else if (looksLegacyHeavy(text)) checkSpecLegacy(file, prefix);
   else checkSpecNarrow(file, prefix);
 }
 
@@ -528,6 +624,24 @@ function checkPack(dir) {
 // 同一处空节会被 push 两次，把问题数虚高、让基线对不上。同一事实只报一次。
 function uniqueProblems() { return [...new Set(problems)]; }
 
+// 抽取 references/*.md 里 `<!-- fixture:name -->` 标记后的第一个围栏代码块（CommonMark 语义）。
+function extractFixture(text, name) {
+  const lines = text.split('\n');
+  const i = lines.findIndex((l) => l.trim() === '<!-- fixture:' + name + ' -->');
+  if (i < 0) return null;
+  let j = i + 1;
+  while (j < lines.length && !/^(`{3,}|~{3,})/.test(lines[j].trim())) j++;
+  if (j >= lines.length) return null;
+  const fence = lines[j].trim().match(/^(`{3,}|~{3,})/)[1];
+  for (let k = j + 1; k < lines.length; k++) {
+    const m = lines[k].trim().match(/^(`{3,}|~{3,})$/);
+    if (m && m[1][0] === fence[0] && m[1].length >= fence.length) {
+      return lines.slice(j + 1, k).join('\n');
+    }
+  }
+  return null;
+}
+
 // ---------- 自测（A5：校验器自身也要有能失败的判据） ----------
 function runSelfTest() {
   const os = require('os');
@@ -604,6 +718,30 @@ function runSelfTest() {
   const uniqEmpty = uniqueProblems();
   ok('负对照：不同空节仍各报一条', uniqEmpty.filter((p) => /是空的/.test(p)).length === 4, uniqEmpty.join(' | '));
 
+  // 8. 整体新建 spec：references 里的 fixture 必须与判据同步（正例判绿 + 变异判红）
+  const refExample = path.join(__dirname, '..', 'references', 'build-spec-example.md');
+  const fixture = fs.existsSync(refExample) ? extractFixture(read(refExample), 'build-spec.md') : null;
+  ok('build-spec 示例文件与 fixture 可抽取', !!fixture);
+  if (fixture) {
+    const f = path.join(tmp, 'spec.md');
+    fs.writeFileSync(f, fixture);
+    reset(); checkBuildSpec(f);
+    ok('整体新建正例判绿（示例与判据同步）', problems.length === 0, problems.join(' | '));
+
+    fs.writeFileSync(f, fixture.replace(/## 10\. 禁止事项[\s\S]*$/, ''));
+    reset(); checkBuildSpec(f);
+    ok('整体新建负例：缺 §10 判红', problems.some((p) => /禁止事项/.test(p)), problems.join(' | '));
+
+    fs.writeFileSync(f, fixture.replace(/\d+\s*ms\b/g, '').replace(/\d+\s*s\b/g, ''));
+    reset(); checkBuildSpec(f);
+    ok('整体新建负例：无动效时长判红', problems.some((p) => /动效时长/.test(p)), problems.join(' | '));
+
+    // 变异对照：替换掉浏览器/截图判据后，必须复现「没有真实浏览器判据」
+    fs.writeFileSync(f, fixture.replace(/真实浏览器/g, '人工查看').replace(/截图/g, '走查'));
+    reset(); checkBuildSpec(f);
+    ok('整体新建负例：无浏览器/截图判据判红', problems.some((p) => /浏览器/.test(p)), problems.join(' | '));
+  }
+
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(failed ? `\nselftest FAIL ${failed}` : '\nselftest ALL PASS');
   return failed ? 1 : 0;
@@ -627,7 +765,10 @@ else if (base === 'tasks.md') { checkTasks(TARGET); mode = 'tasks'; }
 else if (base === 'claude.md') { checkClaude(TARGET); mode = 'CLAUDE'; }
 else {
   const text = read(TARGET);
-  if (looksLegacyHeavy(text) || (/明确不做|out\s*of\s*scope/i.test(text) && /关键路径|用户路径|核心路径/i.test(text) && /验收/.test(text))) {
+  if (BUILD_SPEC_MARK.test(unfencedText(text))) {
+    checkBuildSpec(TARGET);
+    mode = '整体新建 spec';
+  } else if (looksLegacyHeavy(text) || (/明确不做|out\s*of\s*scope/i.test(text) && /关键路径|用户路径|核心路径/i.test(text) && /验收/.test(text))) {
     checkSpecAuto(TARGET);
     mode = 'spec';
   } else {
