@@ -60,11 +60,15 @@ test('asar-peek selftest bounds high-frequency results and removes its temporary
   const counts = result.stdout.match(/SELFTEST pass=(\d+) fail=(\d+) no-run=(\d+)/);
   assert.ok(counts, result.stdout);
   const passLines = result.stdout.split(/\r?\n/).filter((line) => line.startsWith('PASS  '));
+  const noRunLines = result.stdout.split(/\r?\n/).filter((line) => line.startsWith('NO-RUN  '));
+  const msysOnlyCase = 'grep driven without a shell exits 2 -- counted as NOT RUN, never as zero hits';
   assert.equal(Number(counts[1]), passLines.length, result.stdout);
   assert.equal(new Set(passLines).size, passLines.length, 'selftest labels should be unique');
   assert.equal(Number(counts[2]), 0, result.stdout);
-  assert.equal(Number(counts[3]), 0, result.stdout);
-  assert.doesNotMatch(result.stdout, /^(?:FAIL|NO-RUN)  /m);
+  const expectedNoRun = process.platform === 'win32' ? 0 : 1;
+  assert.equal(Number(counts[3]), expectedNoRun, result.stdout);
+  assert.equal(noRunLines.length, expectedNoRun, result.stdout);
+  assert.doesNotMatch(result.stdout, /^FAIL  /m);
   for (const label of [
     'find counts every occurrence incl. same-line repeats (3)',
     'high-frequency literal counts all hits while --max 1 retains one context',
@@ -75,7 +79,7 @@ test('asar-peek selftest bounds high-frequency results and removes its temporary
     'find searches UTF-8 Chinese and single/double escaped JS forms with readable context',
     'grep -c counts LINES(2) != grep -o counts OCCURRENCES(3)',
     'fixed-width grep context: exit 1 (真无匹配) not 2, and 0 lines',
-    'grep driven without a shell exits 2 -- counted as NOT RUN, never as zero hits',
+    msysOnlyCase,
     'fn --name yields a runnable function (pick x=1 q=2)',
     'fn grabs arrow body (mk(1)=2)',
     'nested braces close only at the OUTER function end (no early slice)',
@@ -91,7 +95,11 @@ test('asar-peek selftest bounds high-frequency results and removes its temporary
     'find --out writes full windows and keeps stdout short',
     'find --out writes decoded Unicode context as UTF-8',
   ]) {
-    assert.ok(passLines.includes('PASS  ' + label), 'missing selftest coverage ' + label);
+    if (label === msysOnlyCase && process.platform !== 'win32') {
+      assert.ok(noRunLines.includes('NO-RUN  ' + label), 'expected platform-scoped NO-RUN for ' + label);
+    } else {
+      assert.ok(passLines.includes('PASS  ' + label), 'missing selftest coverage ' + label);
+    }
   }
 
   const scratch = result.stdout.match(/^scratch=(.+) removed=true$/m);

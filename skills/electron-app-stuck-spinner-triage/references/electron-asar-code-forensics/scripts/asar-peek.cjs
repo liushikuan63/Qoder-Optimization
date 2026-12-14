@@ -685,6 +685,7 @@ function runSelftest(dir) {
       'fixed exit=' + fixed.status + ' lines=' + fl + ' loose exit=' + loose.status + ' lines=' + ll
   })
   check('grep driven without a shell exits 2 -- counted as NOT RUN, never as zero hits', () => {
+    if (process.platform !== 'win32') return 'NO-RUN'
     if (!grepReady()) return 'NO-RUN'
     const bare = spawnSync('grep', ['-aoP', '.{0,200}MARK.{0,200}', fx], { encoding: 'latin1' })
     const misread = (String(bare.stdout || '').split('\n').filter(Boolean).length === 0)

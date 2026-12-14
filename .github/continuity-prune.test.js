@@ -1041,7 +1041,7 @@ test('cleanup 恢复前 quarantine root 被替换时不操作替换目录', () =
   const base = path.join(root, 'prune-cleanup-root-replacement-' + (++seq));
   const store = path.join(base, 'store');
   const rootDir = path.join(base, 'quarantine');
-  const parkedRoot = path.join(base, 'quarantine-original');
+  const parkedRoot = rootDir + '.continuity-original';
   pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 10 });
   fs.mkdirSync(rootDir, { recursive: true });
   const batch = emptyCompleteBatch(rootDir, '20260101T000000Z-aaaaaa', store);

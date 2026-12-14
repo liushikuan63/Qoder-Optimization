@@ -95,8 +95,10 @@ test('installer waits on the shared per-client lock before publishing files', as
   const o = sandbox();
   let lock;
   const originalLocalAppData = process.env.LOCALAPPDATA;
+  const originalHome = process.env.HOME;
   try {
     process.env.LOCALAPPDATA = testProfile;
+    if (process.platform !== 'win32') process.env.HOME = o.home;
     const key = path.resolve(fs.realpathSync(o.client));
     lock = acquireKeyedStoreLock(process.platform === 'win32' ? key.toLowerCase() : key);
     assert.ok(lock);
@@ -140,6 +142,8 @@ workers.Worker = class extends OriginalWorker {
     if (lock) lock.release();
     if (originalLocalAppData === undefined) delete process.env.LOCALAPPDATA;
     else process.env.LOCALAPPDATA = originalLocalAppData;
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
     cleanup(o);
   }
 });

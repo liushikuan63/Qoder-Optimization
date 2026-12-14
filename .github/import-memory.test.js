@@ -974,7 +974,9 @@ test('quarantine replacement between path validation and worker startup fails cl
   assert.deepEqual(fs.readdirSync(external).sort(), ['sentinel.txt']);
   assert.equal(fs.existsSync(f.memory), false);
   assert.equal(fs.existsSync(path.join(movedQuarantine, 'operation.lock')), false);
-  fs.rmdirSync(quarantine);
+  assert.equal(fs.realpathSync(quarantine), fs.realpathSync(external), 'fixture link still targets its isolated external directory');
+  if (process.platform === 'win32') fs.rmdirSync(quarantine);
+  else fs.unlinkSync(quarantine);
   fs.renameSync(movedQuarantine, quarantine);
 }));
 
