@@ -119,10 +119,10 @@ const waitForLayout = () => new Promise(resolve => {
 const reachLogicalEdge = async (bodyWrap, edge, direction, config) => {
   if (!bodyWrap) return false;
   if (direction === 'ltr') {
-    const target = edge === 'start' ? 0 : Math.max(0, bodyWrap.scrollWidth - bodyWrap.clientWidth);
-    bodyWrap.scrollLeft = target;
+    const target = () => edge === 'start' ? 0 : Math.max(0, bodyWrap.scrollWidth - bodyWrap.clientWidth);
+    bodyWrap.scrollLeft = target();
     await waitForLayout();
-    return Math.abs(bodyWrap.scrollLeft - target) <= 2;
+    return Math.abs(bodyWrap.scrollLeft - target()) <= 2;
   }
   if (typeof config.reachLogicalEdge !== 'function'
     || typeof config.isAtLogicalEdge !== 'function') return false;
@@ -139,7 +139,9 @@ return await (async () => {
     const config = tableConfigByName[name] || {};
     const virtualized = config.virtualized === true;
     const actionGroupSelector = config.actionGroupSelector;
-    const bodyWrap = element.querySelector('.el-table__body-wrapper .el-scrollbar__wrap, .el-table__body-wrapper');
+    // 组合选择器按 DOM 顺序返回首项，会先选到没有横向滚动范围的外层。
+    const bodyWrap = element.querySelector('.el-table__body-wrapper .el-scrollbar__wrap')
+      || element.querySelector('.el-table__body-wrapper');
     const direction = getComputedStyle(element).direction;
     const head = element.querySelector('.el-table__header-wrapper thead tr');
     const headerCells = [...element.querySelectorAll('.el-table__header-wrapper th')]
@@ -362,7 +364,7 @@ return await (async () => {
 }
 ```
 
-虚拟表在 manifest 中设为 `"virtualized": true`，并在 `expectedRowIds` 中列出完整且不含敏感数据的稳定 ID。`source` 便于追溯记录者与生成依据，字段本身不提供来源认证。这里的示例与仓库自测只验证数据契约和代码形状，没有在真实 Element Plus DOM 或项目版本上执行。项目验收仍需独立核对选择器、固定列 DOM、虚拟滚动窗口和截图。
+虚拟表在 manifest 中设为 `"virtualized": true`，并在 `expectedRowIds` 中列出完整且不含敏感数据的稳定 ID。`source` 便于追溯记录者与生成依据，字段本身不提供来源认证。仓库自测覆盖数据契约和模拟滚动行为。项目验收仍需独立核对选择器、固定列 DOM、虚拟滚动窗口和截图。Element Plus 使用内层 `.el-scrollbar__wrap` 时，记录它的 `scrollLeft`、`scrollWidth` 和 `clientWidth`，在布局稳定后核对实际位移与最新滚动范围。仅在没有内层容器时回退到 `.el-table__body-wrapper`。
 
 将 manifest 与量测文件分开保存，并通过 `--coverage-file <coverage.json>` 传给两个断言脚本。若路由清单或完整滚动窗口无法证明，将 manifest 的 `status` 设为 `inconclusive` 并填写 `reason`。
 

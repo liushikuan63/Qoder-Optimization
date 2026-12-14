@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const noWrap = require('./assert-no-wrap.cjs');
 const columnAlign = require('./assert-column-align.cjs');
@@ -293,5 +294,45 @@ test('documented table examples use a stable page key that can match the manifes
   }
   assert.match(checklist, /"page": "\/records"/);
   assert.match(checklist, /验证器不认证其真实性/);
-  assert.match(checklist, /没有在真实 Element Plus DOM/);
+  assert.match(checklist, /项目验收仍需独立核对选择器/);
+});
+
+test('the column collector scrolls the nested viewport and rechecks its range after layout', async () => {
+  const checklist = fs.readFileSync(path.join(__dirname, '../references/table-layout-checklist.md'), 'utf8');
+  const collector = checklist.match(/```js\r?\n([\s\S]*?)```/)[1];
+  const outer = { scrollLeft: 0, scrollWidth: 800, clientWidth: 800 };
+  const inner = { scrollLeft: 0, scrollWidth: 1194, clientWidth: 800 };
+  const rect = () => ({ left: 700, right: 800, width: 100, height: 40 });
+  const rightCell = {
+    getBoundingClientRect: rect,
+    classList: { contains: name => name === 'el-table-fixed-column--right' },
+    closest: () => null
+  };
+  const table = {
+    getBoundingClientRect: rect,
+    getAttribute: () => 'replace-with-real-table-name',
+    querySelector(selector) {
+      // The outer wrapper comes first in document order for a selector list.
+      if (selector.split(', ').includes('.el-table__body-wrapper')) return outer;
+      if (selector === '.el-table__body-wrapper .el-scrollbar__wrap') return inner;
+      return null;
+    },
+    querySelectorAll: selector => selector.includes('td.el-table-fixed-column--right') ? [rightCell] : []
+  };
+  const collect = layout => vm.runInNewContext(collector, {
+    location: { pathname: '/records' },
+    document: { querySelectorAll: () => [table] },
+    getComputedStyle: () => ({ direction: 'ltr', opacity: '1' }),
+    requestAnimationFrame(callback) { layout(); callback(); }
+  });
+  const stable = await collect(() => {});
+  assert.equal(inner.scrollLeft, 394);
+  assert.equal(stable.tables[0].fixedChecks[0].reachedLogicalEdge, true);
+  const changed = await collect(() => { inner.scrollWidth = 1234; });
+  assert.equal(changed.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  table.querySelector = selector => selector === '.el-table__body-wrapper' ? outer : null;
+  outer.scrollWidth = 914;
+  const legacy = await collect(() => {});
+  assert.equal(outer.scrollLeft, 114);
+  assert.equal(legacy.tables[0].fixedChecks[0].reachedLogicalEdge, true);
 });
