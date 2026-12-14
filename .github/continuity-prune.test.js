@@ -1231,7 +1231,7 @@ test('Linux cleanup helper keeps the opened root directory separate from a repla
   const base = path.join(root, 'prune-cleanup-linux-root-dirfd-' + (++seq));
   const store = path.join(base, 'store');
   const rootDir = path.join(base, 'quarantine');
-  const parkedRoot = path.join(base, 'quarantine-original');
+  const parkedRoot = rootDir + '.continuity-original';
   pruneConfig(store, { quarantineRoot: rootDir, maxQuarantineBatches: 10 });
   fs.mkdirSync(rootDir, { recursive: true });
   const source = completeBatchWithPayload(rootDir, '20260101T000000Z-aaaaaa', store);
@@ -1247,6 +1247,8 @@ test('Linux cleanup helper keeps the opened root directory separate from a repla
 
   assert.deepEqual(result.errors.map(error => error.code), ['ROOT_CHANGED'], JSON.stringify(result.errors));
   assert.equal(fs.readFileSync(path.join(rootDir, 'sentinel.txt'), 'utf8'), 'replacement root');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(parkedRoot, path.basename(stage.stage), 'intent.json'), 'utf8')),
+    stage.intent);
   assert.equal(JSON.parse(fs.readFileSync(path.join(parkedRoot, path.basename(stage.stage), 'batch', 'manifest.json'), 'utf8')).tool,
     'continuity-prune');
   assert.deepEqual(fs.readFileSync(path.join(parkedRoot, path.basename(stage.stage), 'batch', 'a'.repeat(20), 'b'.repeat(20), 'payload.bin')),
