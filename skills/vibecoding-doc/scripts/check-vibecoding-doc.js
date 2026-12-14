@@ -437,6 +437,9 @@ function checkBuildSpec(file, prefix = '') {
   if (!/内容文件|content\.(?:ts|js|json|tsx)/i.test(text)) {
     problems.push(`${prefix}没有声明统一内容文件（文案 / 数据集中一处，组件不硬编码）`);
   }
+  if (/尽量|尽可能|必要时|酌情/.test(text)) {
+    notes.push(`${prefix}出现软要求（尽量 / 尽可能 / 必要时）——改成必须 / 不得，或补一个可检查的示例`);
+  }
   notes.push(`${prefix}整体新建模式：六节核心 + 设计令牌 / 区块解剖 / 资产清单 / 禁止事项检查完成`);
 }
 

@@ -1,6 +1,7 @@
 # 整体新建 spec 示例（形态: 整体新建）
 
 > 用法：从零新建页面 / 站点 / 演示原型时，复制下面的骨架；完整示例展示七块写到什么颗粒度（颜色、字体、间距、动效全部有数值，区块与资产逐条可查）。
+> 写法（技能 §4.2）：一条要求一行；必须 / 不得 / 应当 / 可以（英文 MUST / MUST NOT / SHOULD / MAY）表强度；关键约束放开头与验收处；禁隐喻与不可判定词；歧义处给正例 + 反例。
 > 生成前读一遍再落笔；版本号一律现查并标注日期，不写"最新版"。
 > 按技能 §9.5：交给用户审核的 spec 需中文 + English 双语成对；本示例为便于阅读只展开中文正文，实际交付时每节后附英文对照（结构、数字与判定一致），标题已按双语示范。
 > 带 `<!-- fixture:build-spec.md -->` 的代码块会被校验脚本抽取做正例回归，改示例时别破坏块边界。
@@ -14,12 +15,12 @@
 强度: 小 | 中 | 大
 
 ## 1. 目标与成功画面 / Goal & Success
-Brief：受众 / 从哪个惊叹走到哪个动作 / 语调（2–3 个形容词）/ 打开后第一屏是什么。
-English: audience / the action you drive them to / tone in 2–3 adjectives / what the first screen shows.
+Brief：受众 / 要促成的可观察动作（用户完成后做什么）/ 语调（2–3 个形容词 + 一个示例）/ 打开后第一屏是什么。
+English: audience / the observable action the user takes after reading / tone in 2–3 adjectives with one example / what the first screen shows.
 
 ## 2. 明确不做 / Out of Scope
-- 无后端 / 无真实机构 / 无结账流程 / 不做 SEO 工作……（每条可核查）
-- No backend / no real organizations / no checkout / no SEO work. (each verifiable)
+- 无后端 / 无支付结账 / 不冒充真实机构或品牌 / 不做 SEO 专项……（每条可核查）
+- No backend / no payment or checkout / no impersonating real organizations or brands / no SEO work. (each verifiable)
 
 ## 3. 关键路径 / Key Paths
 - UC1: 谁 → 动作 → 结果（含空态 / 失败 / 降级）
