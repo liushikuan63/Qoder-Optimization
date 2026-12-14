@@ -9,7 +9,7 @@ During the 0.x line, minor versions may contain breaking changes.
 ## [0.4.4] - 2026-12-13
 
 ### 中文摘要
-- 修正 Element Plus 固定列量测。优先滚动内层视口，布局稳定后重新核对滚动范围，避免外层容器零位移导致误判通过。
+- 修正 Element Plus 固定列量测。优先滚动内层视口，布局变化时重新定位一次。滚动范围为零、持续变化或未到边界时拒绝通过。
 - Windows 导入锁目录仅在 DACL 不符合私有策略时重设权限，避免重复 ACL 写入；为 Windows 锁初始化、隔离导入暂存 ACL worker 和原生启动器编译设置 60 秒启动预算，覆盖受限 runner 上的进程启动抖动。
 - Windows 导入 ACL 和文件操作 worker 从系统临时目录启动，并把经身份核验的 staging 目录作为绝对操作根，避免 PowerShell 工作目录副产物进入严格校验的隔离批次。
 - Continuity 安装器按客户端根路径串行化合作安装，并将临时文件与旧版本移入权限检查后的同卷事务目录，再以打开句柄核验对象身份和内容。此边界隔离普通其他账户并处理合作安装冲突；Node 路径删除不能原子识别同账户恶意替换。
@@ -17,7 +17,7 @@ During the 0.x line, minor versions may contain breaking changes.
 - 补齐英文平台 `Invalid prompt` / `usage policy` 拦截文案及“新增能力未生效”问题的分诊路由和 hook 正反例，区分平台策略拒绝、路由覆盖与宿主运行证据，不尝试绕过平台限制。
 
 ### English Summary
-- Scroll the inner Element Plus viewport first and recheck its range after layout so a stationary outer wrapper cannot falsely confirm a fixed-column boundary.
+- Scroll the inner Element Plus viewport first and retry once after a layout change. Reject zero or unstable ranges and unconfirmed fixed-column boundaries.
 - Reapply the Windows importer lock-directory DACL only when it differs from the private policy, and allow 60 seconds for lock initialization, the isolated-import staging ACL worker and native launcher compilation on constrained Windows runners.
 - Run the Windows staging ACL worker from the system temp directory and pass the verified absolute staging path explicitly, keeping PowerShell working-directory artifacts outside the strictly validated quarantine batch.
 - Serialize cooperating Continuity installs by client root and move temporaries and previous versions into a permission-checked same-volume transaction directory before verifying identity and content through an open handle. This isolates ordinary other accounts and handles cooperating-install conflicts. Node path deletion cannot atomically distinguish malicious same-account replacements.

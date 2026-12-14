@@ -117,18 +117,33 @@ const waitForLayout = () => new Promise(resolve => {
   requestAnimationFrame(() => requestAnimationFrame(resolve));
 });
 const reachLogicalEdge = async (bodyWrap, edge, direction, config) => {
-  if (!bodyWrap) return false;
-  if (direction === 'ltr') {
-    const target = () => edge === 'start' ? 0 : Math.max(0, bodyWrap.scrollWidth - bodyWrap.clientWidth);
-    bodyWrap.scrollLeft = target();
+  if (!bodyWrap || !['ltr', 'rtl'].includes(direction)) return false;
+  const rtl = direction === 'rtl';
+  if (rtl && (typeof config.reachLogicalEdge !== 'function'
+    || typeof config.isAtLogicalEdge !== 'function')) return false;
+  const scrollRange = () => {
+    const { clientWidth, scrollWidth } = bodyWrap;
+    if (!Number.isFinite(clientWidth) || clientWidth <= 0 || !Number.isFinite(scrollWidth)) return 0;
+    return scrollWidth - clientWidth;
+  };
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const range = scrollRange();
+    if (range <= 0) return false;
+    const target = edge === 'start' ? 0 : range;
+    if (rtl) {
+      if (await config.reachLogicalEdge(bodyWrap, edge) === false) return false;
+    } else {
+      bodyWrap.scrollLeft = target;
+    }
     await waitForLayout();
-    return Math.abs(bodyWrap.scrollLeft - target()) <= 2;
+    if (range !== scrollRange()) continue;
+    // 短距离也要区分起点和终点，避免两侧的容差重叠。
+    const tolerance = Math.min(2, range / 3);
+    const reached = rtl ? config.isAtLogicalEdge(bodyWrap, edge) === true
+      : Number.isFinite(bodyWrap.scrollLeft) && Math.abs(bodyWrap.scrollLeft - target) <= tolerance;
+    if (reached) return true;
   }
-  if (typeof config.reachLogicalEdge !== 'function'
-    || typeof config.isAtLogicalEdge !== 'function') return false;
-  await config.reachLogicalEdge(bodyWrap, edge);
-  await waitForLayout();
-  return config.isAtLogicalEdge(bodyWrap, edge) === true;
+  return false;
 };
 
 return await (async () => {
@@ -270,6 +285,8 @@ return await (async () => {
 ```
 
 每个物理固定侧都会单独滚到对应逻辑边界，再等待两帧并采集该侧的固定边缘与渲染内容边缘；双侧固定列会在两个滚动位置各采一次。LTR 由片段执行起点/终点滚动，RTL 与自定义滚动模型必须在配置中实现 `reachLogicalEdge(container, edge)` 和 `isAtLogicalEdge(container, edge)`，并填写已实测的 `scrollModel`，不得默认边界已到达。虚拟滚动还需在每个垂直窗口执行量测，按稳定行 ID 合并去重后再生成完整 `rows`，以匹配独立 manifest 中的行索引。`headerRect/bodyRect/actionGroup.rect` 使用 CSS 像素坐标。自动片段不能证明 tooltip 可达性。`window.__tableHeaderInteractionEvidence` 只能由单独的真实 hover/focus/touch 与 Escape 交互验收写入；未经实测不得填真。操作列识别、data-row-index 和 Element Plus 选择器均须对当前组件版本核实。
+
+LTR 和 RTL 量测均要求视口宽度和横向滚动范围为正值。布局变化或首次未到边界时，按新范围再定位一次。范围为零、持续变化或视口仍未到边界时，`reachedLogicalEdge` 为 `false`。保留该结果，检查实际滚动容器和渲染状态后重新采集。
 
 控件换行量测（输出 `assert-no-wrap.cjs` 的 schema v3）：
 

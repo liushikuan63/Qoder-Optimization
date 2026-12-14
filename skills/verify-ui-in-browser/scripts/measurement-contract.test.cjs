@@ -319,18 +319,51 @@ test('the column collector scrolls the nested viewport and rechecks its range af
     },
     querySelectorAll: selector => selector.includes('td.el-table-fixed-column--right') ? [rightCell] : []
   };
-  const collect = layout => vm.runInNewContext(collector, {
+  const collect = (layout, direction = 'ltr', source = collector) => vm.runInNewContext(source, {
     location: { pathname: '/records' },
     document: { querySelectorAll: () => [table] },
-    getComputedStyle: () => ({ direction: 'ltr', opacity: '1' }),
+    getComputedStyle: () => ({ direction, opacity: '1' }),
     requestAnimationFrame(callback) { layout(); callback(); }
   });
   const stable = await collect(() => {});
   assert.equal(inner.scrollLeft, 394);
   assert.equal(stable.tables[0].fixedChecks[0].reachedLogicalEdge, true);
   const changed = await collect(() => { inner.scrollWidth = 1234; });
-  assert.equal(changed.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  assert.equal(inner.scrollLeft, 434);
+  assert.equal(changed.tables[0].fixedChecks[0].reachedLogicalEdge, true);
+  let frames = 0;
+  const unstable = await collect(() => { frames += 1; inner.scrollWidth += 1; });
+  assert.equal(frames, 4);
+  assert.equal(unstable.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  inner.scrollWidth = inner.clientWidth + 1;
+  const stuck = await collect(() => { inner.scrollLeft = 0; });
+  assert.equal(stuck.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  inner.scrollWidth = inner.clientWidth;
+  const stationary = await collect(() => {});
+  assert.equal(stationary.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  const rtlCollector = collector.replace("scrollModel: 'ltr',", `
+    scrollModel: 'rtl-negative',
+    reachLogicalEdge(viewport, edge) { viewport.scrollLeft = edge === 'start' ? 0 : -100; },
+    isAtLogicalEdge(viewport, edge) { return edge === 'start' && viewport.scrollLeft === 0; },`);
+  const rtlZero = await collect(() => {}, 'rtl', rtlCollector);
+  assert.equal(rtlZero.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  inner.scrollWidth = 900;
+  const noAdapter = await collect(() => {}, 'rtl');
+  assert.equal(noAdapter.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  const rtl = await collect(() => {}, 'rtl', rtlCollector);
+  assert.equal(rtl.tables[0].fixedChecks[0].logicalEdge, 'start');
+  assert.equal(rtl.tables[0].fixedChecks[0].reachedLogicalEdge, true);
+  const refused = rtlCollector.replace('reachLogicalEdge(viewport, edge) {',
+    'reachLogicalEdge(viewport, edge) { return false;');
+  const stalePosition = await collect(() => {}, 'rtl', refused);
+  assert.equal(stalePosition.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  const rtlChanging = await collect(() => { inner.scrollWidth += 1; }, 'rtl', rtlCollector);
+  assert.equal(rtlChanging.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  const rtlMiss = await collect(() => { inner.scrollLeft = -50; }, 'rtl', rtlCollector);
+  assert.equal(rtlMiss.tables[0].fixedChecks[0].reachedLogicalEdge, false);
   table.querySelector = selector => selector === '.el-table__body-wrapper' ? outer : null;
+  const noRange = await collect(() => {});
+  assert.equal(noRange.tables[0].fixedChecks[0].reachedLogicalEdge, false);
   outer.scrollWidth = 914;
   const legacy = await collect(() => {});
   assert.equal(outer.scrollLeft, 114);
