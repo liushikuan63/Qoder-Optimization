@@ -164,6 +164,7 @@ function importerDirectoryWorker(windowsHandleFileOpsSource) {
     && left.ino === right.ino && left.birthtimeNs === right.birthtimeNs;
   const runWindowsFileOps = (action, entries, inputBuffer) => {
     const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const directory = process.cwd();
     const script = [
       "$ErrorActionPreference = 'Stop'",
       "Add-Type -TypeDefinition @'",
@@ -173,16 +174,18 @@ function importerDirectoryWorker(windowsHandleFileOpsSource) {
       '$header = New-Object System.IO.MemoryStream',
       'while (($value = $stdin.ReadByte()) -ge 0) { if ($value -eq 10) { break }; $header.WriteByte([byte]$value) }',
       '$request = [System.Text.Encoding]::UTF8.GetString($header.ToArray()) | ConvertFrom-Json',
+      '$directory = [System.IO.Path]::GetFullPath($request.directory)',
       '$results = @()',
       '$failure = $null',
       "if ($request.action.StartsWith('write-')) { $entries = $request.files } else { $entries = $request.entries }",
       'foreach ($entry in $entries) {',
       '  try {',
       "    if ($request.action.StartsWith('write-')) {",
-      '      $identity = [Qoder.HandleFileOps]::WritePrivate([System.IO.Directory]::GetCurrentDirectory(), $entry.name, [long]$entry.size, $stdin)',
+      '      $identity = [Qoder.HandleFileOps]::WritePrivate($directory, $entry.name, [long]$entry.size, $stdin)',
       '      $results += @{ name = $entry.name; identity = $identity }',
       '    } else {',
-      '      $removed = [Qoder.HandleFileOps]::DeleteVerified($entry.name, $entry.native.dev, $entry.native.ino, $entry.native.birthtimeNs, [bool]$entry.directory)',
+      '      $target = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($directory, $entry.name))',
+      '      $removed = [Qoder.HandleFileOps]::DeleteVerified($target, $entry.native.dev, $entry.native.ino, $entry.native.birthtimeNs, [bool]$entry.directory)',
       '      $results += @{ name = $entry.name; removed = $removed }',
       '    }',
       '  } catch { $failure = $_.Exception.Message; break }',
@@ -190,8 +193,24 @@ function importerDirectoryWorker(windowsHandleFileOpsSource) {
       '$response = ConvertTo-Json -Compress -Depth 4 -InputObject @{ results = $results; error = $failure }',
       '[Console]::Out.WriteLine($response)',
     ].join('\n');
+    let requestInput;
+    if (inputBuffer) {
+      const lineEnd = inputBuffer.indexOf(10);
+      if (lineEnd < 0) throw Object.assign(new Error('invalid file operation request'), { code: 'INVALID_WORKER_REQUEST' });
+      const request = JSON.parse(inputBuffer.subarray(0, lineEnd).toString('utf8'));
+      request.directory = directory;
+      requestInput = Buffer.concat([
+        Buffer.from(JSON.stringify(request) + '\n'),
+        inputBuffer.subarray(lineEnd + 1),
+      ]);
+    } else {
+      requestInput = Buffer.from(JSON.stringify({ action, entries, directory }) + '\n');
+    }
+    // Add-Type may create compiler artifacts relative to the process cwd. Keep
+    // them outside the exact-layout staging directory and address it by path.
     const result = childProcess.spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
-      input: inputBuffer || Buffer.from(JSON.stringify({ action, entries }) + '\n'),
+      cwd: os.tmpdir(),
+      input: requestInput,
       encoding: 'utf8',
       timeout: 60000,
       maxBuffer: 8 * 1024 * 1024,
