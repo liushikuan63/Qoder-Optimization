@@ -54,7 +54,8 @@ jobs:
   publish:
     needs: [source, windows]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The derived contract-test ceiling is 71.5 minutes before Linux package checks.
+    timeout-minutes: 120
     permissions:
       contents: write
     concurrency:
@@ -229,7 +230,8 @@ jobs:
   windows:
     needs: source
     runs-on: windows-latest
-    timeout-minutes: 90
+    # The derived contract-test ceiling is 71.5 minutes before Windows test startup and reporting.
+    timeout-minutes: 120
     permissions:
       contents: read
     steps:

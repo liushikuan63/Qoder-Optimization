@@ -10,6 +10,7 @@ const { spawnSync } = require('child_process');
 const { encodeTar, archiveEntries } = require('../scripts/archive-entries.cjs');
 const { metadataFor } = require('../scripts/pack-share-extras.cjs');
 const { createNonSystemTemp } = require('./helpers/non-system-temp.cjs');
+const { IMPORT_APPLY_TIMEOUT_MS, IMPORT_CONTROL_TIMEOUT_MS } = require('./test-timeouts.cjs');
 const source = path.resolve(__dirname, '..');
 
 function spawnDetails(result) {
@@ -72,9 +73,9 @@ function fixture(body, { t, nonSystem = false, privateLockProfile = false } = {}
   fs.mkdirSync(localAppData);
   if (privateLockProfile && process.platform === 'win32') secureWindowsLockProfile(localAppData);
   const env = { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client, TEMP: base, TMP: base, TMPDIR: base, APPDATA: path.join(home, 'AppData'), LOCALAPPDATA: localAppData };
-  const run = (script, args) => {
+  const run = (script, args, timeout = 60000) => {
     const startedAt = Date.now();
-    const result = spawnSync(process.execPath, [path.join(source, 'scripts', script), ...args], { env, encoding: 'utf8', timeout: 60000 });
+    const result = spawnSync(process.execPath, [path.join(source, 'scripts', script), ...args], { env, encoding: 'utf8', timeout });
     result.elapsedMs = Date.now() - startedAt;
     return result;
   };
@@ -89,9 +90,9 @@ function fixture(body, { t, nonSystem = false, privateLockProfile = false } = {}
 for (const prefix of ['', 'qoder-memory-export-demo/']) {
   test('memory import supports root layout ' + (prefix || 'flat') + ' without implicit writes', () => fixture(f => {
     const file = f.archive([[prefix + 'MEMORY.md', '- [A](a.md)'], [prefix + 'a.md', 'approved memory']]);
-    assert.equal(f.run('import-memory.cjs', [file]).status, 0);
+    assert.equal(f.run('import-memory.cjs', [file], IMPORT_CONTROL_TIMEOUT_MS).status, 0);
     assert.equal(fs.existsSync(f.client), false);
-    const r = f.run('import-memory.cjs', [file, '--apply']);
+    const r = f.run('import-memory.cjs', [file, '--apply'], IMPORT_APPLY_TIMEOUT_MS);
     assert.equal(r.status, 0, spawnDetails(r));
     assert.equal(fs.existsSync(f.memory), false);
     const archiveSha256 = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -100,7 +101,7 @@ for (const prefix of ['', 'qoder-memory-export-demo/']) {
       const itemSha256 = crypto.createHash('sha256').update(text).digest('hex');
       assert.equal(fs.readFileSync(path.join(quarantineItems, itemSha256 + '.bin'), 'utf8'), text);
     }
-    assert.equal(f.run('import-memory.cjs', [file, '--apply']).status, 0);
+    assert.equal(f.run('import-memory.cjs', [file, '--apply'], IMPORT_APPLY_TIMEOUT_MS).status, 0);
   }, { privateLockProfile: true }));
 }
 
@@ -109,7 +110,7 @@ test('memory import leaves active files untouched and quarantines all imported f
   fs.mkdirSync(path.join(f.client, 'memory'), { recursive: true });
   const existingIndex = path.join(f.client, 'memory/MEMORY.md');
   fs.writeFileSync(existingIndex, 'existing index');
-  const r = f.run('import-memory.cjs', [file, '--apply']);
+  const r = f.run('import-memory.cjs', [file, '--apply'], IMPORT_APPLY_TIMEOUT_MS);
   assert.equal(r.status, 0, spawnDetails(r));
   assert.equal(fs.readFileSync(existingIndex, 'utf8'), 'existing index');
   assert.equal(fs.existsSync(path.join(f.client, 'memory/a.md')), false);
@@ -141,7 +142,7 @@ test('generic memory export includes a runnable importer and its risk-scanner de
   const result = spawnSync(process.execPath, [path.join(f.base, 'scripts/import-memory.cjs'), input, '--client-root', f.client], {
     cwd: f.base,
     encoding: 'utf8',
-    timeout: 20000,
+    timeout: IMPORT_CONTROL_TIMEOUT_MS,
     env: f.env,
   });
   result.elapsedMs = Date.now() - startedAt;
@@ -156,7 +157,7 @@ test('archive path traversal and corrupted headers are rejected before import', 
   data[0] ^= 1;
   const file = path.join(f.base, 'bad.tar.gz');
   fs.writeFileSync(file, zlib.gzipSync(data));
-  assert.equal(f.run('import-memory.cjs', [file, '--apply']).status, 2);
+  assert.equal(f.run('import-memory.cjs', [file, '--apply'], IMPORT_CONTROL_TIMEOUT_MS).status, 2);
   assert.equal(fs.existsSync(f.client), false);
 }, { privateLockProfile: true }));
 

@@ -147,6 +147,7 @@ namespace Qoder {
 function importerDirectoryWorker(windowsHandleFileOpsSource) {
   const fs = require('node:fs');
   const path = require('node:path');
+  const os = require('node:os');
   const crypto = require('node:crypto');
   const childProcess = require('node:child_process');
   const MAX_REQUEST_BYTES = 277 * 1024 * 1024;
@@ -384,7 +385,7 @@ function importerDirectoryWorker(windowsHandleFileOpsSource) {
     return true;
   };
 
-  const protectPrivateDirectory = () => {
+  const protectPrivateDirectory = directoryPath => {
     if (fs.readdirSync('.').length !== 0) {
       throw Object.assign(new Error('private staging directory is not empty'), { code: 'QUARANTINE_DIRECTORY_CHANGED' });
     }
@@ -399,7 +400,7 @@ function importerDirectoryWorker(windowsHandleFileOpsSource) {
     const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     const script = [
       "$ErrorActionPreference = 'Stop'",
-      '$path = [System.IO.Directory]::GetCurrentDirectory()',
+      '$path = [System.IO.Path]::GetFullPath($env:QODER_IMPORT_PRIVATE_DIRECTORY)',
       '$currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User',
       '$acl = New-Object System.Security.AccessControl.DirectorySecurity',
       '$acl.SetAccessRuleProtection($true, $false)',
@@ -421,10 +422,12 @@ function importerDirectoryWorker(windowsHandleFileOpsSource) {
       "Write-Output 'PRIVATE_ACL_VERIFIED'",
     ].join('\n');
     const secured = childProcess.spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
+      cwd: os.tmpdir(),
       encoding: 'utf8',
       timeout: 60000,
       maxBuffer: 1024 * 1024,
       windowsHide: true,
+      env: { ...process.env, QODER_IMPORT_PRIVATE_DIRECTORY: path.resolve(directoryPath) },
     });
     if (secured.error || secured.status !== 0 || !secured.stdout.includes('PRIVATE_ACL_VERIFIED')) {
       throw Object.assign(new Error('private staging ACL could not be verified'), { code: 'QUARANTINE_PRIVATE_DIRECTORY_UNAVAILABLE' });
@@ -461,7 +464,7 @@ function importerDirectoryWorker(windowsHandleFileOpsSource) {
       verifyWorkingDirectories(request);
       result = { directory: identity };
     } else if (request.action === 'protect-private-directory') {
-      protectPrivateDirectory();
+      protectPrivateDirectory(request.directory.directory);
       verifyWorkingDirectories(request);
       result = { protected: true };
     } else if (request.action === 'lock-create') {

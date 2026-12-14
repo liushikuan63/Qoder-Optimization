@@ -3693,6 +3693,7 @@
    "dependencies": [
     "script:backup-file.js",
     "script:client-root.js",
+    "script:continuity-store-lock.cjs",
     "script:continuity.cjs"
    ]
   },

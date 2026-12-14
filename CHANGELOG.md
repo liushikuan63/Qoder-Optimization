@@ -10,10 +10,16 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ### 中文摘要
 - Windows 导入锁目录仅在 DACL 不符合私有策略时重设权限，避免重复 ACL 写入；为 Windows 锁初始化、隔离导入暂存 ACL worker 和原生启动器编译设置 60 秒启动预算，覆盖受限 runner 上的进程启动抖动。
+- Windows 导入暂存 ACL worker 从系统临时目录启动，并把经过身份核验的 staging 绝对路径作为目标，避免 PowerShell 工作目录副产物进入严格校验的隔离批次。
+- Continuity 安装器按客户端根路径串行化合作安装，并将临时文件与旧版本移入权限检查后的同卷事务目录，再以打开句柄核验对象身份和内容。此边界隔离普通其他账户并处理合作安装冲突；Node 路径删除不能原子识别同账户恶意替换。
+- Chrome 布局检查先关闭 WebSocket、等待本轮 Chrome 进程退出，再删除其专属 profile；watchdog 也等待有界清理，无法确认退出时保留 profile。
 - 补齐英文平台 `Invalid prompt` / `usage policy` 拦截文案及“新增能力未生效”问题的分诊路由和 hook 正反例，区分平台策略拒绝、路由覆盖与宿主运行证据，不尝试绕过平台限制。
 
 ### English Summary
 - Reapply the Windows importer lock-directory DACL only when it differs from the private policy, and allow 60 seconds for lock initialization, the isolated-import staging ACL worker and native launcher compilation on constrained Windows runners.
+- Run the Windows staging ACL worker from the system temp directory and pass the verified absolute staging path explicitly, keeping PowerShell working-directory artifacts outside the strictly validated quarantine batch.
+- Serialize cooperating Continuity installs by client root and move temporaries and previous versions into a permission-checked same-volume transaction directory before verifying identity and content through an open handle. This isolates ordinary other accounts and handles cooperating-install conflicts. Node path deletion cannot atomically distinguish malicious same-account replacements.
+- Close the Chrome WebSocket and wait for this run's process to exit before removing its owned profile. The watchdog awaits bounded cleanup and retains the profile if exit cannot be confirmed.
 - Add triage routes and hook cases for the English `Invalid prompt` / `usage policy` service message and reports that a new capability did not take effect. Separate provider policy rejection, route coverage and host-runtime evidence without bypassing platform controls.
 
 ## [0.4.3] - 2026-12-13

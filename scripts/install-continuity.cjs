@@ -7,6 +7,85 @@ const readline = require('node:readline');
 const { spawnSync } = require('node:child_process');
 const { clientRoot } = require('./client-root.js');
 
+const WINDOWS_PRIVATE_INSTALL_TRANSACTION_SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+$parent = [IO.Path]::GetFullPath($env:QODER_INSTALL_TRANSACTION_PARENT)
+$directory = [IO.Path]::GetFullPath($env:QODER_INSTALL_TRANSACTION_DIRECTORY)
+if ([IO.Path]::GetDirectoryName($directory).TrimEnd('\') -ine $parent.TrimEnd('\')) {
+  throw 'CONTINUITY_INSTALL_TRANSACTION_DIRECTORY_UNSAFE'
+}
+$currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$adminsSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+$allowed = @($currentSid.Value, $systemSid.Value, $adminsSid.Value)
+$ownerAndAccess = [Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Access
+$parentItem = Get-Item -LiteralPath $parent -Force
+if (($parentItem.Attributes -band [IO.FileAttributes]::Directory) -eq 0 -or
+    ($parentItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+  throw 'CONTINUITY_INSTALL_TRANSACTION_DIRECTORY_UNSAFE'
+}
+$parentAcl = [IO.Directory]::GetAccessControl($parent, $ownerAndAccess)
+if ($parentAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $allowed) {
+  throw 'CONTINUITY_INSTALL_TRANSACTION_DIRECTORY_UNSAFE'
+}
+$writeMask = (
+  [Security.AccessControl.FileSystemRights]::WriteData -bor
+  [Security.AccessControl.FileSystemRights]::AppendData -bor
+  [Security.AccessControl.FileSystemRights]::CreateFiles -bor
+  [Security.AccessControl.FileSystemRights]::CreateDirectories -bor
+  [Security.AccessControl.FileSystemRights]::Delete -bor
+  [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
+  [Security.AccessControl.FileSystemRights]::WriteAttributes -bor
+  [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor
+  [Security.AccessControl.FileSystemRights]::ChangePermissions -bor
+  [Security.AccessControl.FileSystemRights]::TakeOwnership
+)
+foreach ($rule in $parentAcl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+  if ($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and
+      ($rule.FileSystemRights -band $writeMask) -ne 0 -and $rule.IdentityReference.Value -notin $allowed) {
+    throw 'CONTINUITY_INSTALL_TRANSACTION_PARENT_UNSAFE'
+  }
+}
+if (Test-Path -LiteralPath $directory) { throw 'CONTINUITY_INSTALL_TRANSACTION_DIRECTORY_EXISTS' }
+$acl = [Security.AccessControl.DirectorySecurity]::new()
+$acl.SetAccessRuleProtection($true, $false)
+$acl.SetOwner($currentSid)
+$inheritance = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
+foreach ($sid in @($currentSid, $systemSid, $adminsSid)) {
+  $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+    $sid,
+    [Security.AccessControl.FileSystemRights]::FullControl,
+    $inheritance,
+    [Security.AccessControl.PropagationFlags]::None,
+    [Security.AccessControl.AccessControlType]::Allow)
+  $acl.AddAccessRule($rule)
+}
+[IO.Directory]::CreateDirectory($directory, $acl) | Out-Null
+$created = Get-Item -LiteralPath $directory -Force
+if (($created.Attributes -band [IO.FileAttributes]::Directory) -eq 0 -or
+    ($created.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+  throw 'CONTINUITY_INSTALL_TRANSACTION_DIRECTORY_UNSAFE'
+}
+$verified = [IO.Directory]::GetAccessControl($directory, $ownerAndAccess)
+$verifiedRules = @($verified.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))
+if (-not $verified.AreAccessRulesProtected -or
+    $verified.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $currentSid.Value -or
+    $verifiedRules.Count -ne $allowed.Count) {
+  throw 'CONTINUITY_INSTALL_TRANSACTION_DIRECTORY_UNSAFE'
+}
+$seen = @{}
+foreach ($rule in $verifiedRules) {
+  if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or
+      $rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl -or
+      $rule.IdentityReference.Value -notin $allowed -or $seen.ContainsKey($rule.IdentityReference.Value)) {
+    throw 'CONTINUITY_INSTALL_TRANSACTION_DIRECTORY_UNSAFE'
+  }
+  $seen[$rule.IdentityReference.Value] = $true
+}
+if ($seen.Count -ne $allowed.Count) { throw 'CONTINUITY_INSTALL_TRANSACTION_DIRECTORY_UNSAFE' }
+'CONTINUITY_INSTALL_TRANSACTION_READY'
+`;
+
 const SCRIPT_NAME = 'continuity.cjs';
 const RUNTIME_FILES = [
   SCRIPT_NAME,
@@ -170,15 +249,156 @@ function snapshot(file) {
   return { stat, bytes: fs.readFileSync(file) };
 }
 
+function openSnapshotHandle(file) {
+  const pathStat = fs.lstatSync(file);
+  if (!pathStat.isFile() || pathStat.isSymbolicLink()) throw new Error('恢复对象必须是普通文件：' + file);
+  const descriptor = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  try {
+    const before = fs.fstatSync(descriptor);
+    if (!before.isFile()) throw new Error('恢复句柄不是普通文件：' + file);
+    const bytes = fs.readFileSync(descriptor);
+    const after = fs.fstatSync(descriptor);
+    const currentPath = fs.lstatSync(file);
+    const expectedHandle = { stat: before, bytes };
+    if (!sameSnapshot(expectedHandle, { stat: after, bytes })
+      || !sameSnapshot(expectedHandle, { stat: pathStat, bytes })
+      || !sameSnapshot(expectedHandle, { stat: currentPath, bytes })) {
+      throw new Error('恢复对象在打开或读取期间发生并发变更：' + file);
+    }
+    return { descriptor, snapshot: { stat: after, bytes } };
+  } catch (error) {
+    fs.closeSync(descriptor);
+    throw error;
+  }
+}
+
+function openedSnapshot(file) {
+  const opened = openSnapshotHandle(file);
+  try { return opened.snapshot; }
+  finally { fs.closeSync(opened.descriptor); }
+}
+
 function sameSnapshot(a, b) {
   return a && b && a.stat.dev === b.stat.dev && a.stat.ino === b.stat.ino
     && a.stat.mtimeMs === b.stat.mtimeMs && a.stat.size === b.stat.size && a.bytes.equals(b.bytes);
 }
 
-function writeFile(file, data, exclusive = false, expected = null) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const temp = file + '.tmp-' + crypto.randomUUID();
-  const moved = file + '.previous-' + crypto.randomUUID();
+function sameFileIdentity(a, b) {
+  return a && b && a.stat.dev === b.stat.dev && a.stat.ino === b.stat.ino;
+}
+
+function preserveRecoveryBytes(directory, name, bytes) {
+  const recovery = path.join(directory, name + '.recovery-' + crypto.randomUUID());
+  fs.writeFileSync(recovery, bytes, { mode: 0o600, flag: 'wx' });
+  if (!openedSnapshot(recovery).bytes.equals(bytes)) throw new Error('恢复副本内容核验失败：' + recovery);
+  console.error('CONTINUITY_INSTALL_RECOVERY_FILE: ' + recovery);
+  return recovery;
+}
+
+function samePath(left, right) {
+  const a = path.resolve(left);
+  const b = path.resolve(right);
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+function createPrivateTransactionDirectory(parent) {
+  const absoluteParent = path.resolve(parent);
+  const directory = path.join(absoluteParent, '.qoder-install-transaction-' + crypto.randomUUID());
+  if (process.platform === 'win32') {
+    const powershell = process.env.SystemRoot
+      ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+      : 'powershell.exe';
+    const result = spawnSync(powershell, [
+      '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WINDOWS_PRIVATE_INSTALL_TRANSACTION_SCRIPT,
+    ], {
+      encoding: 'utf8',
+      timeout: 60000,
+      windowsHide: true,
+      env: {
+        ...process.env,
+        QODER_INSTALL_TRANSACTION_PARENT: absoluteParent,
+        QODER_INSTALL_TRANSACTION_DIRECTORY: directory,
+      },
+    });
+    if (result.error || result.status !== 0 || !String(result.stdout).includes('CONTINUITY_INSTALL_TRANSACTION_READY')) {
+      throw new Error('CONTINUITY_INSTALL_TRANSACTION_DIRECTORY_UNSAFE: ' + (result.stderr || result.error?.message || '').trim());
+    }
+  } else {
+    if (typeof process.getuid !== 'function') throw new Error('CONTINUITY_INSTALL_TRANSACTION_DIRECTORY_UNAVAILABLE');
+    const parentStat = fs.lstatSync(absoluteParent, { bigint: true });
+    if (!parentStat.isDirectory() || parentStat.isSymbolicLink()
+      || parentStat.uid !== BigInt(process.getuid()) || (parentStat.mode & 0o022n) !== 0n
+      || !samePath(fs.realpathSync(absoluteParent), absoluteParent)) {
+      throw new Error('CONTINUITY_INSTALL_TRANSACTION_PARENT_UNSAFE');
+    }
+    fs.mkdirSync(directory, { mode: 0o700 });
+    fs.chmodSync(directory, 0o700);
+  }
+  const parentStat = fs.statSync(absoluteParent);
+  const directoryStat = fs.lstatSync(directory);
+  if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink()
+    || directoryStat.dev !== parentStat.dev || !samePath(fs.realpathSync(directory), directory)) {
+    throw new Error('CONTINUITY_INSTALL_TRANSACTION_DIRECTORY_UNSAFE');
+  }
+  if (process.platform !== 'win32'
+    && (directoryStat.uid !== process.getuid() || (directoryStat.mode & 0o077) !== 0)) {
+    throw new Error('CONTINUITY_INSTALL_TRANSACTION_DIRECTORY_UNSAFE');
+  }
+  return directory;
+}
+
+function transactionDirectoryFor(context, file) {
+  const parent = path.resolve(path.dirname(file));
+  const existing = context.directories.find(entry => samePath(entry.parent, parent));
+  if (existing) {
+    const current = fs.lstatSync(existing.directory);
+    if (!current.isDirectory() || current.isSymbolicLink()
+      || current.dev !== existing.device || current.ino !== existing.inode) {
+      throw new Error('CONTINUITY_INSTALL_TRANSACTION_DIRECTORY_CHANGED');
+    }
+    return existing.directory;
+  }
+  fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+  const directory = createPrivateTransactionDirectory(parent);
+  const stat = fs.statSync(directory);
+  context.directories.push({ parent, directory, device: stat.dev, inode: stat.ino });
+  return directory;
+}
+
+function cleanupTransactionDirectories(context) {
+  for (const entry of context.directories) {
+    try { fs.rmdirSync(entry.directory); }
+    catch (error) {
+      if (error.code !== 'ENOENT') console.error('CONTINUITY_INSTALL_RECOVERY_FILE: ' + entry.directory);
+    }
+  }
+}
+
+function retireOwnedFile(file, expected, transactionDirectory) {
+  const recovery = path.join(transactionDirectory, path.basename(file) + '.retired-' + crypto.randomUUID());
+  let moved = false;
+  try {
+    fs.renameSync(file, recovery);
+    moved = true;
+    const actual = openedSnapshot(recovery);
+    if (!sameSnapshot(expected, actual)) throw new Error('移入恢复区的对象与预期所有权不符');
+    // The private directory and keyed lock protect other accounts and cooperating installers.
+    // Node has no identity-conditional unlink, so same-account hostile path replacement is outside this guarantee.
+    fs.unlinkSync(recovery);
+    if (fs.existsSync(file)) console.error('CONTINUITY_INSTALL_RECOVERY_FILE: ' + file);
+    return true;
+  } catch {
+    const retained = moved ? recovery : file;
+    console.error('CONTINUITY_INSTALL_RECOVERY_FILE: ' + retained);
+    return false;
+  }
+}
+
+function writeFile(file, data, exclusive = false, expected = null, transactionContext) {
+  const transactionDirectory = transactionDirectoryFor(transactionContext, file);
+  const fileName = path.basename(file);
+  const temp = path.join(transactionDirectory, fileName + '.tmp-' + crypto.randomUUID());
+  const moved = path.join(transactionDirectory, fileName + '.previous-' + crypto.randomUUID());
   let priorMoved = false;
   let published = false;
   let owned = null;
@@ -191,7 +411,7 @@ function writeFile(file, data, exclusive = false, expected = null) {
       // rather than trusting a check made before an overwriting rename.
       fs.renameSync(file, moved);
       priorMoved = true;
-      if (!sameSnapshot(expected, snapshot(moved))) throw new Error('安装目标存在并发变更：' + file);
+      if (!sameSnapshot(expected, openedSnapshot(moved))) throw new Error('安装目标存在并发变更：' + file);
     }
     // A concurrent creator after the move must win its path, never be replaced.
     fs.linkSync(temp, file);
@@ -199,24 +419,23 @@ function writeFile(file, data, exclusive = false, expected = null) {
     return owned;
   } catch (error) {
     if (priorMoved && !published) {
-      try { fs.linkSync(moved, file); fs.unlinkSync(moved); priorMoved = false; }
+      try {
+        const prior = openedSnapshot(moved);
+        if (!sameSnapshot(expected, prior)) throw new Error('恢复资料在回滚前发生并发变更');
+        fs.linkSync(moved, file);
+        if (!sameSnapshot(prior, snapshot(file))) throw new Error('回滚目标与受保护恢复资料不一致');
+        priorMoved = false;
+        retireOwnedFile(moved, prior, transactionDirectory);
+      }
       catch (restoreError) { error.message += '；目标与原资料均保留，恢复路径：' + moved + '；' + restoreError.message; }
     }
     throw error;
   } finally {
     if (priorMoved && published) {
-      try { fs.unlinkSync(moved); }
-      catch { console.error('CONTINUITY_INSTALL_RECOVERY_FILE: ' + moved); }
+      retireOwnedFile(moved, expected, transactionDirectory);
     }
-    try {
-      const temporary = snapshot(temp);
-      if (temporary) {
-        if (owned && sameSnapshot({ stat: owned, bytes: expectedBytes }, temporary)) fs.unlinkSync(temp);
-        else console.error('CONTINUITY_INSTALL_RECOVERY_FILE: ' + temp);
-      }
-    } catch (error) {
-      if (error.code !== 'ENOENT') console.error('CONTINUITY_INSTALL_RECOVERY_FILE: ' + temp);
-    }
+    if (owned) retireOwnedFile(temp, { stat: owned, bytes: expectedBytes }, transactionDirectory);
+    else if (fs.existsSync(temp)) console.error('CONTINUITY_INSTALL_RECOVERY_FILE: ' + temp);
   }
 }
 
@@ -231,47 +450,58 @@ function runtimeSources() {
   });
 }
 
-function rollbackRuntimeFile(entry) {
-  const moved = entry.target + '.rollback-' + process.pid + '-' + crypto.randomUUID();
-  fs.renameSync(entry.target, moved);
-  let opened;
+function rollbackRuntimeFile(entry, transactionContext) {
+  const transactionDirectory = transactionDirectoryFor(transactionContext, entry.target);
+  const moved = path.join(transactionDirectory, path.basename(entry.target) + '.rollback-' + process.pid + '-' + crypto.randomUUID());
+  const bound = openSnapshotHandle(entry.target);
   let verificationError = null;
-  let descriptor;
   try {
-    descriptor = fs.openSync(moved, 'r');
-    const before = fs.fstatSync(descriptor);
-    const bytes = fs.readFileSync(descriptor);
-    const after = fs.fstatSync(descriptor);
-    opened = { stat: before, bytes };
-    if (!sameSnapshot(opened, { stat: after, bytes })
-      || before.ino !== entry.owned.ino || before.dev !== entry.owned.dev
-      || !bytes.equals(entry.bytes)) {
+    fs.renameSync(entry.target, moved);
+    const movedSnapshot = snapshot(moved);
+    if (!sameFileIdentity(bound.snapshot, movedSnapshot)) {
+      verificationError = new Error('恢复路径在移动后与先前打开的句柄不一致');
+    } else if (!sameSnapshot(bound.snapshot, movedSnapshot)) {
+      verificationError = new Error('发布文件在回滚移动期间发生并发写入');
+    } else if (bound.snapshot.stat.ino !== entry.owned.ino || bound.snapshot.stat.dev !== entry.owned.dev
+      || !bound.snapshot.bytes.equals(entry.bytes)) {
       verificationError = new Error('发布文件句柄身份或内容不符');
     }
-    const current = snapshot(moved);
-    if (!sameSnapshot(opened, current)) verificationError = new Error('恢复路径已被并发替换');
   } catch (error) {
     verificationError = error;
   } finally {
-    if (descriptor !== undefined) fs.closeSync(descriptor);
+    fs.closeSync(bound.descriptor);
   }
 
   if (verificationError) {
-    try { fs.linkSync(moved, entry.target); }
-    catch (error) {
-      throw new Error('检测到并发变更且无法恢复原路径：' + moved + '：' + error.message);
+    let restoreError = null;
+    try {
+      if (!sameFileIdentity(bound.snapshot, snapshot(moved))) throw new Error('恢复路径已被并发替换');
+      fs.linkSync(moved, entry.target);
+      if (!sameFileIdentity(bound.snapshot, snapshot(entry.target))) {
+        throw new Error('恢复目标与已核验的恢复对象不一致');
+      }
+    } catch (error) {
+      restoreError = error;
     }
-    throw new Error('检测到并发变更，已保留目标与恢复资料：' + moved + '；' + verificationError.message);
+    let priorRecovery = '';
+    if (entry.prior) {
+      try { priorRecovery = '；原文件恢复副本：' + preserveRecoveryBytes(transactionDirectory, path.basename(entry.target) + '.previous', entry.prior.bytes); }
+      catch (error) { priorRecovery = '；原文件恢复副本创建失败：' + error.message; }
+    }
+    const result = restoreError
+      ? '检测到并发变更且无法恢复原路径：' + moved + '：' + restoreError.message
+      : '检测到并发变更，已恢复并保留恢复资料：' + moved;
+    throw new Error(result + '；' + verificationError.message + priorRecovery);
   }
 
-  if (entry.prior) writeFile(entry.target, entry.prior.bytes, true);
+  if (entry.prior) writeFile(entry.target, entry.prior.bytes, true, null, transactionContext);
   console.error('CONTINUITY_INSTALL_RECOVERY_FILE: ' + moved);
 }
 
-function rollbackRuntimeGroup(published, cause) {
+function rollbackRuntimeGroup(published, cause, transactionContext) {
   const failures = [];
   for (const entry of published.reverse()) {
-    try { rollbackRuntimeFile(entry); }
+    try { rollbackRuntimeFile(entry, transactionContext); }
     catch (error) { failures.push(error.message); }
   }
   if (failures.length) cause.message += '；运行时组回滚未完成：' + failures.join('；');
@@ -287,7 +517,7 @@ function assertRuntimeGroupStable(runtime) {
   }
 }
 
-function applyAutoBindPolicy(plan, options) {
+function applyAutoBindPolicy(plan, options, transactionContext) {
   const file = path.join(plan.store, 'auto-bind.json');
   if (options.autoBind === false) return { state: 'skipped', file };
   let prior;
@@ -302,14 +532,45 @@ function applyAutoBindPolicy(plan, options) {
   if (options.dryRun) return { state: prior ? 'update' : 'create', file };
   try {
     if (prior) backup(file);
-    writeFile(file, JSON.stringify({ schema: 1, enabled: true }, null, 2) + '\n', false, prior);
+    writeFile(file, JSON.stringify({ schema: 1, enabled: true }, null, 2) + '\n', false, prior, transactionContext);
     return { state: prior ? 'update' : 'create', file };
   } catch (error) {
     return { state: 'failed', file, error: error.message };
   }
 }
 
+function canonicalInstallRoot(root) {
+  let current = path.resolve(root);
+  const missingParts = [];
+  for (;;) {
+    try {
+      const key = path.resolve(fs.realpathSync(current), ...missingParts.slice().reverse());
+      return process.platform === 'win32' ? key.toLowerCase() : key;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      const parent = path.dirname(current);
+      if (parent === current) throw new Error('CONTINUITY_INSTALL_CLIENT_ROOT_UNAVAILABLE');
+      missingParts.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
 function install(plan, options, sources = runtimeSources()) {
+  if (options.dryRun) return installTransaction(plan, options, sources, null);
+  const { acquireKeyedStoreLock } = require('./continuity-store-lock.cjs');
+  const lock = acquireKeyedStoreLock(canonicalInstallRoot(plan.client), { wait: true });
+  if (!lock) throw new Error('CONTINUITY_INSTALL_LOCK_UNAVAILABLE');
+  const transactionContext = { directories: [] };
+  try {
+    return installTransaction(plan, options, sources, transactionContext);
+  } finally {
+    cleanupTransactionDirectories(transactionContext);
+    lock.release();
+  }
+}
+
+function installTransaction(plan, options, sources, transactionContext) {
   const runtime = sources.map(source => {
     const target = path.join(path.dirname(plan.target), source.name);
     const prior = snapshot(target);
@@ -341,7 +602,7 @@ function install(plan, options, sources = runtimeSources()) {
     added, updated, existing, autoBind: null, backups: [], wrote: false,
   };
   if (options.dryRun) {
-    result.autoBind = applyAutoBindPolicy(plan, options);
+    result.autoBind = applyAutoBindPolicy(plan, options, transactionContext);
     return result;
   }
   for (const entry of runtime) {
@@ -353,26 +614,26 @@ function install(plan, options, sources = runtimeSources()) {
   try {
     for (const entry of runtime) {
       if (entry.state === 'unchanged') continue;
-      const owned = writeFile(entry.target, entry.bytes, false, entry.prior);
+      const owned = writeFile(entry.target, entry.bytes, false, entry.prior, transactionContext);
       entry.publishedSnapshot = { stat: owned, bytes: entry.bytes };
       published.push({ ...entry, owned });
     }
     assertRuntimeGroupStable(runtime);
     if (settingsChanged) {
       const settingsBytes = Buffer.from(JSON.stringify(settings, null, 2) + '\n');
-      const owned = writeFile(plan.settings, settingsBytes, false, priorSettings);
+      const owned = writeFile(plan.settings, settingsBytes, false, priorSettings, transactionContext);
       publishedSettings = { target: plan.settings, bytes: settingsBytes, owned, prior: priorSettings };
       assertRuntimeGroupStable(runtime);
     }
   } catch (error) {
     if (publishedSettings) {
-      try { rollbackRuntimeFile(publishedSettings); }
+      try { rollbackRuntimeFile(publishedSettings, transactionContext); }
       catch (rollbackError) { error.message += '；settings 回滚未完成：' + rollbackError.message; }
     }
-    rollbackRuntimeGroup(published, error);
+    rollbackRuntimeGroup(published, error, transactionContext);
     throw error;
   }
-  result.autoBind = applyAutoBindPolicy(plan, options);
+  result.autoBind = applyAutoBindPolicy(plan, options, transactionContext);
   result.wrote = true;
   return result;
 }

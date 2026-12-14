@@ -92,7 +92,7 @@ public static class QoderContinuityStoreLock
         return handle;
     }
 
-    public static void Run(string directory, string file, string expectedVolume, string expectedIndex)
+    public static void Run(string directory, string file, string expectedVolume, string expectedIndex, bool waitForLock)
     {
         const uint fileReadAttributes = 0x00000080;
         const uint genericRead = 0x80000000;
@@ -124,10 +124,11 @@ public static class QoderContinuityStoreLock
                     throw new InvalidOperationException("DATABASE_FILE_UNSAFE");
 
                 Overlapped overlapped = new Overlapped();
-                if (!LockFileEx(lockHandle, 0x00000003, 0, 1, 0, ref overlapped))
+                uint lockFlags = waitForLock ? 0x00000002u : 0x00000003u;
+                if (!LockFileEx(lockHandle, lockFlags, 0, 1, 0, ref overlapped))
                 {
                     int error = Marshal.GetLastWin32Error();
-                    if (error == 33)
+                    if (error == 33 && !waitForLock)
                     {
                         Console.WriteLine("BUSY");
                         Console.Out.Flush();
@@ -157,7 +158,8 @@ try {
     $env:QODER_LOCK_DIRECTORY,
     $env:QODER_LOCK_FILE,
     $env:QODER_LOCK_VOLUME,
-    $env:QODER_LOCK_INDEX)
+    $env:QODER_LOCK_INDEX,
+    ($env:QODER_LOCK_WAIT -eq '1'))
 } catch {
   [Console]::Error.WriteLine($_.Exception.Message)
   exit 9
@@ -266,7 +268,7 @@ const POSIX_LOCK_SCRIPT = String.raw`
 use strict;
 use warnings;
 use Fcntl qw(:DEFAULT :flock :mode);
-my ($directory, $expected_device, $expected_inode, $name) = @ARGV;
+my ($directory, $expected_device, $expected_inode, $name, $wait_for_lock) = @ARGV;
 die "DATABASE_FILE_UNSAFE\n" unless defined $directory && defined $expected_device
   && defined $expected_inode && defined $name && $name !~ m{/} && $name ne '.' && $name ne '..';
 chdir($directory) or die "DATABASE_DIRECTORY_UNAVAILABLE\n";
@@ -282,7 +284,8 @@ my @named = lstat($name);
 die "DATABASE_FILE_UNSAFE\n" unless @opened && @named && S_ISREG($opened[2])
   && !S_ISLNK($named[2]) && $opened[0] == $named[0] && $opened[1] == $named[1]
   && $opened[3] == 1 && $named[3] == 1;
-if (!flock($handle, LOCK_EX | LOCK_NB)) {
+my $lock_flags = $wait_for_lock ? LOCK_EX : LOCK_EX | LOCK_NB;
+if (!flock($handle, $lock_flags)) {
   print "BUSY\n";
   exit 0;
 }
@@ -433,11 +436,13 @@ function lockWorker() {
           QODER_LOCK_FILE: workerData.file,
           QODER_LOCK_VOLUME: workerData.volume,
           QODER_LOCK_INDEX: workerData.index,
+          QODER_LOCK_WAIT: workerData.waitForLock ? '1' : '0',
         },
       });
     } else {
       child = spawn(workerData.perl, ['-e', workerData.posixScript,
-        workerData.directory, workerData.volume, workerData.index, workerData.fileName], {
+        workerData.directory, workerData.volume, workerData.index, workerData.fileName,
+        workerData.waitForLock ? '1' : '0'], {
         stdio: ['pipe', 'pipe', 'pipe'],
         env: process.env,
       });
@@ -493,7 +498,7 @@ function waitForState(state, index, expected, timeoutMs) {
   return true;
 }
 
-function acquireLock(directory, fileName, expectedIdentity) {
+function acquireLock(directory, fileName, expectedIdentity, waitForLock = false) {
   const absoluteDirectory = path.resolve(directory);
   const resolvedFile = path.join(absoluteDirectory, fileName);
   let directoryStat;
@@ -534,6 +539,7 @@ function acquireLock(directory, fileName, expectedIdentity) {
         perl,
         windowsScript: WINDOWS_LOCK_SCRIPT,
         posixScript: POSIX_LOCK_SCRIPT,
+        waitForLock,
         sharedState,
       },
     });
@@ -547,7 +553,9 @@ function acquireLock(directory, fileName, expectedIdentity) {
     }
   });
 
-  if (!waitForState(state, 0, 0, 60000)) {
+  if (waitForLock) {
+    while (Atomics.load(state, 0) === 0) Atomics.wait(state, 0, 0, 250);
+  } else if (!waitForState(state, 0, 0, 60000)) {
     Atomics.store(state, 1, 1);
     Atomics.notify(state, 1);
     worker.terminate();
@@ -588,10 +596,10 @@ function acquireStoreLock(store) {
   return acquireLock(result.directory, STORE_LOCK_FILE, result.identity);
 }
 
-function acquireKeyedStoreLock(key) {
+function acquireKeyedStoreLock(key, { wait = false } = {}) {
   const result = securePrivateLockDirectory();
   const digest = crypto.createHash('sha256').update(String(key)).digest('hex');
-  return acquireLock(result.directory, digest + '.lock', result.identity);
+  return acquireLock(result.directory, digest + '.lock', result.identity, wait);
 }
 
 module.exports = { acquireStoreLock, acquireKeyedStoreLock };

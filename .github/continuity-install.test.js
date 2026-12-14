@@ -1,14 +1,55 @@
 'use strict';
 const test = require('node:test');
+const { after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
+const { once } = require('node:events');
+const { acquireKeyedStoreLock } = require('../scripts/continuity-store-lock.cjs');
+const { INSTALLER_OPERATION_TIMEOUT_MS, RUNTIME_HOOK_TIMEOUT_MS } = require('./test-timeouts.cjs');
 
 const root = path.resolve(__dirname, '..');
 const installer = path.join(root, 'scripts', 'install-continuity.cjs');
 const runtimeNames = ['continuity.cjs', 'continuity-store-lock.cjs', 'memory-risk.cjs', 'secret-patterns.cjs'];
+const testProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-continuity-install-profile-'));
+
+if (process.platform === 'win32') {
+  const script = String.raw`
+$ErrorActionPreference = 'Stop'
+$path = [IO.Path]::GetFullPath($env:QODER_INSTALL_TEST_PROFILE)
+$currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$adminsSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+$acl = [Security.AccessControl.DirectorySecurity]::new()
+$acl.SetAccessRuleProtection($true, $false)
+$acl.SetOwner($currentSid)
+$inheritance = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
+foreach ($sid in @($currentSid, $systemSid, $adminsSid)) {
+  $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+    $sid,
+    [Security.AccessControl.FileSystemRights]::FullControl,
+    $inheritance,
+    [Security.AccessControl.PropagationFlags]::None,
+    [Security.AccessControl.AccessControlType]::Allow)
+  $acl.AddAccessRule($rule)
+}
+[IO.Directory]::SetAccessControl($path, $acl)
+`;
+  const powershell = process.env.SystemRoot
+    ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    : 'powershell.exe';
+  const secured = spawnSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8', timeout: 60000, windowsHide: true,
+    env: { ...process.env, QODER_INSTALL_TEST_PROFILE: testProfile },
+  });
+  assert.equal(secured.status, 0, secured.stderr || secured.error?.message);
+} else {
+  fs.chmodSync(testProfile, 0o700);
+}
+
+after(() => fs.rmSync(testProfile, { recursive: true, force: true }));
 
 function spawnDetails(result) {
   return JSON.stringify({
@@ -29,7 +70,7 @@ function timedSpawnSync(command, args, options) {
 }
 
 function sandbox() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-continuity-install-'));
+  const home = fs.mkdtempSync(path.join(testProfile, 'qo-continuity-install-'));
   const client = path.join(home, '.qoder');
   const scripts = path.join(client, 'scripts');
   fs.mkdirSync(scripts, { recursive: true });
@@ -43,17 +84,71 @@ function env(o) {
     ...process.env,
     HOME: o.home,
     USERPROFILE: o.home,
+    LOCALAPPDATA: testProfile,
     QODER_HOME: o.client,
     CONTINUITY_STORE: o.store,
     ...(o.transcriptRoot ? { CONTINUITY_TRANSCRIPT_ROOTS: o.transcriptRoot } : {}),
   };
 }
 
+test('installer waits on the shared per-client lock before publishing files', async () => {
+  const o = sandbox();
+  let lock;
+  const originalLocalAppData = process.env.LOCALAPPDATA;
+  try {
+    process.env.LOCALAPPDATA = testProfile;
+    const key = path.resolve(fs.realpathSync(o.client));
+    lock = acquireKeyedStoreLock(process.platform === 'win32' ? key.toLowerCase() : key);
+    assert.ok(lock);
+    const started = path.join(o.home, 'installer-lock-waiting');
+    const preload = path.join(o.home, 'installer-lock-probe.cjs');
+    fs.writeFileSync(preload, `
+const fs = require('node:fs');
+const workers = require('node:worker_threads');
+const OriginalWorker = workers.Worker;
+workers.Worker = class extends OriginalWorker {
+  constructor(filename, options) {
+    if (options && options.workerData && options.workerData.waitForLock) {
+      fs.writeFileSync(${JSON.stringify(started)}, 'waiting');
+    }
+    super(filename, options);
+  }
+};
+`);
+    const child = spawn(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
+      env: env(o), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', value => { stdout += value; });
+    child.stderr.setEncoding('utf8').on('data', value => { stderr += value; });
+    const closed = once(child, 'close');
+    const deadline = Date.now() + INSTALLER_OPERATION_TIMEOUT_MS;
+    while (!fs.existsSync(started) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.equal(fs.existsSync(started), true, stderr);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(fs.existsSync(o.target), false, 'runtime publication must wait for the held installer lock');
+    lock.release();
+    lock = null;
+    const [code, signal] = await closed;
+    assert.equal(signal, null, stderr);
+    assert.equal(code, 0, stdout + stderr);
+    assertRuntimeFiles(o, true);
+  } finally {
+    if (lock) lock.release();
+    if (originalLocalAppData === undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA = originalLocalAppData;
+    cleanup(o);
+  }
+});
+
 function run(o, args = [], installerFile = installer) {
   return timedSpawnSync(process.execPath, [installerFile, '--client-root', o.client, ...args], {
     encoding: 'utf8',
     input: '',
-    timeout: 30000,
+    timeout: INSTALLER_OPERATION_TIMEOUT_MS,
     env: env(o),
   });
 }
@@ -83,7 +178,7 @@ function assertInstalledRuntime(o) {
   }) + '\n');
   const options = ['--cwd', ws, '--session', session];
   const invoke = (args, input = '') => timedSpawnSync(process.execPath, [o.target, ...args], {
-    input, encoding: 'utf8', timeout: 30000, env: env(o),
+    input, encoding: 'utf8', timeout: RUNTIME_HOOK_TIMEOUT_MS, env: env(o),
   });
   const payload = { hook_event_name: 'UserPromptSubmit', cwd: ws, session_id: session, transcript_path: transcript };
   const first = invoke(['hook'], JSON.stringify(payload));
@@ -285,7 +380,7 @@ fs.linkSync = function(from, to) {
 };
 `);
         const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
-          encoding: 'utf8', timeout: 30000, env: env(o),
+          encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS, env: env(o),
         });
         assert.equal(result.status, 1, result.stdout + result.stderr);
         assert.match(result.stderr, /injected publication failure/);
@@ -298,20 +393,71 @@ fs.linkSync = function(from, to) {
         for (const directory of [o.client, path.join(o.client, 'scripts')]) {
           assert.equal(fs.readdirSync(directory).some(name => /\.(?:tmp|previous)-/.test(name)), false);
         }
-        const runtimeDirectory = path.join(o.client, 'scripts');
-        const recoveryFiles = fs.readdirSync(runtimeDirectory).filter(name => name.includes('.rollback-'));
+        const recoveryFiles = [...result.stderr.matchAll(/CONTINUITY_INSTALL_RECOVERY_FILE: (.+)/g)]
+          .map(match => match[1])
+          .filter(file => path.basename(file).includes('.rollback-'));
         assert.ok(recoveryFiles.length > 0, result.stderr);
-        assert.match(result.stderr, /CONTINUITY_INSTALL_RECOVERY_FILE/);
-        for (const name of recoveryFiles) {
-          const runtimeName = runtimeNames.find(candidate => name.startsWith(candidate + '.rollback-'));
-          assert.ok(runtimeName, name);
-          assert.deepEqual(fs.readFileSync(path.join(runtimeDirectory, name)), fs.readFileSync(path.join(root, 'scripts', runtimeName)));
+        for (const file of recoveryFiles) {
+          const runtimeName = runtimeNames.find(candidate => path.basename(file).startsWith(candidate + '.rollback-'));
+          assert.ok(runtimeName, file);
+          assert.deepEqual(fs.readFileSync(file), fs.readFileSync(path.join(root, 'scripts', runtimeName)));
         }
         assert.equal(fs.existsSync(o.store), false);
       } finally { cleanup(o); }
     });
   }
 }
+
+test('previous recovery retains both objects when its private path changes before opening', () => {
+  const o = sandbox();
+  try {
+    for (const name of runtimeNames) fs.writeFileSync(path.join(o.client, 'scripts', name), 'prior bytes for ' + name);
+    const before = fs.readFileSync(o.settings);
+    const target = path.join(o.client, 'scripts', 'memory-risk.cjs');
+    const preload = path.join(o.home, 'previous-recovery-race.cjs');
+    fs.writeFileSync(preload, `
+const fs = require('node:fs');
+const path = require('node:path');
+const link = fs.linkSync;
+const rename = fs.renameSync;
+const copyFile = fs.copyFileSync;
+const lstat = fs.lstatSync;
+const target = ${JSON.stringify(target)};
+let failed = false;
+let replaced = false;
+fs.linkSync = function(from, to) {
+  if (!failed && to === target && String(from).includes('.tmp-')) {
+    failed = true;
+    throw new Error('injected runtime publication failure');
+  }
+  return link.call(this, from, to);
+};
+fs.lstatSync = function(file, ...args) {
+  const name = String(file);
+  if (failed && !replaced && path.basename(name).startsWith('memory-risk.cjs.previous-')) {
+    replaced = true;
+    rename.call(this, name, name + '.concurrent-original');
+    copyFile.call(this, name + '.concurrent-original', name);
+  }
+  return lstat.call(this, file, ...args);
+};
+`);
+    const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
+      encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS, env: env(o),
+    });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.deepEqual(fs.readFileSync(o.settings), before);
+    assert.equal(fs.existsSync(target), false);
+    const recoveryPath = result.stderr.match(/恢复路径：(.+?)；恢复资料在回滚前发生并发变更/)?.[1];
+    assert.ok(recoveryPath, result.stderr);
+    const concurrentPath = recoveryPath + '.concurrent-original';
+    assert.deepEqual(fs.readFileSync(recoveryPath, 'utf8'), 'prior bytes for memory-risk.cjs');
+    assert.deepEqual(fs.readFileSync(concurrentPath, 'utf8'), 'prior bytes for memory-risk.cjs');
+    assert.notEqual(fs.statSync(recoveryPath).ino, fs.statSync(concurrentPath).ino);
+    assert.equal(fs.existsSync(path.dirname(recoveryPath)), true);
+    assert.equal(fs.existsSync(o.store), false);
+  } finally { cleanup(o); }
+});
 
 for (const cleanupTarget of ['secret-patterns.cjs', 'settings.json']) {
   test('temporary cleanup failure after publication preserves a complete install: ' + cleanupTarget, () => {
@@ -324,11 +470,11 @@ for (const cleanupTarget of ['secret-patterns.cjs', 'settings.json']) {
       const preload = path.join(o.home, 'temporary-cleanup-failure.cjs');
       fs.writeFileSync(preload, `
 const fs = require('node:fs');
+const path = require('node:path');
 const unlink = fs.unlinkSync;
 let failed = false;
-const temporaryPrefix = ${JSON.stringify(target)} + '.tmp-';
 fs.unlinkSync = function(file) {
-  if (!failed && String(file).startsWith(temporaryPrefix)) {
+  if (!failed && path.basename(String(file)).startsWith(${JSON.stringify(path.basename(target) + '.tmp-')})) {
     failed = true;
     const error = new Error('injected temporary cleanup failure');
     error.code = 'EIO';
@@ -338,17 +484,17 @@ fs.unlinkSync = function(file) {
 };
 `);
       const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
-        encoding: 'utf8', timeout: 30000, env: env(o),
+        encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS, env: env(o),
       });
       assert.equal(result.status, 0, result.stdout + result.stderr);
       assert.match(result.stderr, /CONTINUITY_INSTALL_RECOVERY_FILE/);
       assertRuntimeFiles(o, true);
 
-      const directory = path.dirname(target);
-      const temporaryFiles = fs.readdirSync(directory).filter(name => name.startsWith(path.basename(target) + '.tmp-'));
-      assert.equal(temporaryFiles.length, 1);
-      const temporary = path.join(directory, temporaryFiles[0]);
-      assert.ok(result.stderr.includes(temporary), result.stderr);
+      const temporary = result.stderr.match(/CONTINUITY_INSTALL_RECOVERY_FILE: (.+)/)?.[1];
+      assert.ok(temporary, result.stderr);
+      const recoveryDirectory = path.dirname(temporary);
+      assert.equal(path.basename(recoveryDirectory).startsWith('.qoder-install-transaction-'), true);
+      assert.equal(path.dirname(recoveryDirectory), path.dirname(target));
       const targetStat = fs.statSync(target);
       const temporaryStat = fs.statSync(temporary);
       assert.equal(temporaryStat.dev, targetStat.dev);
@@ -361,6 +507,50 @@ fs.unlinkSync = function(file) {
         assert.deepEqual(fs.readFileSync(target), fs.readFileSync(path.join(root, 'scripts', cleanupTarget)));
         assert.notDeepEqual(fs.readFileSync(o.settings), before);
       }
+    } finally { cleanup(o); }
+  });
+}
+
+for (const kind of ['temporary', 'previous']) {
+  test('cleanup preserves a path replacement after retiring the ' + kind + ' file', () => {
+    const o = sandbox();
+    try {
+      const target = kind === 'previous' ? o.settings : o.target;
+      const original = kind === 'previous' ? fs.readFileSync(target) : null;
+      const preload = path.join(o.home, 'retirement-replacement.cjs');
+      fs.writeFileSync(preload, `
+const fs = require('node:fs');
+const path = require('node:path');
+const rename = fs.renameSync;
+let replaced = false;
+fs.renameSync = function(from, to) {
+  const result = rename.call(this, from, to);
+  const source = String(from);
+  const destination = String(to);
+  const isRetirement = path.basename(path.dirname(destination)).startsWith('.qoder-install-transaction-');
+  const matchesKind = ${JSON.stringify(kind)} === 'temporary'
+    ? path.basename(source).startsWith(${JSON.stringify(path.basename(target) + '.tmp-')})
+    : path.basename(source).startsWith(${JSON.stringify(path.basename(target) + '.previous-')});
+  if (!replaced && isRetirement && matchesKind) {
+    replaced = true;
+    rename.call(this, destination, destination + '.owned');
+    fs.writeFileSync(destination, 'concurrent replacement bytes');
+  }
+  return result;
+};
+`);
+      const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
+        encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS, env: env(o),
+      });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assertRuntimeFiles(o, true);
+      const recoveryFile = result.stderr.match(/CONTINUITY_INSTALL_RECOVERY_FILE: (.+)/)?.[1];
+      assert.ok(recoveryFile, result.stderr);
+      assert.equal(fs.readFileSync(recoveryFile, 'utf8'), 'concurrent replacement bytes');
+      const ownedFile = recoveryFile + '.owned';
+      assert.equal(fs.existsSync(ownedFile), true);
+      if (kind === 'previous') assert.deepEqual(fs.readFileSync(ownedFile), original);
+      else assert.deepEqual(fs.readFileSync(ownedFile), fs.readFileSync(path.join(root, 'scripts', path.basename(target))));
     } finally { cleanup(o); }
   });
 }
@@ -398,7 +588,7 @@ fs.renameSync = function(from, to) {
 };
 `);
         const r = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
-          encoding: 'utf8', timeout: 30000, env: env(o),
+          encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS, env: env(o),
         });
         assert.equal(r.status, 1, r.stdout + r.stderr);
         assert.equal(fs.readFileSync(replacedTarget, 'utf8'), 'concurrent script bytes');
@@ -432,7 +622,7 @@ fs.linkSync = function(from, to) {
 };
 `);
       const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
-        encoding: 'utf8', timeout: 30000, env: env(o),
+        encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS, env: env(o),
       });
       assert.equal(result.status, 1, result.stdout + result.stderr);
       assert.match(result.stderr, /运行时脚本存在并发变更/);
@@ -477,12 +667,15 @@ fs.renameSync = function(from, to) {
 };
 `);
     const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
-      encoding: 'utf8', timeout: 30000, env: env(o),
+      encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS, env: env(o),
     });
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stderr, /检测到并发变更/);
     assert.deepEqual(fs.readFileSync(o.settings), before);
-    assert.deepEqual(fs.readFileSync(o.target), fs.readFileSync(path.join(root, 'scripts', runtimeNames[0])));
+    assert.equal(fs.existsSync(o.target), false);
+    const recoveryPath = result.stderr.match(/无法恢复原路径：(.+?)：恢复路径已被并发替换/)?.[1];
+    assert.ok(recoveryPath, result.stderr);
+    assert.deepEqual(fs.readFileSync(recoveryPath), fs.readFileSync(path.join(root, 'scripts', runtimeNames[0])));
     for (const name of runtimeNames.slice(1)) {
       assert.equal(fs.existsSync(path.join(o.client, 'scripts', name)), false, name);
     }
@@ -496,6 +689,7 @@ test('rollback checks an opened file handle when the recovery path is replaced a
     const preload = path.join(o.home, 'rollback-lstat-race.cjs');
     fs.writeFileSync(preload, `
 const fs = require('node:fs');
+const path = require('node:path');
 const lstat = fs.lstatSync;
 const link = fs.linkSync;
 const rename = fs.renameSync;
@@ -512,7 +706,7 @@ fs.linkSync = function(from, to) {
 };
 fs.lstatSync = function(file, ...args) {
   const name = String(file);
-  if (failed && !replaced && name.startsWith(target + '.rollback-')) {
+  if (failed && !replaced && path.basename(name).startsWith('continuity.cjs.rollback-')) {
     replaced = true;
     const original = name + '.concurrent-original';
     rename.call(this, name, original);
@@ -522,22 +716,25 @@ fs.lstatSync = function(file, ...args) {
 };
 `);
     const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], {
-      encoding: 'utf8', timeout: 30000, env: env(o),
+      encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS, env: env(o),
     });
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stderr, /检测到并发变更/);
     assert.deepEqual(fs.readFileSync(o.settings), before);
-    assert.deepEqual(fs.readFileSync(o.target), fs.readFileSync(path.join(root, 'scripts', runtimeNames[0])));
-    const runtimeDirectory = path.join(o.client, 'scripts');
-    const recovery = fs.readdirSync(runtimeDirectory).find(name => name.startsWith('continuity.cjs.rollback-'));
-    assert.ok(recovery);
-    const recoveryPath = path.join(runtimeDirectory, recovery);
+    assert.equal(fs.existsSync(o.target), false);
+    const recoveryPath = [...result.stderr.matchAll(/CONTINUITY_INSTALL_RECOVERY_FILE: (.+)/g)]
+      .map(match => match[1])
+      .find(file => path.basename(file).startsWith('continuity.cjs.rollback-'))
+      || result.stderr.match(/无法恢复原路径：(.+?)：恢复路径已被并发替换/)?.[1];
+    assert.ok(recoveryPath, result.stderr);
     const originalPath = recoveryPath + '.concurrent-original';
     assert.equal(fs.existsSync(originalPath), true);
-    assert.deepEqual(fs.readFileSync(originalPath), fs.readFileSync(o.target));
-    assert.equal(fs.statSync(recoveryPath).ino, fs.statSync(o.target).ino);
+    const source = fs.readFileSync(path.join(root, 'scripts', runtimeNames[0]));
+    assert.deepEqual(fs.readFileSync(originalPath), source);
+    assert.deepEqual(fs.readFileSync(recoveryPath), source);
+    assert.notEqual(fs.statSync(originalPath).ino, fs.statSync(recoveryPath).ino);
     for (const name of runtimeNames.slice(1)) {
-      assert.equal(fs.existsSync(path.join(runtimeDirectory, name)), false, name);
+      assert.equal(fs.existsSync(path.join(o.client, 'scripts', name)), false, name);
     }
   } finally { cleanup(o); }
 });
@@ -620,13 +817,13 @@ test('catalog installation includes the continuity installer runtime closure', (
   const o = sandbox();
   try {
     const childEnv = env(o);
-    const result = spawnSync(process.execPath, [path.join(root, 'scripts/pkg-catalog.cjs'), 'install', 'script:install-continuity.cjs', '--apply', '--catalog', path.join(root, 'catalog.json')], { env: childEnv, encoding: 'utf8', timeout: 30000 });
+    const result = spawnSync(process.execPath, [path.join(root, 'scripts/pkg-catalog.cjs'), 'install', 'script:install-continuity.cjs', '--apply', '--catalog', path.join(root, 'catalog.json')], { env: childEnv, encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assertRuntimeFiles(o, true);
     const installed = path.join(o.client, 'scripts/install-continuity.cjs');
-    const preview = spawnSync(process.execPath, [installed, '--client-root', o.client, '--yes', '--dry-run'], { env: childEnv, encoding: 'utf8', timeout: 30000 });
+    const preview = spawnSync(process.execPath, [installed, '--client-root', o.client, '--yes', '--dry-run'], { env: childEnv, encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS });
     assert.equal(preview.status, 0, preview.stdout + preview.stderr);
-    const enable = spawnSync(process.execPath, [installed, '--client-root', o.client, '--yes'], { env: childEnv, encoding: 'utf8', timeout: 30000 });
+    const enable = spawnSync(process.execPath, [installed, '--client-root', o.client, '--yes'], { env: childEnv, encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS });
     assert.equal(enable.status, 0, enable.stdout + enable.stderr);
     assertInstalledRuntime(o);
   } finally { cleanup(o); }
@@ -637,7 +834,7 @@ test('unsupported Node keeps the original mode and writes nothing', () => {
   try {
     const preload = path.join(o.home, 'no-sqlite.cjs');
     fs.writeFileSync(preload, 'const Module=require("node:module"),load=Module._load;Module._load=function(request,...rest){if(request==="node:sqlite")throw new Error("unsupported");return load.call(this,request,...rest);};');
-    const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], { encoding: 'utf8', input: '', timeout: 30000, env: env(o) });
+    const result = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', o.client, '--yes'], { encoding: 'utf8', input: '', timeout: INSTALLER_OPERATION_TIMEOUT_MS, env: env(o) });
     assert.equal(result.status, 3, result.stdout + result.stderr);
     assert.match(result.stderr, /保持原有方式/);
     assertRuntimeFiles(o, false);
