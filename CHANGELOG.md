@@ -6,6 +6,14 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### 中文摘要
+- 通用规则「操作安全红线」新增「消耗性 / 不可逆操作先留快照」：执行会消耗不可恢复配额 / 有效期 / 重置次数的命令（如 `slmgr /rearm`）或不可逆改变系统状态的命令前，先保存并核验回滚点、向用户说明代价与回滚方式；附正反例（`virsh snapshot-create-as` 后再 rearm vs 直接 rearm 浪费重置计数）。
+- 通用规则「规则沉淀」补强：用户指出「该沉淀未沉淀 / 该留快照未留」时视为明确长期偏好，必须当轮完成抽通用判据 → 写最窄载体 → 同步分享包 → 自进化登记，不得只口头认错就收尾。
+
+### English Summary
+- Add "snapshot before consuming / irreversible operations" to the global safety red lines: before commands that consume non-recoverable quotas, validity periods or reset counts (e.g. `slmgr /rearm`) or irreversibly change system state, save and verify a rollback point and tell the user the cost and rollback path; includes positive/negative examples.
+- Strengthen rule sedimentation: when the user points out a missed sedimentation or missed snapshot, treat it as an explicit long-term preference and complete the full loop in the same turn (generalize → narrowest carrier → sync share package → self-evolution record); apologizing alone does not close the task.
+
 ## [0.4.0] - 2026-12-11
 
 ### 中文摘要
