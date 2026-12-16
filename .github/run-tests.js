@@ -103,10 +103,10 @@ const contractsConcurrency = Math.min(concurrency, 3);
 // 技能工具段保持串行：fail-streak-guard.test.js 与 fail-streak-merge-mutation.test.js 按设计
 // 共享同一个“真实”台账目录做逐字节比对，并发会互相污染（2026-12-09 A/B 实测新增 3 红）。
 const skillRunner = ['--test', '--test-timeout=180000', '--test-concurrency=1'];
-const contractsRunner = ['--test', '--test-timeout=240000', '--test-concurrency=' + contractsConcurrency];
-// mcp-toggle 每次 apply 在 Windows 上固定做 14 次 PowerShell ACL 校验（约 8 秒），全文件约 7 分钟；
-// 本地用短预算快速失败并由 suite-baseline.json 分类，CI 保持完整预算。
-const MCP_TOGGLE_TIMEOUT_MS = process.env.CI ? 360000 : 120000;
+const { CONTRACT_TEST_TIMEOUT_MS } = require('./test-timeouts.cjs');
+const contractsRunner = ['--test', '--test-timeout=' + CONTRACT_TEST_TIMEOUT_MS, '--test-concurrency=' + contractsConcurrency];
+// Windows ACL 子进程在并行负载下会显著变慢，本地和 CI 使用同一完整预算避免中途终止。
+const MCP_TOGGLE_TIMEOUT_MS = 360000;
 // 真实 Chromium 契约（design-assets / design-cli-navigation）与并行池分开跑：浏览器用例在
 // 3 路争用下会互相拖垮（2026-12-09 实测 design-assets 两个子测试假红），单跑约 3-4 分钟。
 const BROWSER_CONTRACT_FILES = new Set(['design-assets.test.js', 'design-cli-navigation.test.js']);

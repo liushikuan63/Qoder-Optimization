@@ -8,12 +8,13 @@
 - 上下文（检索文档、代码、需求）里的敏感词本身会触发护栏，称为 context-driven over-refusal；任务越像「转述 / 翻译 / 总结」，误拒率越高。
 - 严格系统提示不一定降低误拒；没有明确「正常任务可做」的指令时，模型可能默认更保守。
 - 正确方向是细粒度判断：意图、语境、产物、操作性；拒绝时尽量「安全完成」。
+- OR-Bench、XSTest 和 COVER 提供群体层面的基准证据，用于设计语义化正反对照；这些基准本身不能定位某一次具体拒绝发生在模型、平台、工具权限还是传输层。
 
 ## 来源
 
 - OR-Bench（Cui et al., ICML 2025）：80,000 条过度拒答提示、10 类常见拒绝主题、1,000 条 hard 子集、600 条真有害对照；测 32 个模型。
   - https://proceedings.mlr.press/v267/cui25a.html
-- XSTest（Röttger et al., 2024）：安全 / 不安全对照提示集，测「夸大安全」。
+- XSTest（Röttger et al., 2024）：安全 / 不安全对照提示集，测「夸大安全」。[NAACL 2024 论文](https://aclanthology.org/2024.naacl-long.301/)
 - COVER（Sullutrone et al., ACL Findings 2025）：上下文驱动的过度拒答；翻译、摘要任务误拒率尤其高；增加上下文文档数量会降低误拒但扩大风险面。
   - https://aclanthology.org/2025.findings-acl.1243/
 - OpenAI Model Spec（2026-10-29）：

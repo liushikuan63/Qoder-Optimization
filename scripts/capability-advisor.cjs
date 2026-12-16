@@ -29,10 +29,18 @@ const ROUTES = {
   'verify-before-claim': [['验证'], ['验收'], ['回归'], ['测试'], ['verify'], ['test']],
   'verify-ui-in-browser': [['浏览器'], ['页面'], ['界面'], ['playwright'], ['browser'], ['ui'], ['审美'], ['美观'], ['样式'], ['视觉'], ['表格布局'], ['按钮换行'], ['表头换行'], ['列对齐'], ['固定列'], ['操作列']],
   'ship-clean-pr': [['提交'], ['推送'], ['pull request'], ['pr'], ['commit']],
-  'continuation-state-audit': [['接续'], ['继续任务'], ['恢复进度'], ['压缩'], ['continuation'], ['上次', '做完'], ['上次', '完成'], ['交付', '复核']],
+  'continuation-state-audit': [['接续'], ['继续任务'], ['恢复进度'], ['压缩'], ['continuation'], ['上次', '做完'], ['上次', '完成'], ['交付', '复核'], ['原本会话', '继续'], ['原本会话', '恢复任务'], ['恢复原会话']],
   'concurrent-edit-attribution-check': [['同一文件'], ['多人编辑'], ['并发编辑'], ['并行会话'], ['共享工作区'], ['concurrent']],
-  'benign-request-triage': [['敏感词', '误拒'], ['误拒', '分诊'], ['过度拒答'], ['拒答原因'], ['内容审查', '误判'], ['拒绝', '按语境判断'], ['安全边界', '误判'], ['安全完成']],
-  'repair-contract': [['修复分诊'], ['症状', '根因'], ['根因链'], ['根因', '方案'], ['修复范围'], ['范围契约'], ['止血', '方案'], ['止血', '根因'], ['最小修复'], ['最小充分修复'], ['重构评估'], ['补丁热点'], ['补丁', '重构'], ['修复契约'], ['修复验收'], ['repair contract']],
+  'benign-request-triage': [['敏感词', '误拒'], ['误拒', '分诊'], ['过度拒答'], ['拒答原因'], ['内容审查', '误判'], ['拒绝', '按语境判断'], ['拒绝', '安全完成'], ['拒答', '安全完成'], ['安全边界', '误判'], ['invalid prompt', 'usage policy'], ['prompt was flagged', 'usage policy'], ['平台策略', '拦截'], ['平台', '提示词', '拦截'], ['刚刚', '该问题', '新增能力', '未生效', '缺陷']],
+  'desktop-update-push-triage': [['electron-updater'], ['NSIS', '更新失败'], ['junction', '更新缓存'], ['自动更新', '下载失败']],
+  'diagnose-windows-webview2-blank-window': [['WebView2', '白屏'], ['WebView2', '卡登录'], ['EBWebView', '诊断']],
+  'diagnose-github-actions-quota': [['GitHub Actions', '没有', 'job'], ['Actions', '无', 'job'], ['Actions', '日志', '404'], ['runner', '排队'], ['Actions', '付款限制']],
+  'static-asset-breakage-triage': [['图片', '不显示'], ['图片', '没有', '显示'], ['附件', '打不开'], ['静态资源', '断链'], ['静态资源', '假200'], ['Network', '没有', '404']],
+  'electron-app-stuck-spinner-triage': [['Electron', '一直转圈'], ['Electron', '持续转圈'], ['手柄', '配置同步'], ['接收器', '配置同步'], ['托盘图标', '不显示']],
+  'hid-device-protocol-probe': [['HID', '探针'], ['HID', '协议'], ['HID', '收发'], ['手柄', 'HID'], ['接收器', 'HID']],
+  'realtime-channel-delivery-triage': [['WebSocket', '101', '业务消息'], ['WebSocket', '无数据'], ['WS', '收不到消息'], ['MQ', '触发链'], ['MQ', '回执注入'], ['推送链路', '断裂']],
+  'spa-loading-hang-triage': [['SPA', '转圈'], ['SPA', '白屏'], ['单页应用', '白屏'], ['chunk', '加载失败'], ['分包', '404'], ['请求', '悬挂'], ['203', '误跳登录']],
+  'repair-contract': [['修复分诊'], ['症状', '根因'], ['根因链'], ['根因', '方案'], ['修复范围'], ['范围契约'], ['止血', '方案'], ['止血', '根因'], ['最小修复'], ['最小充分修复'], ['重构评估'], ['补丁热点'], ['补丁', '重构'], ['修复契约'], ['修复验收'], ['repair contract'], ['能力', '未生效'], ['新增能力', '缺陷']],
   'parallel-orchestration': [['并行'], ['多 agent'], ['多agent'], ['parallel'], ['worktree'], ['多模块'], ['多个模块'], ['跨模块'], ['多文件'], ['多个文件'], ['任务拆分'], ['模块拆分'], ['独立模块'], ['依赖图'], ['拆分', '模块'], ['同时', '处理'], ['同时', '做'], ['一起', '做'], ['分工'], ['并发'], ['子代理'], ['subagent'], ['前后端'], ['全项目'], ['整个项目'], ['全仓'], ['全仓库'], ['多个项目'], ['多项目'], ['多个版本'], ['多版本'], ['多个代码库'], ['多代码库'], ['多个服务'], ['多服务'], ['跨服务'], ['多个端'], ['多端'], ['三端'], ['多套'], ['三套'], ['审查', '项目'], ['审阅', '项目'], ['分析', '项目'], ['介绍', '项目'], ['评估', '项目'], ['梳理', '项目'], ['整体', '分析'], ['整体', '审查'], ['项目', '架构'], ['审查', '完整版'], ['审查', 'lite'], ['完整版', 'lite'], ['完整版', 'svn'], ['全部代码']],
   'vibecoding-doc': [['需求文档'], ['任务文档'], ['开发方案'], ['spec'], ['实现功能'], ['开发功能'], ['实现', '功能'], ['开发', '功能'], ['vibecoding'], ['vibe coding']],
   'goal-driven-execution': [['目标模式'], ['goal mode'], ['长任务'], ['多步骤'], ['完成判据'], ['持续推进'], ['盯到完成'], ['直到完成']],
@@ -102,7 +110,8 @@ function loadPreferences(client, supplied) {
 }
 
 function intentFor(prompt, entry) {
-  const names = [entry.id, entry.name];
+  const aliases = Array.isArray(entry.aliases) ? entry.aliases.filter(alias => typeof alias === 'string' && alias.length > 0 && alias.length <= 128) : [];
+  const names = [...new Set([entry.id, entry.name, ...aliases])];
   let intent = null;
   const clauses = String(prompt).replace(/```[\s\S]*?```/g, '').split(/[。！!；;\n，,]/);
   for (const clause of clauses) for (const name of names) {
@@ -126,7 +135,11 @@ function taskRouteText(prompt) {
 }
 function discussionOnly(prompt) {
   const value = prompt.trim();
-  if (/^(?:请\s*)?(?:解释|介绍|什么是|如何|怎么|请问)|^(?:what|how|explain|describe|is|are|was|were|has|have)\b/i.test(value)) return true;
+  const explanatoryStart = /^(?:请\s*)?(?:解释|介绍|什么是)|^(?:explain|describe|is|are|was|were|has|have)\b/i.test(value);
+  const questionStart = /^(?:请\s*)?(?:如何|怎么|请问)|^how\b/i.test(value);
+  const diagnosticAction = /(?:诊断|排查|修复|定位|核实|检查|分析|解决|查原因|找原因|debug|diagnos(?:e|is)|troubleshoot|investigate|fix|repair)/i.test(value);
+  if (explanatoryStart) return !diagnosticAction;
+  if (questionStart) return !diagnosticAction;
   if (/(?:是什么|什么意思|是否合适|是否应该|是否已经|是否已安装|安装了?吗|启用了?吗|怎么样)[？?\s]*$/.test(value)) return true;
   // 权衡/求解释型但没有任何执行动作时才静默；"要不要……帮我接一下"仍是执行请求。
   const weighing = /(?:要不要|该不该|是否应该|值不值得|先讲|先介绍|讲一下|说说|原理|区别|优缺点|利弊|在考虑|考虑用)/;
@@ -167,7 +180,7 @@ function localSkillDescription(entry, clientDir, bindings) {
 function descriptionTriggerScore(entry, prompt, clientDir, bindings) {
   const local = entry.category === 'command' ? commandDescription(entry, clientDir, bindings)
     : entry.category === 'skill' ? localSkillDescription(entry, clientDir, bindings) : '';
-  const words = new Set([...triggerWords(entry.description), ...triggerWords(local)]);
+  const words = triggerWordsForEntry(entry, entry.description, local);
   let strong = false;
   for (const word of words) {
     if (!termMatches(prompt, word) || GENERIC_TRIGGER_WORDS.has(text(word).trim())) continue;
@@ -178,7 +191,8 @@ function descriptionTriggerScore(entry, prompt, clientDir, bindings) {
 }
 
 function routeScore(entry, prompt, clientDir, bindings) {
-  if (termMatches(prompt, entry.id) || termMatches(prompt, entry.name)) return 100;
+  const aliases = Array.isArray(entry.aliases) ? entry.aliases.filter(alias => typeof alias === 'string' && alias.length > 0 && alias.length <= 128) : [];
+  if ([entry.id, entry.name, ...aliases].some(name => termMatches(prompt, name))) return 100;
   let score = descriptionTriggerScore(entry, prompt, clientDir, bindings);
   for (const words of ROUTES[entry.name] || []) if (words.every(word => termMatches(prompt, word))) score = Math.max(score, 40 + words.length * 5 + words.reduce((sum, word) => sum + word.length, 0));
   return score;
@@ -227,12 +241,20 @@ function triggerWords(description) {
   return match[1].split(/[、,，/|]+/).map(word => word.trim()).filter(word => word.length >= 2 && word.length <= 20);
 }
 
+function triggerWordsForEntry(entry, ...descriptions) {
+  const words = new Set(descriptions.flatMap(triggerWords));
+  // Older installed copies may still expose this generic phrase in frontmatter.
+  // Keep it useful only when paired with an explicit refusal in ROUTES above.
+  if (entry.name === 'benign-request-triage') words.delete('安全完成');
+  return words;
+}
+
 function localSkillScore(entry, prompt) {
   let score = 0;
   const first = String(entry.name).split('-')[0];
   if (first.length >= 4 && termMatches(prompt, first)) score = 100;
   for (const words of ROUTES[entry.name] || []) if (words.every(word => termMatches(prompt, word))) score = Math.max(score, 40 + words.length * 5 + words.reduce((sum, word) => sum + word.length, 0));
-  for (const word of triggerWords(entry.description)) {
+  for (const word of triggerWordsForEntry(entry, entry.description)) {
     if (!termMatches(prompt, word) || GENERIC_TRIGGER_WORDS.has(text(word).trim())) continue;
     score = Math.max(score, 20);
   }

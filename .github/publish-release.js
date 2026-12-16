@@ -11,10 +11,15 @@ function officialGh(args) {
   return spawnSync(process.env.GH_EXECUTABLE || 'gh', args, { encoding: 'utf8', timeout: 180000, maxBuffer: 4 * 1024 * 1024 });
 }
 
+function git(root, args, options = {}) {
+  const result = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', timeout: 30000, ...options });
+  if (result.error || result.status !== 0) throw new Error('git failed: ' + (result.stderr || result.error?.message || result.status));
+  return result.stdout;
+}
 
-function changelogNotes(root, version) {
+function changelogNotes(root, version, ref) {
   try {
-    const raw = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
+    const raw = ref ? git(root, ['show', ref + ':CHANGELOG.md']) : fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
     const lines = raw.split(String.fromCharCode(13)).join('').split(String.fromCharCode(10));
     const start = lines.findIndex(line => line.startsWith('## [' + version + ']'));
     if (start < 0) return null;
@@ -27,8 +32,8 @@ function changelogNotes(root, version) {
 
 
 // 中文摘要单一真源＝CHANGELOG 对应版本节的 ### 中文摘要；tag 附注与 Release 正文都从这里取，不手抄。
-function chineseSummary(root, version) {
-  const notes = changelogNotes(root, version);
+function chineseSummary(root, version, ref) {
+  const notes = changelogNotes(root, version, ref);
   if (!notes) return null;
   const lines = notes.split(String.fromCharCode(10));
   const start = lines.findIndex(line => /^###\s*中文摘要\s*$/.test(line));
@@ -42,8 +47,8 @@ function chineseSummary(root, version) {
   return bullets.length ? bullets.join(String.fromCharCode(10)) : null;
 }
 
-function composeTagMessage(root, version) {
-  const zh = chineseSummary(root, version);
+function composeTagMessage(root, version, ref) {
+  const zh = chineseSummary(root, version, ref);
   if (!zh) throw new Error('CHANGELOG [' + version + '] 缺少非空中文摘要，拒绝生成 tag 附注');
   return 'Qoder-Optimization ' + version + String.fromCharCode(10, 10) + '### 中文摘要' + String.fromCharCode(10, 10) + zh + String.fromCharCode(10);
 }
@@ -52,10 +57,24 @@ function composeTagMessage(root, version) {
 // 附注必须含中文摘要标题且至少一条非空条目；轻量 tag（无附注）一律拒绝。
 function assertTagMessage(message, version) {
   const text = String(message == null ? '' : message);
-  if (!/中文摘要/.test(text)) throw new Error('tag ' + version + ' 附注缺中文摘要（0.2.0 起硬拦；轻量 tag 或英文一行都不放行）。若附注本有标题却消失，多半是 git 默认 cleanup=strip 把 "### 中文摘要" 当注释删了：改用 git tag -a --cleanup=verbatim -F <附注> 重打');
-  const bullets = text.split(String.fromCharCode(10)).filter(line => line.trim().startsWith('- '));
+  const section = text.match(/^###\s+中文摘要\s*\r?\n([\s\S]*?)(?=^#{1,3}\s|$(?![\s\S]))/m);
+  if (!section) throw new Error('tag ' + version + ' 附注缺中文摘要（0.2.0 起硬拦；轻量 tag 或英文一行都不放行）。若附注本有标题却消失，多半是 git 默认 cleanup=strip 把 "### 中文摘要" 当注释删了：改用 git tag -a --cleanup=verbatim -F <附注> 创建新 tag');
+  const bullets = section[1].split(String.fromCharCode(10)).filter(line => /^\s*-\s+\S/.test(line));
   if (!bullets.length) throw new Error('tag ' + version + ' 附注的中文摘要为空');
   return true;
+}
+
+function createAnnotatedTag({ root = process.cwd(), tag, ref = 'HEAD' }) {
+  if (!/^v\d+\.\d+\.\d+$/.test(tag || '') || typeof ref !== 'string' || !ref || ref.startsWith('-')) throw new Error('invalid tag or source ref');
+  const commit = git(root, ['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']).trim();
+  if (git(root, ['show', commit + ':VERSION']).split(/\r?\n/)[0] !== tag) throw new Error('source VERSION does not match tag');
+  const message = composeTagMessage(root, tag.slice(1), commit);
+  assertTagMessage(message, tag);
+  // Git rejects an existing tag. The message comes from the same frozen commit,
+  // and verbatim cleanup preserves Markdown headings regardless of local config.
+  git(root, ['tag', '-a', '--cleanup=verbatim', '-F', '-', tag, commit], { input: message });
+  assertTagMessage(git(root, ['for-each-ref', '--format=%(contents)', 'refs/tags/' + tag]), tag);
+  return { tag, commit };
 }
 
 // 读远端 tag 对象附注。type=commit 表示轻量 tag，没有附注 ⇒ 返回 null 由调用方判红。
@@ -197,10 +216,16 @@ function publishRelease({ repo, tag, dest, gh = officialGh, root = process.cwd()
   }
 }
 
-module.exports = { publishRelease, changelogNotes, chineseSummary, composeTagMessage, assertTagMessage, remoteTagMessage };
+module.exports = { publishRelease, changelogNotes, chineseSummary, composeTagMessage, assertTagMessage, remoteTagMessage, createAnnotatedTag };
 if (require.main === module) {
   try {
     const argv = process.argv.slice(2);
+    if (argv[0] === '--create-tag') {
+      if (argv.length < 2 || argv.length > 3) throw new Error('usage: node .github/publish-release.js --create-tag <vX.Y.Z> [commit-or-HEAD]');
+      const result = createAnnotatedTag({ tag: argv[1], ref: argv[2] || 'HEAD' });
+      console.log('TAG_CREATED ' + JSON.stringify(result));
+      process.exit(0);
+    }
     if (argv[0] === '--print-tag-message') {
       if (!/^v\d+\.\d+\.\d+$/.test(argv[1] || '')) throw new Error('usage: node .github/publish-release.js --print-tag-message <vX.Y.Z>');
       process.stdout.write(composeTagMessage(process.cwd(), argv[1].slice(1)));

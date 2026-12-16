@@ -162,7 +162,7 @@ for (const kind of Object.keys(tools)) {
   });
 }
 
-test('layout: a closed loopback endpoint fails navigation and cleans up', { skip: !chrome, timeout: 15000 }, async t => {
+test('layout: a closed loopback endpoint fails navigation and cleans up', { skip: !chrome, timeout: 30000 }, async t => {
   const endpoint = http.createServer(); await new Promise(resolve => endpoint.listen(0, '127.0.0.1', resolve));
   const port = endpoint.address().port; await new Promise(resolve => endpoint.close(resolve));
   const f = fixture('layout'); f.args[f.args.indexOf('--url') + 1] = `http://127.0.0.1:${port}/refused`;

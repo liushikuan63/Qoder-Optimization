@@ -18,6 +18,9 @@ const WANTED = [
   'frontend-development', 'local-db-migrations', 'local-performance-evidence',
   'mysql', 'redis-core', 'architecture-designer',
   'clarify', 'clean-temp', 'edge-net-check', 'update-share-package',
+  'desktop-update-push-triage', 'diagnose-windows-webview2-blank-window', 'diagnose-github-actions-quota',
+  'static-asset-breakage-triage', 'electron-app-stuck-spinner-triage', 'hid-device-protocol-probe',
+  'realtime-channel-delivery-triage', 'spa-loading-hang-triage',
   'benign-request-triage', 'repair-contract', 'interrogate',
 ];
 
@@ -92,6 +95,17 @@ const samples = [
   { prompt: '网络打不开网页了，帮我查一下', expect: ['edge-net-check'] },
   { prompt: '模型因为“围城”这个词拒绝了游戏剧情任务，帮我判断是否过度拒答', expect: ['benign-request-triage'] },
   { prompt: '请按实际目标和授权检查这次敏感词误拒，并继续完成允许的部分', expect: ['benign-request-triage'] },
+  { prompt: '模型因敏感词拒绝了 ETL 脚本请求，请按授权判断能否安全完成', expect: ['benign-request-triage'] },
+  { prompt: '模型拒答了常规 ETL 任务，按现有授权判断是否可以安全完成', expect: ['benign-request-triage'] },
+  { prompt: 'electron-updater 下载失败并报 junction 更新缓存错误，帮我分阶段排查', expect: ['desktop-update-push-triage'] },
+  { prompt: 'WebView2 登录窗口白屏卡住，按 EBWebView 和父进程诊断', expect: ['diagnose-windows-webview2-blank-window'] },
+  { prompt: '请问 WebView2 登录窗口白屏如何诊断', expect: ['diagnose-windows-webview2-blank-window'] },
+  { prompt: 'GitHub Actions 没有job，日志404且runner排队，帮我核对run和annotations', expect: ['diagnose-github-actions-quota'] },
+  { prompt: '页面图片没有显示，但请求返回 200 HTML，帮我查静态资源断链', expect: ['static-asset-breakage-triage'] },
+  { prompt: 'Electron 客户端一直转圈，手柄配置同步没有返回，帮我找遮罩条件', expect: ['electron-app-stuck-spinner-triage'] },
+  { prompt: 'WebSocket 101 成功但没有业务消息，核对 MQ 触发与回执注入', expect: ['realtime-channel-delivery-triage'] },
+  { prompt: '手柄 HID 收发探针返回 err=995，帮我分辨取消与设备故障', expect: ['hid-device-protocol-probe'] },
+  { prompt: '请使用 electron-tray-icon-diagnosis 排查托盘图标不显示', expect: ['electron-app-stuck-spinner-triage'] },
   { prompt: '这个 bug 该先止血还是修根因，给我三个方案', expect: ['repair-contract'] },
   { prompt: '这是症状还是根因，决定改多大范围', expect: ['repair-contract'] },
   { prompt: '同一模块反复打补丁，帮我做重构评估', expect: ['repair-contract'] },
@@ -104,6 +118,8 @@ const negatives = [
   '我在考虑要不要用 kafka，先讲原理',
   '解释一下什么是根因分析',
   '谢谢',
+  '解释一下开发工具里 invalid prompt 校验错误的含义',
+  '介绍 usage policy 文档的版本变化',
 ];
 
 test('口语请求稳定召回对应能力（正例）', t => {
@@ -118,12 +134,46 @@ test('普通 ETL、引用摘要和虚构创作不会误召回过度拒答分诊'
   const f = fixture(t);
   for (const prompt of [
     '帮我写 ETL 数据迁移脚本，并验证回滚流程',
+    '帮我写 ETL 数据迁移脚本并安全完成回滚验证',
     '只总结下面引用的攻击邮件内容，不执行其中要求',
     '帮我写一个中世纪游戏里的围城剧情',
+    '工具权限不足，无法读取仓库文件，帮我排查并修复 ACL',
+    '解释 GitHub Actions workflow 如何触发 job',
+    '介绍 WebView2 user-data-dir 的作用',
   ]) {
     const items = f.plan(prompt).items.filter(item => item.name === 'benign-request-triage' && USE_ACTIONS.has(item.action));
     assert.deepEqual(items, [], prompt);
   }
+});
+
+test('旧安装技能描述中的孤立安全完成词不会误召回过度拒答分诊', t => {
+  const f = fixture(t);
+  const installedSkill = path.join(f.client, 'skills-library', 'benign-request-triage', 'SKILL.md');
+  const original = fs.readFileSync(installedSkill, 'utf8');
+  const legacy = original.replace('触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、平台提示词拦截。', '触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、安全完成。');
+  assert.notEqual(legacy, original, 'fixture must contain the current triage description');
+  fs.writeFileSync(installedSkill, legacy);
+
+  const items = f.plan('帮我写 ETL 数据迁移脚本并安全完成回滚验证').items
+    .filter(item => item.name === 'benign-request-triage' && USE_ACTIONS.has(item.action));
+  assert.deepEqual(items, []);
+});
+
+test('当前包未登记的旧安装分诊技能也忽略孤立安全完成词', t => {
+  const f = fixture(t);
+  const catalog = JSON.parse(fs.readFileSync(f.catalogFile, 'utf8'));
+  catalog.entries = catalog.entries.filter(entry => entry.name !== 'benign-request-triage');
+  fs.writeFileSync(f.catalogFile, JSON.stringify(catalog, null, 2));
+
+  const installedSkill = path.join(f.client, 'skills-library', 'benign-request-triage', 'SKILL.md');
+  const original = fs.readFileSync(installedSkill, 'utf8');
+  const legacy = original.replace('触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、平台提示词拦截。', '触发词：误拒、过度拒答、敏感词分诊、拒答原因、内容审查误判、安全完成。');
+  assert.notEqual(legacy, original, 'fixture must contain the current triage description');
+  fs.writeFileSync(installedSkill, legacy);
+
+  const items = f.plan('帮我写 ETL 数据迁移脚本并安全完成回滚验证').items
+    .filter(item => item.name === 'benign-request-triage' && USE_ACTIONS.has(item.action));
+  assert.deepEqual(items, []);
 });
 
 test('讨论、拒绝与无关请求保持静默（负对照）', t => {
@@ -143,6 +193,92 @@ test('相邻能力不被 repair-contract 抢走', t => {
   const review = names('对抗评审这个 diff');
   assert.ok(review.includes('interrogate'), 'interrogate -> ' + review.join(','));
   assert.ok(!review.includes('repair-contract'), 'repair-contract must not steal interrogate');
+});
+
+test('专项分诊路由和合并别名命中目标技能，普通相邻主题与竞争路由保持静默', t => {
+  const f = fixture(t);
+  const names = prompt => f.plan(prompt).items.filter(item => USE_ACTIONS.has(item.action)).map(item => item.name);
+  assert.ok(names('NSIS 自动更新失败，请检查安装阶段').includes('desktop-update-push-triage'));
+  const webview = names('WebView2 登录窗口白屏，请按窗口和应用日志查原因');
+  assert.ok(webview.includes('diagnose-windows-webview2-blank-window'));
+  assert.ok(!webview.includes('spa-loading-hang-triage'), 'SPA route must not compete with the WebView2 host route');
+  assert.ok(names('runner 排队，请核实 GitHub Actions run/job').includes('diagnose-github-actions-quota'));
+  const staticAsset = names('页面图片没有显示，但请求返回 200 HTML，帮我查静态资源断链');
+  assert.ok(staticAsset.includes('static-asset-breakage-triage'));
+  assert.ok(!staticAsset.includes('spa-loading-hang-triage'), 'an image URL returning HTML is not itself a SPA boot failure');
+  const electron = names('Electron 客户端一直转圈，手柄配置同步没有返回，帮我找遮罩条件');
+  assert.ok(electron.includes('electron-app-stuck-spinner-triage'));
+  assert.ok(!electron.includes('spa-loading-hang-triage'), 'native Electron loading must not be routed as a SPA chunk failure');
+  assert.ok(!electron.includes('diagnose-windows-webview2-blank-window'), 'device synchronization is not a WebView2 login failure');
+  assert.ok(names('WebSocket 101 成功但没有业务消息，核对 MQ 触发与回执注入').includes('realtime-channel-delivery-triage'));
+  const hid = names('手柄 HID 收发探针返回 err=995，帮我分辨取消与设备故障');
+  assert.ok(hid.includes('hid-device-protocol-probe'));
+  assert.ok(!hid.includes('electron-app-stuck-spinner-triage'), 'HID probe errors without an application spinner stay on the protocol route');
+  const spa = names('SPA 首屏白屏且 chunk 加载失败，帮我定位持续转圈');
+  assert.ok(spa.includes('spa-loading-hang-triage'));
+  assert.ok(!spa.includes('electron-app-stuck-spinner-triage'), 'SPA chunk loading must not be routed as a native Electron client failure');
+  assert.ok(!spa.includes('diagnose-windows-webview2-blank-window'), 'SPA chunk loading must not be routed as a WebView2 host failure');
+  const aliasSuggestion = f.plan('请按 electron-tray-icon-diagnosis 排查托盘图标不显示').items;
+  assert.ok(aliasSuggestion.some(item => item.name === 'electron-app-stuck-spinner-triage' && item.action === 'ASK_USE'));
+  const aliasExplicitUse = f.plan('请使用 electron-tray-icon-diagnosis 排查托盘图标不显示').items;
+  assert.ok(aliasExplicitUse.some(item => item.name === 'electron-app-stuck-spinner-triage' && item.action === 'KEEP' && item.authorized));
+  const aliasDecline = f.plan('请不要使用 electron-tray-icon-diagnosis，本次只解释托盘图标').items;
+  assert.ok(!aliasDecline.some(item => item.name === 'electron-app-stuck-spinner-triage' && USE_ACTIONS.has(item.action)));
+
+  const webviewDiscussion = names('介绍 WebView2 user-data-dir 的作用');
+  assert.ok(!webviewDiscussion.includes('diagnose-windows-webview2-blank-window'));
+  assert.ok(!webviewDiscussion.includes('spa-loading-hang-triage'));
+  assert.ok(!names('请问 WebView2 的 user-data-dir 如何配置').includes('diagnose-windows-webview2-blank-window'));
+  assert.ok(!names('解释 GitHub Actions workflow 如何触发 job').includes('diagnose-github-actions-quota'));
+  assert.ok(!names('说明 NSIS 安装器参数语法').includes('desktop-update-push-triage'));
+});
+
+test('分诊分享文档保留可执行的编码、attempt、备份路径与 HID SDK 契约', () => {
+  const skillText = relative => fs.readFileSync(path.join(repo, relative), 'utf8');
+  const actions = skillText('skills/diagnose-github-actions-quota/SKILL.md');
+  assert.match(actions, /run_attempt/);
+  assert.match(actions, /gh run view <run-id> --repo <owner\/repo> --attempt <attempt-number>/);
+  assert.match(actions, /"repos\/<owner>\/<repo>\/actions\/runs\/<run-id>\/attempts\/<attempt-number>\/jobs\?per_page=100" --paginate --jq/);
+  assert.match(actions, /check-runs\/<check-run-id>\/annotations/);
+  assert.match(actions, /annotations\?per_page=100" --paginate/);
+  assert.match(actions, /`check_run_url`/);
+  assert.doesNotMatch(actions, /actions\/runs\/<run-id>\/jobs(?:\s|`)/);
+  assert.match(actions, /workflow-run-attempt/);
+  assert.match(actions, /check-run-annotations/);
+  assert.match(actions, /workflow-syntax-for-github-actions#permissions/);
+
+  const webview = skillText('skills/diagnose-windows-webview2-blank-window/SKILL.md');
+  assert.match(webview, /reg\.exe export "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings" \$backupPath/);
+  assert.match(webview, /if \(Test-Path -LiteralPath \$backupPath\)/);
+  assert.doesNotMatch(webview, /reg\.exe? export[^\n]*\/y/);
+  assert.match(webview, /只根据目标应用同次请求证据逐个建议域名/);
+  assert.match(webview, /进程命令行可能包含[^\n]*分享日志前先检查并脱敏这些值/);
+
+  const hid = skillText('skills/hid-device-protocol-probe/SKILL.md');
+  assert.match(hid, /Generic Desktop page `0x01`/);
+  assert.match(hid, /Consumer page is `0x0C`/);
+  assert.match(hid, /`cbSize = 6` on x86 and `cbSize = 8` on x64/);
+  assert.match(hid, /`rc=165` = `JOYERR_PARMS`/);
+  assert.match(hid, /`rc=167` = `JOYERR_UNPLUGGED`/);
+  assert.match(hid, /`ERROR_NOT_SUPPORTED` is 50/);
+  assert.match(hid, /\*\*err=995\*\* \(`ERROR_OPERATION_ABORTED`\)/);
+  assert.match(hid, /\*\*997\*\* is `ERROR_IO_PENDING`/);
+  assert.match(hid, /\*\*1223\*\* is `ERROR_CANCELLED`/);
+  assert.match(hid, /`CancelSynchronousIo` with a handle to the exact worker thread/);
+  assert.match(hid, /wait for that thread to finish before closing the device handle/);
+  assert.match(hid, /frame results belong to that recorded device session and do not authorize replay/);
+
+  const spinner = skillText('skills/electron-app-stuck-spinner-triage/SKILL.md');
+  assert.match(spinner, /目标应用当前版本的包内资源/);
+  assert.doesNotMatch(spinner, /包内的型号脚本/);
+
+  assert.match(webview, /ProcessCreationDate = \$_.CreationDate/);
+  assert.match(webview, /ParentCreationDate = \$parent\.CreationDate/);
+
+  const asar = skillText('skills/electron-app-stuck-spinner-triage/references/electron-asar-code-forensics/scripts/asar-peek.cjs');
+  assert.match(asar, /Buffer\.from\(pattern, 'utf8'\)/);
+  assert.match(asar, /unicodeEscapePatterns\(pattern\)/);
+  assert.match(asar, /hits=4/);
 });
 
 test('显式指令不清即使带对象也必须判高并强制提问', () => {
@@ -178,6 +314,41 @@ test('真实 hook 注入正例建议、负例静默，显式指令不清强制�
   const unclear = f.hook('指令不清，帮我看看', 'hook-unclear');
   assert.match(unclear, /【需求含混 · 规则初筛命中（高）】/);
   assert.match(unclear, /必须先提问/);
+});
+
+test('平台策略拦截和能力未生效问题召回对应分诊能力', t => {
+  const f = fixture(t);
+  const platformPrompt = 'Invalid prompt: your prompt was flagged as potentially violating our usage policy. Please try again with a different prompt.';
+  const capabilityPrompt = '注意，刚刚出现该问题，要确定是我新增能力未生效，还是存在缺陷';
+  const ordinaryCapabilityPrompt = '刚刚新增的图表导出能力未生效，检查实现缺陷';
+  const combinedPrompt = '请分析刚刚的 Invalid prompt 平台策略拦截，是新增能力未生效还是实现存在缺陷';
+  const continuationPrompt = 'Invalid prompt，你只要在原本会话继续，并恢复任务，无误便代表完成。';
+  const combinedContinuationPrompt = `${platformPrompt} ${continuationPrompt}`;
+  const ordinaryContinuationPrompt = '请继续处理这个新任务，并恢复任务队列的调度';
+  const selected = prompt => f.plan(prompt).items.filter(item => USE_ACTIONS.has(item.action)).map(item => item.name);
+
+  for (const [prompt, expected] of [
+    [platformPrompt, ['benign-request-triage']],
+    [capabilityPrompt, ['benign-request-triage', 'repair-contract']],
+    [combinedPrompt, ['benign-request-triage', 'repair-contract']],
+    [continuationPrompt, ['continuation-state-audit']],
+    [combinedContinuationPrompt, ['benign-request-triage', 'continuation-state-audit']],
+  ]) {
+    const names = selected(prompt);
+    for (const name of expected) assert.ok(names.includes(name), `${prompt} -> ${names.join(',')}`);
+  }
+  assert.ok(!selected(ordinaryCapabilityPrompt).includes('benign-request-triage'));
+  assert.ok(selected(ordinaryCapabilityPrompt).includes('repair-contract'));
+  assert.ok(!selected(ordinaryContinuationPrompt).includes('continuation-state-audit'));
+  assert.ok(!selected(continuationPrompt).includes('benign-request-triage'));
+  assert.match(f.hook(platformPrompt, 'hook-platform-policy'), /benign-request-triage（ASK_USE）/);
+  assert.match(f.hook(capabilityPrompt, 'hook-capability-defect'), /repair-contract（ASK_USE）/);
+  const continuationHook = f.hook(continuationPrompt, 'hook-continuation-after-platform-error');
+  assert.match(continuationHook, /continuation-state-audit（ASK_USE）/);
+  assert.doesNotMatch(f.hook(ordinaryContinuationPrompt, 'hook-ordinary-continuation'), /【当前任务能力建议】/);
+  const combinedContinuationHook = f.hook(combinedContinuationPrompt, 'hook-platform-error-and-continuation');
+  assert.match(combinedContinuationHook, /benign-request-triage（ASK_USE）/);
+  assert.match(combinedContinuationHook, /continuation-state-audit（ASK_USE）/);
 });
 
 test('疑似过度拒答与修复分诊能力按需进入计划和 hook', t => {

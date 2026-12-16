@@ -250,7 +250,9 @@ Read `copy.md`, `copy-voice.md`, `system.md`, `layout-v4.md` and `sections.md` i
 6. **Check and look.** Use the skill's scripts and the host's available browser inspection tools
    to gather actual evidence. Prefer an isolated headless browser without taking the user's focus;
    use foreground control only when required by the task and the host's rules. The capture scripts
-   use their own Chrome process, render WebGL on the CPU by default, and close only that process.
+   use their own Chrome process, render WebGL on the CPU by default, and close only that process. The
+   layout check waits for its process to exit before removing the owned profile; if exit cannot be
+   confirmed, it retains the profile for inspection.
    Bound each run, retain errors, and avoid competing heavyweight captures on the same machine.
    Each serves the page file itself over http on 127.0.0.1 (never `file://`), so no server is needed;
    for a built page whose links start at the site root (`/_astro/page.css`), pass `--root` with the build folder (`dist`).

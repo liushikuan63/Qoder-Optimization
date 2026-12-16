@@ -26,7 +26,7 @@ function fixture() {
   put('VERSION', 'v0.0.2\n2026-10-28\n');
   put('skills/demo/SKILL.md', '---\nname: demo\ndescription: 离线报表 export report\n---\n\n# Demo\n');
   put('skills/demo/LICENSE', 'Fixture license retained\n');
-  for (const name of ['pkg-catalog.cjs', 'pkg-catalog-score.cjs', 'client-root.js', 'capability-roots.cjs', 'package-dependencies.cjs', 'archive-entries.cjs', 'import-memory.cjs', 'memory-risk.cjs', 'secret-patterns.cjs', 'pack-folder.js', 'pack-share-extras.cjs', 'skill-description.cjs']) put('scripts/' + name, fs.readFileSync(path.join(source, 'scripts', name)));
+  for (const name of ['pkg-catalog.cjs', 'pkg-catalog-score.cjs', 'client-root.js', 'capability-roots.cjs', 'continuity-store-lock.cjs', 'package-dependencies.cjs', 'archive-entries.cjs', 'import-memory.cjs', 'memory-risk.cjs', 'secret-patterns.cjs', 'pack-folder.js', 'pack-share-extras.cjs', 'skill-description.cjs']) put('scripts/' + name, fs.readFileSync(path.join(source, 'scripts', name)));
   put('qoder-memory-export-generic.tar.gz', require('zlib').gzipSync(require('../scripts/archive-entries.cjs').encodeTar([{ name: 'MEMORY.md', data: Buffer.from('fixture memory') }])));
   put('scripts/demo.cmd', Buffer.from([64, 101, 99, 104, 111, 32, 0x81, 0x40, 10]));
   put('commands/demo.md', '# Command\n');
@@ -45,7 +45,7 @@ function fixture() {
     const coreEntries = skillEntries.filter(entry => entry.tier === 'core');
     const coreChars = coreEntries.reduce((sum, entry) => sum + entry.description.length, 0);
     const totalChars = skillEntries.reduce((sum, entry) => sum + entry.description.length, 0);
-    put('SKILLS-清单.md', skillEntries.map(entry => '- `' + entry.name + '`（' + (entry.tier === 'core' ? '常驻' : '按需') + '）').join('\n'));
+    put('SKILLS-清单.md', skillEntries.map(entry => '- `' + entry.name + '`（' + (entry.tier === 'core' ? '常驻' : '按需') + '）' + (entry.aliases.length ? '；合并入口：' + entry.aliases.map(alias => '`' + alias + '`').join('、') : '')).join('\n'));
     put('README.md', ['# English / 简体中文', 'version-0.0.2-blue', `| 0.0.2 | 2026-10-28 | English | [zip](${link}) |`, `| 0.0.2 | 2026-10-28 | 中文 | [zip](${link}) |`, ...rows,
       `${coreEntries.length} core skill descriptions total ${coreChars} characters; all ${skillEntries.length} skill descriptions total ${totalChars} characters`,
       `${coreEntries.length} 个常驻技能的描述共 ${coreChars} 字符；${skillEntries.length} 个技能的描述共 ${totalChars} 字符`, ''].join('\n'));
@@ -106,6 +106,9 @@ test('metadata aliases resolve only shipped merged skill members before installa
   const catalog = metadataFor(f.root).catalog;
   const entry = catalog.entries.find(item => item.id === 'skill:demo');
   assert.deepEqual(entry.aliases, ['alpha-legacy', 'zebra-legacy']);
+  const list = metadataFor(f.root).files['SKILLS-清单.md'];
+  assert.match(list, /合并入口：`alpha-legacy`、`zebra-legacy`/);
+  assert.doesNotMatch(list, /phantom-member|wrapped-member|pretend-member|Invalid-Member|private-member\.bak|invented-member/);
   for (const alias of entry.aliases) assert.deepEqual(searchEntries(catalog.entries, alias).map(hit => hit.e.id), ['skill:demo']);
   for (const name of ['phantom-member', 'wrapped-member', 'pretend-member', 'Invalid-Member', 'private-member.bak', 'invented-member']) {
     assert.deepEqual(searchEntries(catalog.entries, name), [], name);

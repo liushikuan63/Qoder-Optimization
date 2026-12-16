@@ -14,6 +14,76 @@ During the 0.x line, minor versions may contain breaking changes.
 - Add "check consequences, then snapshot, before consuming / irreversible high-risk operations" to the global safety red lines: before commands that consume non-recoverable quotas, validity periods or reset counts (e.g. `slmgr /rearm`) or irreversibly change system state, first verify what the command actually does (e.g. `slmgr /rearm` resets a 10-day initial grace period, not 180 days, and consumes a non-recoverable reset count), then save and verify a rollback point and tell the user the cost and rollback path; includes positive/negative examples.
 - Strengthen rule sedimentation: when the user points out a missed sedimentation or missed snapshot, treat it as an explicit long-term preference and complete the full loop in the same turn (generalize → narrowest carrier → sync share package → self-evolution record); apologizing alone does not close the task.
 
+## [0.4.4] - 2026-12-13
+
+### 中文摘要
+- 修正 Element Plus 固定列量测。优先滚动内层视口，布局变化时重新定位一次。滚动范围为零、持续变化或未到边界时拒绝通过。
+- Windows 导入锁目录仅在 DACL 不符合私有策略时重设权限，避免重复 ACL 写入；为 Windows 锁初始化、隔离导入暂存 ACL worker 和原生启动器编译设置 60 秒启动预算，覆盖受限 runner 上的进程启动抖动。
+- Windows 导入 ACL 和文件操作 worker 从系统临时目录启动，并把经身份核验的 staging 目录作为绝对操作根，避免 PowerShell 工作目录副产物进入严格校验的隔离批次。
+- Continuity 安装器按客户端根路径串行化合作安装，并将临时文件与旧版本移入权限检查后的同卷事务目录，再以打开句柄核验对象身份和内容。此边界隔离普通其他账户并处理合作安装冲突；Node 路径删除不能原子识别同账户恶意替换。
+- Chrome 布局检查先关闭 WebSocket、等待本轮 Chrome 进程退出，再删除其专属 profile；watchdog 也等待有界清理，无法确认退出时保留 profile。
+- 补齐英文平台 `Invalid prompt` / `usage policy` 拦截文案及“新增能力未生效”问题的分诊路由和 hook 正反例，区分平台策略拒绝、路由覆盖与宿主运行证据，不尝试绕过平台限制。
+
+### English Summary
+- Scroll the inner Element Plus viewport first and retry once after a layout change. Reject zero or unstable ranges and unconfirmed fixed-column boundaries.
+- Reapply the Windows importer lock-directory DACL only when it differs from the private policy, and allow 60 seconds for lock initialization, the isolated-import staging ACL worker and native launcher compilation on constrained Windows runners.
+- Run the Windows staging ACL worker from the system temp directory and pass the verified absolute staging path explicitly, keeping PowerShell working-directory artifacts outside the strictly validated quarantine batch.
+- Serialize cooperating Continuity installs by client root and move temporaries and previous versions into a permission-checked same-volume transaction directory before verifying identity and content through an open handle. This isolates ordinary other accounts and handles cooperating-install conflicts. Node path deletion cannot atomically distinguish malicious same-account replacements.
+- Close the Chrome WebSocket and wait for this run's process to exit before removing its owned profile. The watchdog awaits bounded cleanup and retains the profile if exit cannot be confirmed.
+- Add triage routes and hook cases for the English `Invalid prompt` / `usage policy` service message and reports that a new capability did not take effect. Separate provider policy rejection, route coverage and host-runtime evidence without bypassing platform controls.
+
+## [0.4.3] - 2026-12-13
+
+### 中文摘要
+- 将 Continuity 召回文本与当前 transcript/任务队列内容逐项绑定，拒绝重算数据库哈希后替换的文本，并补齐导入与归档脚本的守卫自保护。
+- Continuity 的启用、禁用、采集、风险隔离、归档与恢复共用进程退出时自动释放的 OS 文件锁。POSIX 子进程按已核验目录句柄相对打开锁文件；锁路径不触碰 SQLite 主库和 sidecar。首次禁用也持久保存显式选择，创建会话目录时拒绝链接目录。
+- 在归档、恢复与隔离区清理前持久化阶段意图。Windows 删源按已核验句柄执行，跨设备复制与中途失败保留可见恢复状态，并拒绝并发替换、额外成员和不完整副本。
+- 恢复遇到跨设备复制已完成但阶段意图尚未切换的进程退出时，按完整目标副本清理源并收敛为 `restored`；原子 manifest 写入留下的 UUID 临时文件不会再隐藏完整隔离批次。
+- 修正桌面更新分诊对 NSIS 参数、提权回退、HTTP opaque 响应和缓存目录策略的跨产品泛化，保留 Qoder 个案证据并按实际产品版本核验。
+- 补齐 WebView2 与 GitHub Actions 配额分诊的自然语言路由；移除 WebView2 分享技能对未随包提供的诊断脚本依赖，并将代理、日志时区和界面线索收窄为待验证假设。修正无协议 echo 约定时的 WebSocket 通道判据及无限转圈技能的 TCP 结论。
+- 修正 HID 错误码 31 的定义与归因边界，以及 ASAR 示例在含空格路径下的参数传递。
+- 归档预览与隔离导入按规范化目标路径使用进程退出可释放的 OS 文件锁；保留并 fail-closed 处理旧版操作锁，异常退出的私有暂存批次保持可见，不自动回灌。
+- Continuity 安装器将锁、风险扫描和敏感信息判据与运行脚本作为依赖组发布，并在安装后验证真实入口、失败回滚和显式禁用状态。
+- 分享技能清单同步输出由随包引用推导的合并别名。ASAR CLI 将源码检查移入受资源限制的 worker，限制参数范围，并明确子进程继承当前用户权限及环境。
+- 加固 UI coverage 输入：拒绝 Windows 大小写、符号链接与硬链接形式的同文件别名，校验虚拟列表稳定行 ID，并用 CLI 实测确认缺失 manifest 返回 `INCONCLUSIVE`/退出码 4。路由样例默认不记录查询参数，`source` 明确为未认证的审计描述；记录尚未在真实 Element Plus DOM 验证。
+- 增加分诊路由正反例。新增从冻结提交生成并读回校验中文摘要的 tag 入口，以 `--cleanup=verbatim` 保留标题，并在已有 tag 时失败，不覆盖旧 tag。
+
+### English Summary
+- Bind Continuity recall text to current transcript and queue contents, reject substituted text with recomputed database hashes, and protect the import and archive scripts against guard changes.
+- Serialize Continuity scope changes, capture, risk quarantine, pruning and recovery with an OS file lock released on process exit. The POSIX helper opens the lock relative to the verified directory it has entered, and the lock path does not touch SQLite databases or sidecars. Persist a first-use disable and reject linked session directories before creation.
+- Persist phase intents before archive moves, recovery and quarantine cleanup. Use verified handles for Windows source removal, retain visible recovery state after interrupted cross-device operations, and reject concurrent replacement, extra members and incomplete copies.
+- Recover a process exit after a complete cross-device restore copy but before its phase transition by cleaning the verified source and converging to `restored`; UUID temporary files from an interrupted atomic manifest write no longer hide a complete quarantine batch.
+- Correct cross-product generalizations in desktop-update triage about NSIS arguments, elevation fallback, opaque HTTP responses, and cache-directory policy. Retain Qoder case evidence and verify behavior against the actual product version.
+- Add natural-language routes for WebView2 and GitHub Actions quota triage. Remove the WebView2 share skill's dependency on a diagnostic script absent from the package and treat proxy behavior, log time zones, and UI clues as hypotheses to verify. Correct WebSocket channel checks when a protocol does not define echo and the TCP conclusion in the stuck-spinner skill.
+- Correct HID error-code 31 guidance and ASAR command arguments for paths containing spaces. Align UI measurement examples with the independent coverage manifest's stable route key and add a documentation contract regression.
+- Serialize archive preview and quarantine import through an OS file lock keyed by the canonical destination path and released on process exit. Preserve fail-closed handling of legacy operation locks and keep interrupted private stages visible without replaying them.
+- Publish the Continuity installer, store-lock, risk-scanner and secret-pattern runtime as one dependency group, then exercise the installed entry point, rollback and explicit-disable behavior.
+- Include shipped merged aliases in the generated skill list. Run ASAR inspection in a resource-limited worker, bound CLI parameters, and document that it inherits the caller's permissions and environment.
+- Harden UI coverage inputs by rejecting Windows case, symlink and hard-link aliases to the measurement file, validating stable row IDs for virtual lists, and exercising the missing-manifest `INCONCLUSIVE` verdict and exit code 4 through the CLI. Route examples omit query parameters by default, and `source` is documented as an unauthenticated audit description. The examples have not been validated against a live Element Plus DOM.
+- Add positive and negative triage-routing cases. Add a tag entry point that reads and verifies the Chinese summary from a frozen commit, preserves the heading with `--cleanup=verbatim`, and fails when a tag already exists instead of replacing it.
+
+## [0.4.2] - 2026-12-12
+
+### 中文摘要
+- Context Governor 的记忆引用按当前安全文件身份与内容重新校验，fold 召回和 handoff 正文绑定实际 transcript 来源，不再接受调用方自报哈希证明未变。Continuity 风险扫描与隔离更新共享同一 SQLite 写事务，助手笔记不再自动恢复。归档导入拒绝批次根目录中的额外成员。EXDEV 隔离在删源前持久化完整清单和 `source-remove-pending` 阶段，再复核源与副本。清单记录前的失败副本会清理，之后的失败批次保留供恢复，部分删源冲突返回 `PARTIAL_TARGET_CONFLICT`。
+- 优化疑似过度拒答分诊，先区分模型拒绝、平台/服务控制、工具权限、缺失上下文和连接故障；基准研究用于设计正反对照，不作为单次拒绝根因证据。保留并回归验证修复分诊，不从普通请求或“安全完成”措辞单独触发，也不绕过平台限制。
+- 补充 Context Governor handoff 来源、当前文件哈希、EXDEV 失败恢复和导入批次边界测试，并加严 UI schema v3 独立覆盖量测输入契约。
+
+### English Summary
+- Revalidate Context Governor references against current file identity and contents, bind folded recall and handoff text to transcript sources, and stop accepting caller-reported hashes as proof of freshness. Run Continuity risk scanning and quarantine updates in one SQLite write transaction, exclude assistant notes from automatic restore, and reject extra quarantine-batch root entries. Persist the complete EXDEV inventory and `source-remove-pending` phase before deleting the source, then verify both copies again. Clean up failed copies before that phase is recorded, preserve later failed batches for recovery, and report partial source-removal conflicts as `PARTIAL_TARGET_CONFLICT`.
+- Improve over-refusal triage by separating model refusals, platform/service controls, tool permissions, missing context, and connection failures. Use benchmark research to shape positive/negative cases without treating it as root-cause evidence for a single refusal. Retain repair-triage regressions, avoid triggering from ordinary requests or “complete safely” wording alone, and respect platform controls.
+- Extend Context Governor source-binding, current-file-hash, EXDEV recovery, and import-root boundary tests, and tighten the independent UI schema-v3 coverage input contract.
+
+## [0.4.1] - 2026-12-11
+
+### 中文摘要
+- 收窄 `benign-request-triage` 的独立“安全完成”触发，保留拒绝/拒答语境中的安全完成分诊；旧安装描述中的孤立词也不再召回。
+- 为 XSTest 研究笔记补充原始论文链接，改善来源追溯。
+
+### English Summary
+- Narrow the standalone “complete safely” trigger for `benign-request-triage`, while preserving triage in explicit refusal contexts and ignoring the phrase in legacy installed descriptions.
+- Add the original XSTest paper link to improve source traceability.
+
 ## [0.4.0] - 2026-12-11
 
 ### 中文摘要
@@ -885,7 +955,11 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.3...v0.4.4
+[0.4.3]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.2...v0.4.3
+[0.4.2]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.1...v0.4.2
+[0.4.1]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.9...v0.4.0
 [0.3.9]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.7...v0.3.8

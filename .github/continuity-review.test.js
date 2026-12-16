@@ -1,22 +1,94 @@
 'use strict';
 const test = require('node:test');
+const { after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { INSTALLER_OPERATION_TIMEOUT_MS, REVIEW_OPERATION_TIMEOUT_MS } = require('./test-timeouts.cjs');
 const root = path.resolve(__dirname, '..');
 const runtime = path.join(root, 'scripts/continuity.cjs');
+const continuity = require(runtime);
 const installer = path.join(root, 'scripts/install-continuity.cjs');
+const testProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-continuity-review-profile-'));
+
+if (process.platform === 'win32') {
+  const script = String.raw`
+$ErrorActionPreference = 'Stop'
+$path = [IO.Path]::GetFullPath($env:QODER_REVIEW_TEST_PROFILE)
+$currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$adminsSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+$acl = [IO.Directory]::GetAccessControl($path)
+$acl.SetAccessRuleProtection($true, $false)
+$acl.SetOwner($currentSid)
+foreach ($rule in @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))) {
+  $acl.RemoveAccessRuleAll($rule)
+}
+$inheritance = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
+foreach ($sid in @($currentSid, $systemSid, $adminsSid)) {
+  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+    $sid,
+    [Security.AccessControl.FileSystemRights]::FullControl,
+    $inheritance,
+    [Security.AccessControl.PropagationFlags]::None,
+    [Security.AccessControl.AccessControlType]::Allow))
+}
+[IO.Directory]::SetAccessControl($path, $acl)
+`;
+  const powershell = process.env.SystemRoot
+    ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    : 'powershell.exe';
+  const secured = spawnSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8', timeout: 60000, windowsHide: true,
+    env: { ...process.env, QODER_REVIEW_TEST_PROFILE: testProfile },
+  });
+  assert.equal(secured.status, 0, secured.stderr || secured.error?.message);
+} else {
+  fs.chmodSync(testProfile, 0o700);
+}
+
+after(() => fs.rmSync(testProfile, { recursive: true, force: true }));
+
+function spawnDetails(result) {
+  return JSON.stringify({
+    status: result.status,
+    signal: result.signal,
+    elapsedMs: result.elapsedMs,
+    error: result.error && { code: result.error.code, syscall: result.error.syscall, message: result.error.message },
+    stdout: result.stdout,
+    stderr: result.stderr,
+  });
+}
 
 function fixture(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-continuity-review-'));
+  const dir = fs.mkdtempSync(path.join(testProfile, 'qo-continuity-review-'));
   const client = path.join(dir, 'client'), store = path.join(dir, 'store'), cwd = path.join(dir, 'workspace');
   fs.mkdirSync(client); fs.mkdirSync(store); fs.mkdirSync(cwd);
-  const env = { ...process.env, HOME: dir, USERPROFILE: dir, QODER_HOME: client, CONTINUITY_STORE: store };
+  const env = { ...process.env, HOME: dir, USERPROFILE: dir, LOCALAPPDATA: testProfile, QODER_HOME: client, CONTINUITY_STORE: store };
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const run = (code, args = []) => spawnSync(process.execPath, ['-e', code, ...args], { cwd: root, env, encoding: 'utf8', timeout: 30000 });
+  const run = (code, args = []) => {
+    const startedAt = Date.now();
+    const result = spawnSync(process.execPath, ['-e', code, ...args], { cwd: root, env, encoding: 'utf8', timeout: REVIEW_OPERATION_TIMEOUT_MS });
+    result.elapsedMs = Date.now() - startedAt;
+    return result;
+  };
   return { dir, client, store, cwd, env, run, session: 'continuity-review-session-001' };
+}
+
+function transactionPreviousFiles(target) {
+  const parent = path.dirname(target);
+  const prefix = path.basename(target) + '.previous-';
+  return fs.readdirSync(parent)
+    .filter(name => name.startsWith('.qoder-install-transaction-'))
+    .flatMap(directory => {
+      const transactionDirectory = path.join(parent, directory);
+      if (!fs.statSync(transactionDirectory).isDirectory()) return [];
+      return fs.readdirSync(transactionDirectory)
+        .filter(name => name.startsWith(prefix))
+        .map(name => path.join(transactionDirectory, name));
+    });
 }
 
 test('malformed truthy enabled values never authorize collection or hook capture', t => {
@@ -31,7 +103,7 @@ test('malformed truthy enabled values never authorize collection or hook capture
       assert.equal(c.hook({hook_event_name:'UserPromptSubmit',cwd:o.cwd,session_id:o.session},{store:o.store}),'');
       assert.equal(fs.existsSync(c.databasePath(c.location(o))),false);
     }`);
-  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.status, 0, spawnDetails(r));
 });
 
 test('disable before the first hook persists the explicit session choice', t => {
@@ -41,7 +113,7 @@ test('disable before the first hook persists the explicit session choice', t => 
     fs.writeFileSync(path.join(o.store,'auto-bind.json'),JSON.stringify({schema:1,enabled:true}));
     c.disable(o);c.hook({hook_event_name:'UserPromptSubmit',cwd:o.cwd,session_id:o.session},{store:o.store});
     console.log(fs.readFileSync(path.join(c.location(o).dir,'scope.json'),'utf8'));`);
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 0, spawnDetails(r));
   assert.equal(JSON.parse(r.stdout).enabled, false);
 });
 
@@ -51,9 +123,35 @@ test('manual enable can assign a task after disabling an unbound session', t => 
     const o=${JSON.stringify({ store: f.store, cwd: f.cwd, session: f.session })};
     c.disable(o);c.enable({...o,task:'manually-selected-task'});
     console.log(fs.readFileSync(path.join(c.location(o).dir,'scope.json'),'utf8'));`);
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 0, spawnDetails(r));
   assert.equal(JSON.parse(r.stdout).task, 'manually-selected-task');
   assert.equal(JSON.parse(r.stdout).enabled, true);
+});
+
+test('scope operations reject a linked session directory before writing outside the store', t => {
+  const f = fixture(t);
+  const options = { store: f.store, cwd: f.cwd, session: f.session };
+  const loc = continuity.location(options);
+  const outside = path.join(f.dir, 'outside-session');
+  fs.mkdirSync(path.dirname(loc.dir), { recursive: true });
+  fs.mkdirSync(outside);
+  try { fs.symlinkSync(outside, loc.dir, 'junction'); }
+  catch (error) {
+    if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
+      t.skip('platform policy does not permit creating a directory link fixture');
+      return;
+    }
+    throw error;
+  }
+
+  const result = f.run(`const c=require(${JSON.stringify(runtime)}),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+    const o=${JSON.stringify(options)};
+    assert.throws(()=>c.disable(o),/DATABASE_DIRECTORY_UNSAFE/);
+    assert.throws(()=>c.enable({...o,task:'manual-task'}),/DATABASE_DIRECTORY_UNSAFE/);
+    fs.writeFileSync(path.join(o.store,'auto-bind.json'),JSON.stringify({schema:1,enabled:true}));
+    assert.equal(c.autoBind(c.location(o)),null);
+    assert.deepEqual(fs.readdirSync(${JSON.stringify(outside)}),[]);`);
+  assert.equal(result.status, 0, spawnDetails(result));
 });
 
 test('a late auto-bind attempt never re-enables an already disabled scope', t => {
@@ -64,7 +162,7 @@ test('a late auto-bind attempt never re-enables an already disabled scope', t =>
     c.hook({hook_event_name:'UserPromptSubmit',cwd:o.cwd,session_id:o.session},{store:o.store});
     c.disable(o);c.autoBind(c.location(o));
     console.log(fs.readFileSync(path.join(c.location(o).dir,'scope.json'),'utf8'));`);
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 0, spawnDetails(r));
   assert.equal(JSON.parse(r.stdout).enabled, false);
 });
 
@@ -93,8 +191,15 @@ for (const kind of ['script', 'settings', 'policy']) {
         function race(from,to){if(!fired&&((to===target&&String(from).includes('.tmp-'))||from===target)){fired=true;fs.writeFileSync(target,${JSON.stringify(concurrent)});}}
         fs.renameSync=function(from,to){race(from,to);return rename.call(this,from,to);};
         fs.linkSync=function(from,to){race(from,to);return link.call(this,from,to);};`);
-      const r = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', f.client, '--yes'], { env: f.env, encoding: 'utf8', timeout: 30000 });
-      assert.equal(fs.readFileSync(target, 'utf8'), concurrent, r.stdout + r.stderr);
+      const r = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', f.client, '--yes'], { env: f.env, encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS });
+      if (prior) {
+        assert.equal(fs.existsSync(target), false, r.stdout + r.stderr);
+        const retained = transactionPreviousFiles(target);
+        assert.equal(retained.length, 1, r.stdout + r.stderr);
+        assert.equal(fs.readFileSync(retained[0], 'utf8'), concurrent, r.stdout + r.stderr);
+      } else {
+        assert.equal(fs.readFileSync(target, 'utf8'), concurrent, r.stdout + r.stderr);
+      }
       if (kind !== 'policy') assert.notEqual(r.status, 0, r.stdout + r.stderr);
       else assert.match(r.stdout, /写入失败/);
     });
@@ -112,18 +217,18 @@ for (const kind of ['script', 'settings', 'policy']) {
     const preload = path.join(f.dir, 'creator-after-move.cjs');
     fs.writeFileSync(preload, `const fs=require('node:fs'),link=fs.linkSync;const target=${JSON.stringify(target)};let fired=false;
       fs.linkSync=function(from,to){if(!fired&&to===target&&String(from).includes('.tmp-')){fired=true;fs.writeFileSync(target,${JSON.stringify(concurrent)});}return link.call(this,from,to);};`);
-    const r = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', f.client, '--yes'], { env: f.env, encoding: 'utf8', timeout: 30000 });
+    const r = spawnSync(process.execPath, ['--require', preload, installer, '--client-root', f.client, '--yes'], { env: f.env, encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS });
     assert.equal(fs.readFileSync(target, 'utf8'), concurrent, r.stdout + r.stderr);
-    const previous = fs.readdirSync(path.dirname(target)).filter(name => name.startsWith(path.basename(target) + '.previous-'));
+    const previous = transactionPreviousFiles(target);
     assert.equal(previous.length, 1, r.stdout + r.stderr);
-    assert.equal(fs.readFileSync(path.join(path.dirname(target), previous[0]), 'utf8'), prior);
+    assert.equal(fs.readFileSync(previous[0], 'utf8'), prior);
   });
 }
 
 test('rewriting a malformed auto-bind policy retains its original bytes in a backup', t => {
   const f = fixture(t), file = path.join(f.store, 'auto-bind.json');
   fs.writeFileSync(file, '{malformed-policy');
-  const r = spawnSync(process.execPath, [installer, '--client-root', f.client, '--yes'], { env: f.env, encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(process.execPath, [installer, '--client-root', f.client, '--yes'], { env: f.env, encoding: 'utf8', timeout: INSTALLER_OPERATION_TIMEOUT_MS });
   assert.equal(r.status, 0, r.stderr);
   const backups = fs.readdirSync(f.store).filter(name => name.startsWith('auto-bind.json.bak'));
   assert.equal(backups.length, 1);

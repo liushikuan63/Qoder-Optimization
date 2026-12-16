@@ -14,6 +14,7 @@ const {
   isRecord,
   finiteMetric,
   normalizeIndexList,
+  sameFilePath,
   validateCoverageContract,
   compareCoverage,
   finishCoverage
@@ -343,7 +344,7 @@ function parseArgs(args) {
     file = value;
   }
   if (!file) throw new Error('measure file is required');
-  if (coverageFile && path.resolve(coverageFile) === path.resolve(file)) {
+  if (coverageFile && sameFilePath(coverageFile, file)) {
     throw new Error('measure and --coverage-file must be separate files');
   }
   if (parsed.expectPass && parsed.expectFail) throw new Error('--expect-pass and --expect-fail are mutually exclusive');

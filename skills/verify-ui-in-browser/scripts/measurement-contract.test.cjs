@@ -2,9 +2,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const os = require('node:os');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { spawnSync } = require('node:child_process');
 const noWrap = require('./assert-no-wrap.cjs');
 const columnAlign = require('./assert-column-align.cjs');
-const { SCHEMA_VERSION, validateCoverageContract } = require('./measurement-contract.cjs');
+const { SCHEMA_VERSION, sameFilePath, validateCoverageContract } = require('./measurement-contract.cjs');
 
 function completeCoverage() {
   return noWrap.fixtureCoverage();
@@ -75,6 +80,124 @@ test('coverage row and column expectations are independently checked', () => {
   assert.match(columnResult.failures.join('\n'), /列覆盖与 expectedColumnIndexes 不一致/);
 });
 
+test('coverage rejects missing, extra, duplicate and malformed table or row coverage', () => {
+  const missingTable = noWrap.fixturePass();
+  missingTable.tables = [];
+  const missingTableResult = noWrap.assertMeasure(missingTable, { coverage: completeCoverage() });
+  assert.equal(missingTableResult.status, 'FAIL');
+  assert.match(missingTableResult.failures.join('\n'), /expectedTables 中的表未出现在实际量测中/);
+
+  const extraTable = noWrap.fixturePass();
+  extraTable.tables.push({ ...extraTable.tables[0], name: 'unexpected' });
+  const extraTableResult = noWrap.assertMeasure(extraTable, { coverage: completeCoverage() });
+  assert.equal(extraTableResult.status, 'FAIL');
+  assert.match(extraTableResult.failures.join('\n'), /不在 coverage\.expectedTables 中/);
+
+  const duplicateMeasuredTable = noWrap.fixturePass();
+  duplicateMeasuredTable.tables.push({ ...duplicateMeasuredTable.tables[0] });
+  const duplicateTableResult = noWrap.assertMeasure(duplicateMeasuredTable, { coverage: completeCoverage() });
+  assert.equal(duplicateTableResult.status, 'FAIL');
+  assert.match(duplicateTableResult.failures.join('\n'), /表名与页面组合重复/);
+
+  const duplicateCoverage = completeCoverage();
+  duplicateCoverage.expectedTables.push({ ...duplicateCoverage.expectedTables[0] });
+  const duplicateCoverageResult = noWrap.assertMeasure(noWrap.fixturePass(), { coverage: duplicateCoverage });
+  assert.equal(duplicateCoverageResult.status, 'FAIL');
+  assert.match(duplicateCoverageResult.failures.join('\n'), /name\/page 重复/);
+
+  const duplicateRows = noWrap.fixturePass();
+  duplicateRows.tables[0].rows.push({ ...duplicateRows.tables[0].rows[0] });
+  const duplicateRowResult = noWrap.assertMeasure(duplicateRows, { coverage: completeCoverage() });
+  assert.equal(duplicateRowResult.status, 'FAIL');
+  assert.match(duplicateRowResult.failures.join('\n'), /rowIndex 重复/);
+
+  const duplicateExpectedIndexes = completeCoverage();
+  duplicateExpectedIndexes.expectedTables[0].expectedColumnIndexes = [0, 0];
+  const duplicateIndexResult = noWrap.assertMeasure(noWrap.fixturePass(), { coverage: duplicateExpectedIndexes });
+  assert.equal(duplicateIndexResult.status, 'FAIL');
+  assert.match(duplicateIndexResult.failures.join('\n'), /含重复索引/);
+
+  const duplicateColumns = columnAlign.fixturePass();
+  duplicateColumns.tables[0].columns.push({ ...duplicateColumns.tables[0].columns[0] });
+  const duplicateColumnResult = columnAlign.assertTables(duplicateColumns, {
+    coverage: columnAlign.fixtureCoverage()
+  });
+  assert.equal(duplicateColumnResult.status, 'FAIL');
+  assert.match(duplicateColumnResult.failures.join('\n'), /列 index 重复/);
+});
+
+test('virtual-list coverage uses unique stable row IDs in addition to logical indexes', () => {
+  const measurement = noWrap.fixturePass();
+  const coverage = completeCoverage();
+  coverage.expectedTables[0].virtualized = true;
+  coverage.expectedTables[0].expectedRowIds = ['record-a'];
+  measurement.tables[0].virtualized = true;
+  measurement.tables[0].rows[0].rowId = 'record-a';
+
+  const pass = noWrap.assertMeasure(measurement, { coverage });
+  assert.equal(pass.status, 'PASS');
+  assert.ok(pass.notes.some(note => /source 是可审计描述/.test(note)));
+
+  measurement.tables[0].rows[0].rowId = 'record-b';
+  const mismatch = noWrap.assertMeasure(measurement, { coverage });
+  assert.equal(mismatch.status, 'FAIL');
+  assert.match(mismatch.failures.join('\n'), /虚拟列表行 ID 与 expectedRowIds 不一致/);
+
+  measurement.tables[0].rows[0].rowId = 'record-a';
+  measurement.tables[0].virtualized = false;
+  const missingMode = noWrap.assertMeasure(measurement, { coverage });
+  assert.equal(missingMode.status, 'FAIL');
+  assert.match(missingMode.failures.join('\n'), /未声明 virtualized=true/);
+
+  coverage.expectedTables[0].expectedRowIds = ['record-a', 'record-a'];
+  const duplicateIds = noWrap.assertMeasure(measurement, { coverage });
+  assert.equal(duplicateIds.status, 'FAIL');
+  assert.match(duplicateIds.failures.join('\n'), /含重复行 ID/);
+});
+
+test('observed row and column structures, indexes, and heights reject malformed measurements', () => {
+  const noWrapRowObject = noWrap.fixturePass();
+  noWrapRowObject.tables[0].rows[0] = null;
+  const noWrapRowResult = noWrap.assertMeasure(noWrapRowObject, { coverage: completeCoverage() });
+  assert.equal(noWrapRowResult.status, 'FAIL');
+  assert.match(noWrapRowResult.failures.join('\n'), /量测项必须是对象/);
+
+  const noWrapRowIndex = noWrap.fixturePass();
+  noWrapRowIndex.tables[0].rows[0].rowIndex = -1;
+  const noWrapIndexResult = noWrap.assertMeasure(noWrapRowIndex, { coverage: completeCoverage() });
+  assert.equal(noWrapIndexResult.status, 'FAIL');
+  assert.match(noWrapIndexResult.failures.join('\n'), /rowIndex 缺失或无效/);
+
+  const columnRowHeight = columnAlign.fixturePass();
+  columnRowHeight.tables[0].rows[0].height = 0;
+  const heightResult = columnAlign.assertTables(columnRowHeight, { coverage: columnAlign.fixtureCoverage() });
+  assert.equal(heightResult.status, 'FAIL');
+  assert.match(heightResult.failures.join('\n'), /行高缺失或无效/);
+
+  const columnObject = columnAlign.fixturePass();
+  columnObject.tables[0].columns[0] = null;
+  const columnObjectResult = columnAlign.assertTables(columnObject, { coverage: columnAlign.fixtureCoverage() });
+  assert.equal(columnObjectResult.status, 'FAIL');
+  assert.match(columnObjectResult.failures.join('\n'), /columns 含非对象项/);
+
+  const columnIndex = columnAlign.fixturePass();
+  columnIndex.tables[0].columns[0].index = -1;
+  const columnIndexResult = columnAlign.assertTables(columnIndex, { coverage: columnAlign.fixtureCoverage() });
+  assert.equal(columnIndexResult.status, 'FAIL');
+  assert.match(columnIndexResult.failures.join('\n'), /index 缺失或无效/);
+});
+
+test('no-action measurements reject a free-form reason instead of treating it as coverage', () => {
+  const measurement = noWrap.fixturePass();
+  const cell = measurement.tables[0].rows[0].operationCell;
+  cell.groups = [];
+  cell.noActionsReason = 'selector-missed';
+
+  const result = noWrap.assertMeasure(measurement, { coverage: completeCoverage() });
+  assert.equal(result.status, 'FAIL');
+  assert.match(result.failures.join('\n'), /noActionsReason 必须使用受控枚举/);
+});
+
 test('no-operation tables are NOT_APPLICABLE without claiming button-row coverage', () => {
   const measurement = noWrap.fixturePass();
   measurement.tables[0].hasOperationColumn = false;
@@ -111,4 +234,138 @@ test('CLI requires a separate coverage manifest path', () => {
   assert.equal(columnArgs.coverageFile, 'coverage.json');
   assert.throws(() => columnAlign.parseArgs(['measure.json', '--coverage-file', 'measure.json']), /separate files/);
   assert.equal(SCHEMA_VERSION, 3);
+});
+
+test('CLI rejects physical aliases for the independent coverage manifest', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-coverage-alias-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const measureFile = path.join(directory, 'measure.json');
+  const hardLink = path.join(directory, 'measure-hardlink.json');
+  const symbolicLink = path.join(directory, 'measure-symlink.json');
+  fs.writeFileSync(measureFile, '{}\n');
+  fs.linkSync(measureFile, hardLink);
+  fs.symlinkSync(measureFile, symbolicLink, 'file');
+
+  assert.equal(sameFilePath(measureFile, hardLink), true);
+  assert.equal(sameFilePath(measureFile, symbolicLink), true);
+  assert.throws(() => noWrap.parseArgs([measureFile, '--coverage-file', hardLink]), /separate files/);
+  assert.throws(() => columnAlign.parseArgs([measureFile, '--coverage-file', hardLink]), /separate files/);
+  assert.throws(() => noWrap.parseArgs([measureFile, '--coverage-file', symbolicLink]), /separate files/);
+  assert.throws(() => columnAlign.parseArgs([measureFile, '--coverage-file', symbolicLink]), /separate files/);
+
+  if (process.platform === 'win32') {
+    const caseAlias = path.join(directory, 'MEASURE.JSON');
+    assert.equal(sameFilePath(measureFile, caseAlias), true);
+    assert.throws(() => noWrap.parseArgs([measureFile, '--coverage-file', caseAlias]), /separate files/);
+    assert.throws(() => columnAlign.parseArgs([measureFile, '--coverage-file', caseAlias]), /separate files/);
+  }
+});
+
+test('CLI returns INCONCLUSIVE exit code 4 when coverage is absent', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-coverage-cli-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const measureFile = path.join(directory, 'measure.json');
+
+  for (const script of ['assert-no-wrap.cjs', 'assert-column-align.cjs']) {
+    const measurement = script === 'assert-no-wrap.cjs' ? noWrap.fixturePass() : columnAlign.fixturePass();
+    fs.writeFileSync(measureFile, JSON.stringify(measurement) + '\n');
+    const scriptPath = path.join(__dirname, script);
+    const result = spawnSync(process.execPath, [scriptPath, measureFile], {
+      encoding: 'utf8', timeout: 15000, windowsHide: true
+    });
+    assert.equal(result.error, undefined, script + ': ' + (result.error && result.error.message));
+    assert.equal(result.status, 4, script + ': ' + result.stdout + result.stderr);
+    assert.match(result.stdout, /"verdict": "INCONCLUSIVE"/);
+  }
+});
+
+test('documented table examples use a stable page key that can match the manifest', () => {
+  const checklist = fs.readFileSync(path.join(__dirname, '../references/table-layout-checklist.md'), 'utf8');
+  const examples = [...checklist.matchAll(/```js\r?\n([\s\S]*?)```/g)]
+    .map(match => match[1])
+    .filter(source => source.includes('schemaVersion: 3'));
+
+  assert.equal(examples.length, 2);
+  for (const source of examples) {
+    assert.match(source, /const page = location\.pathname;/);
+    assert.doesNotMatch(source, /page:\s*location\.href/);
+    assert.match(source, /virtualized \? \(dataIndex === null \? null : Number\(dataIndex\)\)/);
+    assert.match(source, /rowId: row\.getAttribute\('data-row-id'\)/);
+  }
+  assert.match(checklist, /"page": "\/records"/);
+  assert.match(checklist, /验证器不认证其真实性/);
+  assert.match(checklist, /项目验收仍需独立核对选择器/);
+});
+
+test('the column collector scrolls the nested viewport and rechecks its range after layout', async () => {
+  const checklist = fs.readFileSync(path.join(__dirname, '../references/table-layout-checklist.md'), 'utf8');
+  const collector = checklist.match(/```js\r?\n([\s\S]*?)```/)[1];
+  const outer = { scrollLeft: 0, scrollWidth: 800, clientWidth: 800 };
+  const inner = { scrollLeft: 0, scrollWidth: 1194, clientWidth: 800 };
+  const rect = () => ({ left: 700, right: 800, width: 100, height: 40 });
+  const rightCell = {
+    getBoundingClientRect: rect,
+    classList: { contains: name => name === 'el-table-fixed-column--right' },
+    closest: () => null
+  };
+  const table = {
+    getBoundingClientRect: rect,
+    getAttribute: () => 'replace-with-real-table-name',
+    querySelector(selector) {
+      // The outer wrapper comes first in document order for a selector list.
+      if (selector.split(', ').includes('.el-table__body-wrapper')) return outer;
+      if (selector === '.el-table__body-wrapper .el-scrollbar__wrap') return inner;
+      return null;
+    },
+    querySelectorAll: selector => selector.includes('td.el-table-fixed-column--right') ? [rightCell] : []
+  };
+  const collect = (layout, direction = 'ltr', source = collector) => vm.runInNewContext(source, {
+    location: { pathname: '/records' },
+    document: { querySelectorAll: () => [table] },
+    getComputedStyle: () => ({ direction, opacity: '1' }),
+    requestAnimationFrame(callback) { layout(); callback(); }
+  });
+  const stable = await collect(() => {});
+  assert.equal(inner.scrollLeft, 394);
+  assert.equal(stable.tables[0].fixedChecks[0].reachedLogicalEdge, true);
+  const changed = await collect(() => { inner.scrollWidth = 1234; });
+  assert.equal(inner.scrollLeft, 434);
+  assert.equal(changed.tables[0].fixedChecks[0].reachedLogicalEdge, true);
+  let frames = 0;
+  const unstable = await collect(() => { frames += 1; inner.scrollWidth += 1; });
+  assert.equal(frames, 4);
+  assert.equal(unstable.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  inner.scrollWidth = inner.clientWidth + 1;
+  const stuck = await collect(() => { inner.scrollLeft = 0; });
+  assert.equal(stuck.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  inner.scrollWidth = inner.clientWidth;
+  const stationary = await collect(() => {});
+  assert.equal(stationary.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  const rtlCollector = collector.replace("scrollModel: 'ltr',", `
+    scrollModel: 'rtl-negative',
+    reachLogicalEdge(viewport, edge) { viewport.scrollLeft = edge === 'start' ? 0 : -100; },
+    isAtLogicalEdge(viewport, edge) { return edge === 'start' && viewport.scrollLeft === 0; },`);
+  const rtlZero = await collect(() => {}, 'rtl', rtlCollector);
+  assert.equal(rtlZero.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  inner.scrollWidth = 900;
+  const noAdapter = await collect(() => {}, 'rtl');
+  assert.equal(noAdapter.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  const rtl = await collect(() => {}, 'rtl', rtlCollector);
+  assert.equal(rtl.tables[0].fixedChecks[0].logicalEdge, 'start');
+  assert.equal(rtl.tables[0].fixedChecks[0].reachedLogicalEdge, true);
+  const refused = rtlCollector.replace('reachLogicalEdge(viewport, edge) {',
+    'reachLogicalEdge(viewport, edge) { return false;');
+  const stalePosition = await collect(() => {}, 'rtl', refused);
+  assert.equal(stalePosition.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  const rtlChanging = await collect(() => { inner.scrollWidth += 1; }, 'rtl', rtlCollector);
+  assert.equal(rtlChanging.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  const rtlMiss = await collect(() => { inner.scrollLeft = -50; }, 'rtl', rtlCollector);
+  assert.equal(rtlMiss.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  table.querySelector = selector => selector === '.el-table__body-wrapper' ? outer : null;
+  const noRange = await collect(() => {});
+  assert.equal(noRange.tables[0].fixedChecks[0].reachedLogicalEdge, false);
+  outer.scrollWidth = 914;
+  const legacy = await collect(() => {});
+  assert.equal(outer.scrollLeft, 114);
+  assert.equal(legacy.tables[0].fixedChecks[0].reachedLogicalEdge, true);
 });

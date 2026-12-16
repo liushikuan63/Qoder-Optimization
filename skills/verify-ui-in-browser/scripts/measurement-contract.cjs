@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 // Shared schema and coverage checks for the browser measurement assertions.
 // The checker can validate a declaration, but it cannot prove that a browser
 // actually visited every route or scroll window. Missing coverage evidence is
@@ -42,6 +45,44 @@ function normalizeIndexList(value, label, failures) {
   return sorted;
 }
 
+function normalizeIdList(value, label, failures) {
+  if (!Array.isArray(value) || value.some(id => typeof id !== 'string' || !id.trim()
+    || id !== id.trim() || id.length > 512)) {
+    failures.push(label + ' 必须是非空且长度不超过 512 的字符串数组');
+    return null;
+  }
+  const sorted = [...value].sort();
+  for (let index = 1; index < sorted.length; index++) {
+    if (sorted[index] === sorted[index - 1]) {
+      failures.push(label + ' 含重复行 ID：' + sorted[index]);
+      return null;
+    }
+  }
+  return sorted;
+}
+
+function sameFilePath(left, right) {
+  const inspect = file => {
+    const absolute = path.resolve(file);
+    try {
+      return { absolute, realpath: fs.realpathSync.native(absolute), stat: fs.statSync(absolute) };
+    } catch {
+      return { absolute, realpath: absolute, stat: null };
+    }
+  };
+  const leftPath = inspect(left);
+  const rightPath = inspect(right);
+  if (leftPath.realpath === rightPath.realpath) return true;
+  if (leftPath.stat && rightPath.stat) {
+    return leftPath.stat.isFile() && rightPath.stat.isFile()
+      && leftPath.stat.ino !== 0 && leftPath.stat.dev === rightPath.stat.dev
+      && leftPath.stat.ino === rightPath.stat.ino;
+  }
+  const comparableLeft = process.platform === 'win32' ? leftPath.absolute.toLowerCase() : leftPath.absolute;
+  const comparableRight = process.platform === 'win32' ? rightPath.absolute.toLowerCase() : rightPath.absolute;
+  return comparableLeft === comparableRight;
+}
+
 function coverageKey(page, name) {
   return String(page || '') + '\0' + String(name || '');
 }
@@ -51,6 +92,13 @@ function sameIndexSet(actual, expected) {
   const a = [...actual].sort((x, y) => x - y);
   const b = [...expected].sort((x, y) => x - y);
   return a.every((value, index) => value === b[index]);
+}
+
+function sameIdSet(actual, expected) {
+  if (!Array.isArray(actual) || !Array.isArray(expected) || actual.length !== expected.length
+    || actual.some(id => typeof id !== 'string' || !id.trim() || id !== id.trim() || id.length > 512)) return false;
+  const sortedActual = [...actual].sort();
+  return sortedActual.every((value, index) => value === expected[index]);
 }
 
 function validateCoverageContract(coverage, failures, notes, measure = null) {
@@ -67,6 +115,8 @@ function validateCoverageContract(coverage, failures, notes, measure = null) {
   }
   if (typeof coverage.source !== 'string' || !coverage.source.trim()) {
     coverageFailures.push('coverage manifest 必须记录非空 source');
+  } else {
+    notes.push('coverage.source 是可审计描述，验证器不认证其真实性');
   }
   if (coverage.status !== 'complete' && coverage.status !== 'inconclusive') {
     coverageFailures.push('coverage.status 必须为 complete 或 inconclusive');
@@ -99,8 +149,21 @@ function validateCoverageContract(coverage, failures, notes, measure = null) {
     if (expectedColumnIndexes && expectedColumnIndexes.length === 0) {
       coverageFailures.push(label + '.expectedColumnIndexes 至少包含一个表格列');
     }
+    if (Object.prototype.hasOwnProperty.call(entry, 'virtualized') && typeof entry.virtualized !== 'boolean') {
+      coverageFailures.push(label + '.virtualized 必须是布尔值');
+    }
+    let expectedRowIds = null;
+    if (entry.virtualized === true) {
+      expectedRowIds = normalizeIdList(entry.expectedRowIds, label + '.expectedRowIds', coverageFailures);
+      if (expectedRowIndexes && expectedRowIds && expectedRowIndexes.length !== expectedRowIds.length) {
+        coverageFailures.push(label + ' 虚拟列表的 expectedRowIds 与 expectedRowIndexes 数量不一致');
+      }
+    } else if (Object.prototype.hasOwnProperty.call(entry, 'expectedRowIds')) {
+      expectedRowIds = normalizeIdList(entry.expectedRowIds, label + '.expectedRowIds', coverageFailures);
+    }
     expectedByKey.set(key, {
-      name: entry.name.trim(), page: entry.page.trim(), expectedRowIndexes, expectedColumnIndexes
+      name: entry.name.trim(), page: entry.page.trim(), expectedRowIndexes, expectedColumnIndexes,
+      virtualized: entry.virtualized === true, expectedRowIds
     });
   });
   failures.push(...coverageFailures);
@@ -118,11 +181,24 @@ function compareCoverage(table, expectedByKey, failures, options = {}) {
     failures.push(label + ' 不在 coverage.expectedTables 中');
     return;
   }
+  if (expected.virtualized && table.virtualized !== true) {
+    failures.push(label + ' coverage 声明虚拟列表，但量测未声明 virtualized=true');
+  }
+  if (!expected.virtualized && table.virtualized === true) {
+    failures.push(label + ' 量测声明 virtualized=true，但 coverage 未声明');
+  }
   if (options.requireRows !== false) {
     const actualRows = Array.isArray(table.rows)
       ? table.rows.filter(isRecord).map(row => row.rowIndex) : null;
     if (!sameIndexSet(actualRows, expected.expectedRowIndexes)) {
       failures.push(label + ' 行覆盖与 expectedRowIndexes 不一致');
+    }
+    if (expected.virtualized) {
+      const actualRowIds = Array.isArray(table.rows)
+        ? table.rows.filter(isRecord).map(row => row.rowId) : null;
+      if (!sameIdSet(actualRowIds, expected.expectedRowIds)) {
+        failures.push(label + ' 虚拟列表行 ID 与 expectedRowIds 不一致');
+      }
     }
   }
   if (options.requireColumns !== false) {
@@ -158,6 +234,8 @@ module.exports = {
   isRecord,
   finiteMetric,
   normalizeIndexList,
+  normalizeIdList,
+  sameFilePath,
   coverageKey,
   sameIndexSet,
   validateCoverageContract,

@@ -114,6 +114,9 @@ function isGuardConfigPath(file) {
     'context-governor.cjs',
     'context-governor-hook.cjs',
     'install-continuity.cjs',
+    'continuity-store-lock.cjs',
+    'import-memory.cjs',
+    'archive-entries.cjs',
   ];
   return rootFiles.some(name => samePath(file, path.join(CLIENT_ROOT, name)))
     || guardFiles.some(name => samePath(file, path.join(CLIENT_ROOT, 'scripts', name)));
@@ -605,7 +608,7 @@ function protectedPathMatches(command) {
       { kind: 'memory', regex: new RegExp("'" + prefix + "/projects/[^'/\\r\\n<>|;&]+/memory/[^'\\r\\n<>|;&]+'", 'gi') },
       { kind: 'guard-config', regex: new RegExp(prefix + '/(?:settings|memory-risk-guard|context-risk-guard|pre-tool-dispatcher|post-tool-dispatcher)\\.json(?=$|' + shellPathBoundary + ')', 'gi') },
       { kind: 'guard-config', regex: new RegExp(prefix + '/scripts/(?:memory-risk-guard|context-risk-guard|pre-tool-dispatcher|post-tool-dispatcher|client-root|hook-crash-guard|backup-file)\\.js(?=$|' + shellPathBoundary + ')', 'gi') },
-      { kind: 'guard-config', regex: new RegExp(prefix + '/scripts/(?:run-package-hook|workflow-profile|memory-risk|secret-patterns|continuity|context-governor|context-governor-hook|install-continuity)\\.cjs(?=$|' + shellPathBoundary + ')', 'gi') },
+      { kind: 'guard-config', regex: new RegExp(prefix + '/scripts/(?:run-package-hook|workflow-profile|memory-risk|secret-patterns|continuity|context-governor|context-governor-hook|install-continuity|continuity-store-lock|import-memory|archive-entries)\\.cjs(?=$|' + shellPathBoundary + ')', 'gi') },
       { kind: 'qoder-memory-db', regex: new RegExp(prefix + '/memories/db/memory\\.db(?:-(?:wal|shm|journal))?', 'gi') },
     ];
     for (const pattern of patterns) {
