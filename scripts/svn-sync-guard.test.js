@@ -94,5 +94,17 @@ fs.writeFileSync(CFG, JSON.stringify({ disabled: false }));
 // 9. PostToolUse 输出静默（只记 state 不干扰）
 ok('T27 PostToolUse 不输出 block', post('s9', 'svn update', 'Updated to revision 41924.').out === '');
 
+// 10. 字面量/说明文本里的关键词不能误触发（2026-12-17 实测踩坑：heredoc 提交说明含 svn update → 误置 pendingRemote）
+post('s10', 'svn status -u', 'Status against revision:  1\n');
+post('s10', 'grep -rl "svn update" D:/x', 'some output with svn update text');
+ok('T28 grep 模式里的 svn update 不会把会话打回 pending', !pre('s10', 'Bash', { command: 'svn commit -m y' }).denied);
+ok('T29 echo 里的 svn commit 不触发拦截', !pre('s10', 'Bash', { command: 'echo "svn commit -m x"' }).denied);
+ok('T30 参数文件名含 deploy 的普通命令不误拦', !pre('s10', 'Bash', { command: 'node pre-tool-dispatcher.js < D:/tmp/smoke-deploy.json' }).denied);
+post('s11', 'git commit -m "$(cat <<\'EOF\'\nmerging with svn update when remote is ahead\nSVN_SYNC_GUARD_OK=1\nEOF\n)"', '[main abc] done');
+ok('T31 heredoc 正文里的 svn update / SVN_SYNC_GUARD_OK=1 不生效', pre('s11', 'Bash', { command: 'svn commit -m z' }).denied);
+post('s12', 'svn commit -m "svn update docs"', 'Updated to revision 5.\n');
+ok('T32 commit 说明里的 svn update 不当作 update 成功', pre('s12', 'Bash', { command: 'svn commit -m z' }).denied);
+ok('T33 多行引号提交说明里以 deploy/svn 开头的行不误拦', !pre('s13', 'Bash', { command: 'git commit -m "fix\n\ndeploy check. Adds cases.\nsvn commit docs"' }).denied);
+
 console.log('SUMMARY total=' + (pass + fail) + ' pass=' + pass + ' fail=' + fail);
 process.exit(fail ? 1 : 0);

@@ -97,14 +97,79 @@ function findWcForBash(cmd) {
   return null;
 }
 
-function isSvnUpdate(cmd) { return /\bsvn\b[^|;&\n]*\s(update|up)\b/i.test(cmd); }
-function isSvnStatusU(cmd) { return /\bsvn\b[^|;&\n]*\s(st|status)\b[^|;&\n]*(\s-u\b|\s--show-updates\b)/i.test(cmd); }
-function isSvnCommit(cmd) { return /\bsvn\b[^|;&\n]*\s(commit|ci)\b/i.test(cmd); }
-function isDeploy(cmd) {
-  if (/\bdeploy\b/i.test(cmd)) return true;
-  if (/\b(scp|rsync|sftp)\b/i.test(cmd)) return true;
-  if (/\bssh\b[^\n]*\b(systemctl\s+(restart|start|stop|reload)|unzip|chmod|chown|docker\s+(cp|run|restart)|mv\s|cp\s|rm\s|tar\s+-?[a-zA-Z]*x)/i.test(cmd)) return true;
+// 去掉 heredoc 正文与引号字面量，避免 grep "svn update" / echo 'svn commit' / 提交说明正文被误判成命令。
+function stripHeredoc(cmd) {
+  const s = String(cmd || '');
+  const idx = s.search(/<<-?\s*['"]?[A-Za-z_][A-Za-z0-9_]*['"]?/);
+  return idx >= 0 ? s.slice(0, idx) : s;
+}
+function commandSegments(cmd) {
+  const s = stripHeredoc(cmd);
+  const segs = [];
+  let cur = '';
+  let quote = null;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (quote) {
+      cur += ch;
+      if (ch === quote && s[i - 1] !== '\\') quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
+    if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') {
+      if (cur.trim()) segs.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim()) segs.push(cur.trim());
+  return segs;
+}
+const SVN_SUBCMDS = new Set(['add', 'blame', 'cat', 'changelist', 'checkout', 'cleanup', 'commit', 'copy', 'delete', 'diff', 'export', 'help', 'import', 'info', 'list', 'lock', 'log', 'merge', 'mergeinfo', 'mkdir', 'move', 'patch', 'propdel', 'propedit', 'propget', 'proplist', 'propset', 'relocate', 'resolve', 'resolved', 'revert', 'rm', 'status', 'switch', 'unlock', 'unmerge', 'update', 'upgrade', 'ci', 'st', 'up', 'co', 'cp', 'del', 'di', 'ls', 'pe', 'pd', 'pg', 'pl', 'ps', 'mv', 'ren']);
+function svnSubOf(seg) {
+  const tokens = seg.split(/\s+/).filter(Boolean);
+  let i = 0;
+  while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i++;
+  if (i >= tokens.length) return null;
+  const base = path.basename(tokens[i]).toLowerCase();
+  if (!/^svn(\.exe)?$/.test(base)) return null;
+  for (let j = i + 1; j < tokens.length; j++) {
+    const t = tokens[j].toLowerCase();
+    if (SVN_SUBCMDS.has(t)) return { sub: t, rest: tokens.slice(j + 1) };
+  }
+  return { sub: '', rest: [] };
+}
+function isDeploySegment(seg) {
+  const tokens = seg.split(/\s+/).filter(Boolean);
+  let i = 0;
+  while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) i++;
+  if (i >= tokens.length) return false;
+  const cmd = path.basename(tokens[i]).toLowerCase().replace(/\.(exe|cmd|bat|sh|ps1)$/, '');
+  if (cmd === 'deploy' || cmd === 'scp' || cmd === 'rsync' || cmd === 'sftp') return true;
+  if (cmd === 'node' || cmd === 'bash' || cmd === 'sh' || cmd === 'source' || cmd === '.') {
+    if (/deploy/i.test(tokens[i + 1] || '')) return true;
+  }
+  if ((cmd === 'npm' || cmd === 'pnpm' || cmd === 'yarn') && /deploy/i.test(seg)) return true;
+  if (cmd === 'ssh') {
+    const rest = tokens.slice(i + 1).join(' ');
+    if (/\b(systemctl\s+(restart|start|stop|reload)|unzip|chmod|chown|docker\s+(cp|run|restart)|mv\s|cp\s|rm\s|tar\s+-?[a-zA-Z]*x)/i.test(rest)) return true;
+  }
   return false;
+}
+function parseCommand(cmd) {
+  const out = { update: false, statusU: false, commit: false, deploy: false };
+  for (const seg of commandSegments(cmd)) {
+    const sv = svnSubOf(seg);
+    if (sv) {
+      if (sv.sub === 'update' || sv.sub === 'up') out.update = true;
+      else if (sv.sub === 'commit' || sv.sub === 'ci') out.commit = true;
+      else if ((sv.sub === 'status' || sv.sub === 'st') && sv.rest.some(t => t === '-u' || t === '--show-updates')) out.statusU = true;
+      continue;
+    }
+    if (isDeploySegment(seg)) out.deploy = true;
+  }
+  return out;
 }
 
 function collectStrings(v, out, depth) {
@@ -137,7 +202,8 @@ function handlePost() {
   const st = loadState();
   const slot = getSlot(st, sess, wc);
   let changed = false;
-  if (isSvnUpdate(cmd)) {
+  const pc = parseCommand(cmd);
+  if (pc.update) {
     const failed = /svn:\s*E\d+|Summary of conflicts:|^[ \t]*C[ \t]+\S/m.test(text);
     if (!failed && /(Updated to revision|Update to revision|At revision|Completed At revision)/i.test(text)) {
       slot.cleanAt = Date.now();
@@ -151,7 +217,7 @@ function handlePost() {
       changed = true;
       ledger('post|update-fail-or-conflict|' + wcKey(wc) + '|' + sess.slice(0, 8));
     }
-  } else if (isSvnStatusU(cmd)) {
+  } else if (pc.statusU) {
     if (/svn:\s*E\d+/.test(text) || !/Status against revision:/.test(text)) return;
     const has = /^[ \t]*\*[ \t]+\d+/m.test(text);
     if (has) {
@@ -199,9 +265,10 @@ function handlePre() {
   }
   if (!/bash|shell/i.test(tool)) return;
   const cmd = String(ti.command || '');
-  if (/\bSVN_SYNC_GUARD_OK=1\b/.test(cmd)) { ledger('pre|bypass|' + sess.slice(0, 8)); return; }
-  const commit = isSvnCommit(cmd);
-  const deploy = !commit && isDeploy(cmd);
+  if (/\bSVN_SYNC_GUARD_OK=1\b/.test(stripHeredoc(cmd))) { ledger('pre|bypass|' + sess.slice(0, 8)); return; }
+  const pc = parseCommand(cmd);
+  const commit = pc.commit;
+  const deploy = !commit && pc.deploy;
   if (!commit && !deploy) return;
   const wc = findWcForBash(cmd);
   if (!wc) return;
