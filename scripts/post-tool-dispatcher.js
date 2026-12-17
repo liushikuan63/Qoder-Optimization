@@ -30,6 +30,7 @@ const GUARDS = [
   { name: 'context-risk-guard', file: path.join(__dirname, 'context-risk-guard.js'), args: [], matcher: /^Bash$|^Read$|^Agent$|^Task$|mcp_call/ },
   { name: 'secret-leak-guard', file: path.join(__dirname, 'secret-leak-guard.js'), args: [], matcher: /^Bash$|^Read$|mcp_call/ },
   { name: 'image-detail-trigger', file: path.join(__dirname, 'image-detail-trigger.js'), args: [], matcher: /^Read$/ },
+  { name: 'svn-sync-guard', file: path.join(__dirname, 'svn-sync-guard.js'), args: [], matcher: /^Bash$/ },
 ];
 
 function ledger(row) {

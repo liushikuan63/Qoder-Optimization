@@ -30,6 +30,7 @@ const GUARDS = [
   { name: 'cua-cursor-guard', file: path.join(__dirname, 'cua-cursor-guard.js'), matcher: /mcp_call|mcp__cua[_-]?driver__.*|^Bash$/ },
   { name: 'risky-match-guard', file: path.join(__dirname, 'risky-match-guard.js'), matcher: null },
   { name: 'win-path-guard', file: path.join(__dirname, 'win-path-guard.js'), matcher: /^Bash$/ },
+  { name: 'svn-sync-guard', file: path.join(__dirname, 'svn-sync-guard.js'), matcher: null },
 ];
 
 function ledger(row) {
