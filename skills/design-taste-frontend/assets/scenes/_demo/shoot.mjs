@@ -26,10 +26,9 @@ import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
 import zlib from 'node:zlib';
-import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createStaticHandler } from '../../../scripts/local-static.mjs';
-import { createProfile, removeProfile } from '../../../scripts/chrome-profile.mjs';
+import { createProfile, spawnChrome, cleanupChrome } from '../../../scripts/chrome-profile.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DIR = path.resolve(HERE, '..');                   // assets/scenes
@@ -186,17 +185,14 @@ function findChrome() {
 async function chrome(parent, W, H) {
   const profile = createProfile(parent);
   const portFile = path.join(profile, 'DevToolsActivePort');
-  let child, ws, launchError, cleaned = false;
-  const cleanup = () => {
-    if (cleaned) return; cleaned = true;
+  let child, ws, launchError, requestClose;
+  const close = async () => {
+    // A Browser.close reply can arrive while Chrome still holds profile files.
+    if (child) await cleanupChrome(profile, child, requestClose);
     try { ws?.close(); } catch { /* not connected */ }
-    if (child?.pid && child.exitCode === null) { try { if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); else process.kill(-child.pid, 'SIGKILL'); } catch { /* exited */ } }
-    try { removeProfile(profile); } catch (error) { console.error('shoot: profile cleanup:', error.message); process.exitCode = 1; }
-    process.removeListener('exit', cleanup);
   };
-  process.once('exit', cleanup);
   try {
-    child = spawn(findChrome(), ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
+    child = await spawnChrome(profile, findChrome, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
       '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
       `--window-size=${W},${H}`, 'about:blank'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
     child.once('error', error => { launchError = error; });
@@ -209,6 +205,7 @@ async function chrome(parent, W, H) {
     let id = 0; const pend = new Map(), subs = [];
     ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } else subs.forEach(f => f(m)); });
     const send = (method, params = {}, sessionId) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
+    requestClose = () => send('Browser.close');
     const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
     const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
     const S = async (m, p) => { const r = await send(m, p, sessionId); if (r.error) throw new Error(`${m}: ${r.error.message}`); return r.result; };
@@ -236,9 +233,8 @@ async function chrome(parent, W, H) {
         if (response.response.status >= 400) throw new Error(`HTTP ${response.response.status}: ${frame.url}`);
       } finally { clearTimeout(timer); loaded = null; }
     };
-    const close = async () => { try { await Promise.race([send('Browser.close'), sleep(3000)]); } catch { /* closing */ } await sleep(300); cleanup(); };
-    return { S, ev, nav, logs, close, kill: cleanup };
-  } catch (error) { cleanup(); throw error; }
+    return { S, ev, nav, logs, close };
+  } catch (error) { await close(); throw error; }
 }
 
 /* ------------------------------------------------------------------ shoot */
