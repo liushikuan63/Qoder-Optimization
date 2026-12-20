@@ -40,6 +40,13 @@ function resolveSkillFile(name, file, root = path.resolve(__dirname, '..')) {
   const matches = ['skills', 'skills-library'].map(tier => path.join(root, tier, name, file)).filter(candidate => {
     try { return require('./capability-roots.cjs').ordinaryWithin(root, candidate); } catch { return false; }
   });
+  if (!matches.length && fs.existsSync(path.join(root, 'plugins/installed_plugins_v2.json'))) {
+    const provider = require('./plugin-providers.cjs').activeProviders(root).get('skill:' + name);
+    if (provider) {
+      const candidate = path.join(path.dirname(provider.file), file);
+      if (require('./capability-roots.cjs').ordinaryWithin(root, candidate)) matches.push(candidate);
+    }
+  }
   if (matches.length !== 1) throw new Error(`${matches.length ? 'Ambiguous' : 'Missing'} skill resource: ${name}/${file}`);
   return matches[0];
 }

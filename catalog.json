@@ -2,13 +2,13 @@
  "schema": 1,
  "package": {
   "name": "Qoder-Optimization",
-  "version": "0.4.5"
+  "version": "0.4.6"
  },
- "generated": "2026-12-20",
+ "generated": "2026-12-21",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
   "skill": 160,
-  "script": 206,
+  "script": 207,
   "command": 14,
   "agent": 3
  },
@@ -2533,7 +2533,8 @@
     "mode": "copy-file"
    },
    "dependencies": [
-    "script:client-root.js"
+    "script:client-root.js",
+    "script:plugin-providers.cjs"
    ]
   },
   {
@@ -2713,7 +2714,8 @@
    "source": "scripts/build-skills-index.cjs",
    "dependencies": [
     "script:capability-roots.cjs",
-    "script:client-root.js"
+    "script:client-root.js",
+    "script:plugin-providers.cjs"
    ]
   },
   {
@@ -2862,6 +2864,7 @@
    "dependencies": [
     "command:clarify",
     "command:grill-me",
+    "script:plugin-providers.cjs",
     "script:workflow-profile.cjs"
    ]
   },
@@ -2875,7 +2878,8 @@
    },
    "source": "scripts/client-root.js",
    "dependencies": [
-    "script:capability-roots.cjs"
+    "script:capability-roots.cjs",
+    "script:plugin-providers.cjs"
    ]
   },
   {
@@ -3763,6 +3767,7 @@
     "script:pack-share-extras.cjs",
     "script:package-dependencies.cjs",
     "script:pkg-catalog.cjs",
+    "script:plugin-providers.cjs",
     "script:tier-skills.cjs",
     "script:workflow-profile.cjs"
    ]
@@ -4158,7 +4163,8 @@
     "script:client-root.js",
     "script:pack-share-extras.cjs",
     "script:package-dependencies.cjs",
-    "script:pkg-catalog-score.cjs"
+    "script:pkg-catalog-score.cjs",
+    "script:plugin-providers.cjs"
    ]
   },
   {
@@ -4172,6 +4178,19 @@
    "source": "scripts/pkg-catalog.test.js",
    "dependencies": [
     "script:pkg-catalog.cjs"
+   ]
+  },
+  {
+   "id": "script:plugin-providers.cjs",
+   "category": "script",
+   "name": "plugin-providers.cjs",
+   "status": "shipped",
+   "source": "scripts/plugin-providers.cjs",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:capability-roots.cjs"
    ]
   },
   {
@@ -4285,7 +4304,9 @@
    "install": {
     "mode": "copy-file"
    },
-   "dependencies": []
+   "dependencies": [
+    "script:plugin-providers.cjs"
+   ]
   },
   {
    "id": "script:readiness-report-check.test.js",
@@ -5254,7 +5275,8 @@
    },
    "dependencies": [
     "script:capability-roots.cjs",
-    "script:client-root.js"
+    "script:client-root.js",
+    "script:plugin-providers.cjs"
    ]
   },
   {

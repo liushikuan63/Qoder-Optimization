@@ -32,7 +32,7 @@ set "EXIT_CODE=%errorlevel%"
 goto :finish
 
 :node_help
-echo Usage: install.cmd [--yes] [--install exact-id] [--no] [--dry-run] [--client-root path] [--continuity]
+echo Usage: install.cmd [--yes] [--install exact-id] [--plugins all or none or qo-java,qo-data] [--update-plugin file.zip] [--no] [--dry-run] [--client-root path] [--continuity]
 echo Node.js 24.16+ is required. With no arguments, the installer can offer Node setup.
 set "EXIT_CODE=0"
 goto :finish

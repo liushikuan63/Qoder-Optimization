@@ -1,4 +1,4 @@
-# Qoder-Optimization-0.4.5 安装说明
+# Qoder-Optimization-0.4.6 安装说明
 
 ## 包内容与落点
 
@@ -6,7 +6,7 @@
 |---|---|---|
 | `Qoder-AI编码通用规则.md` | 全局规则与纪律（分层机制 / 验证 / 交付 / 排查 / 文档 / 记忆等） | 摘录进 `~/.qoder/AGENTS.md` |
 | `Qoder-个人规则生成提示词.md` | 让 AI 按你的环境生成个人规则的提示词 | 直接喂给 AI 使用 |
-| `skills/` | 随包技能源码（每个子目录一份 `SKILL.md`；manifest/catalog 的 tier 只是默认值） | 主安装器默认 `--skills-scope all` 安装全部随包技能；基础常驻之外的新技能进按需库，保留已有层级。只装基础能力时用 `--skills-scope base`，再按任务选择 |
+| `skills/` | 随包技能源码，每个子目录一份 `SKILL.md` | 全量更新会跳过已由插件接手的技能。其余技能沿用已有层级，新技能按清单进入常驻目录或按需库。只装基础能力时用 `--skills-scope base` |
 | `agents/` | 全局子智能体（运行期真值核验 / 部署后真实验收） | 拷到 `~/.qoder/agents/`（用户级，官方机制） |
 | `plugins/` | 按领域生成 Qoder 本地市场和独立插件 ZIP，另附第三方插件建议 | [选装指南](plugins/README-plugins.md) |
 | `scripts/` | 技能与规则引用的脚本（办公文档 / wiki 校验 / 临时产物清理 / 规则强制层 hook / 同步与打包工具） | 主安装器按依赖闭包安装到 `~/.qoder/scripts/`；高级手动安装需自行核对依赖 |
@@ -24,6 +24,16 @@
 
 Windows 从包根 `install.cmd` 开始；跨平台可运行 `node scripts/install-package.cjs`。主入口主动检查本地已有和缺失能力，默认展示计划，不整包搬入常驻目录。
 
+**从旧分享包切换到插件**时，把完整版解压到新目录，保留旧包供安装器核对。确认 `qodercli --version` 可用后，双击新版 `install.cmd`。先看清目标客户端，再选择插件。预览会列出插件接手的入口、拟归档的旧文件和本地更新数量。
+
+- **第一次选插件**时，安装器会根据这个客户端近 90 天的技能使用记录推荐最多三个插件。按回车采纳推荐，输入 `+qo-api` 可在推荐上加一个。没有记录时，按常做的工作选场景编号，直接回车则暂不新增。也可以填 `qo-java,qo-api` 自选，填 `all` 全选，填 `none` 跳过新增。
+- **下次更新**时，回车沿用仍启用的选择。上次选了 `none`，也会记住。想补装 Python，直接输入 `qo-python` 就行，已选的插件不用再填。
+- **只更新一个插件**时，把该插件的 ZIP 和对应的 `.sha256` 放在一起，用完整版运行 `node scripts/install-package.cjs --update-plugin "<路径>/qo-api.zip" --dry-run`。核对后把 `--dry-run` 换成 `--yes`。适用于完整版已接管且仍启用的用户插件。
+
+**无人值守安装**时，完整版首次全量运行 `--yes` 默认全选插件，后续沿用仍启用的选择。想暂缓新增，用 `--plugins none`。只选接口插件可先运行 `node scripts/install-package.cjs --plugins qo-api --dry-run`，确认后把 `--dry-run` 换成 `--yes`。装了两个客户端时，用 `--client-root` 指定要更新的那一个。
+
+原件经核对后移入事务备份。如果你改过技能、放了自己的示例、指定了常驻，或使用外置按需库，看到 `PLUGIN_HELD` 就按提示核对那一组。其他领域可以继续。停用或卸载插件后，下次全量更新会补回本地技能和原先选装的命令、代理。中间只更新基础工作流也会保留待恢复清单。[接续、冲突处理和恢复示例](plugins/README-plugins.md#已有分享包怎么换成插件)
+
 ```bash
 node scripts/install-package.cjs --dry-run
 node scripts/install-package.cjs --yes
@@ -36,7 +46,7 @@ node scripts/install-package.cjs --yes --install skill:parallel-orchestration --
 - 开工提示卡：交互安装会再问一次是否常驻开工提示卡（默认沿用现状），非交互用 `--kickoff-resident yes|no` 显式写入；选 `no` 后 `rules-reminder.js` 不再自动注入开工确认，R16/R17 门禁也停用，其他提醒保持原样。配置在 `<客户端>/kickoff-preference.json`，之后可随时用 `--kickoff-resident yes` 恢复。
 - 未设置回复风格时，交互安装可选 `1` 白话为主（推荐）或 `2` 术语优先，直接回车跳过。已有选择会沿用，也可用 `--response-style plain|terminology` 显式设置。选择会写入 `<客户端>/response-style.json`，由 `rules-reminder.js` 每轮注入。白话为主时，术语首次出现补一句说明，只有你明确要求术语解释或切换术语时才展开。
 - 已有能力：与新包比较，只有本地完整匹配旧登记包的条目才自动更新；本地自改、额外文件或旧基线不明时列为 `REVIEW_UPDATE`，先核对，不覆盖。
-- 安装范围：默认 `--skills-scope all` 纳入全部随包技能，专业技能进按需库；`--skills-scope base` 只纳入工作流基础能力与 `--install <exact-id>` 明确选择的能力。基础依赖之外的脚本、命令、agent、hook 仍须明确选择，`--yes` 不代表安装这些可选条目。
+- 完整版默认用 `--skills-scope all` 更新工作流、已选插件和已有本地技能。未选领域只补齐规则依赖。用 `--skills-scope base` 可只安装工作流基础能力与 `--install <exact-id>` 明确选择的能力。
 - `routing`：安装规则提醒、能力规划与检索依赖，合并唯一 `UserPromptSubmit` 接线（新装默认 `--workflow-mode model`；已有接线保留原 route/model，不强制切换），登记当前包并维护完整技能索引；冲突保留现场，不能把半套安装报成功。
 - 任务使用：相关已装能力主动提示是否用于本任务；`parallel-orchestration` 命中多模块/并行编排任务时自动触发加载与判定（派发前仍须计划确认，自动触发不等于自动派发）。已有明确指名或适用授权就读取入口执行，不重复询问。hook 不安装、不联网、不执行业务，问答与实际使用仍须宿主完成。
 - 详细偏好、更新与验收边界见[能力闭环](skills/skills-router/references/capability-lifecycle.md)。本机现役客户端是否完成真实触发须单独核验。
@@ -48,30 +58,32 @@ node scripts/install-package.cjs --yes --install skill:parallel-orchestration --
 **新安装**：只阅读规则或评审现有页面时可仅装核心包。需要完整建站流程时，另取同版本素材 ZIP 及其 `.sha256`，核对摘要后将两个 ZIP 解压到同一父目录，确认内容合并到同一个 `Qoder-Optimization-<version>/skills/design-taste-frontend/assets/`，再进入该包根目录预演和安装：
 
 ```powershell
-node scripts/install-package.cjs --dry-run --client-root "<客户端目录>" --install skill:design-taste-frontend
-node scripts/install-package.cjs --yes --client-root "<客户端目录>" --install skill:design-taste-frontend
+node scripts/install-package.cjs --dry-run --client-root "<客户端目录>" --plugins qo-design
+node scripts/install-package.cjs --yes --client-root "<客户端目录>" --plugins qo-design
 ```
 
-**已安装后补素材**：不能只解压到下载目录就认为已安装技能已更新。保留原核心包目录不动，作为可信旧基线；在另一个新包目录合并同版本核心与素材，再从新目录执行：
+**已用插件接手设计技能**时，在合并了同版素材的完整版目录中运行 `node scripts/install-package.cjs --plugins qo-design --dry-run`，确认 `PLUGIN_ASSETS_ADD` 后把 `--dry-run` 换成 `--yes`。安装器先核对已接续的用户级插件和本版素材，备份原缓存后再补装。下次用同版普通包更新时，`PLUGIN_ASSETS_KEPT` 表示已沿用完整素材。
+
+**本地技能补素材**时，不能只解压到下载目录就认为已安装技能已更新。保留原核心包目录不动，作为可信旧基线；在另一个新包目录合并同版本核心与素材，再从新目录执行：
 
 ```powershell
-node scripts/install-package.cjs --dry-run --client-root "<客户端目录>" --previous-catalog "<旧包目录>/catalog.json" --install skill:design-taste-frontend
-node scripts/install-package.cjs --yes --client-root "<客户端目录>" --previous-catalog "<旧包目录>/catalog.json" --install skill:design-taste-frontend
+node scripts/install-package.cjs --dry-run --client-root "<客户端目录>" --previous-catalog "<旧包目录>/catalog.json" --plugins none --install skill:design-taste-frontend
+node scripts/install-package.cjs --yes --client-root "<客户端目录>" --previous-catalog "<旧包目录>/catalog.json" --plugins none --install skill:design-taste-frontend
 ```
 
 主安装器保持已安装技能原有的常驻/按需层级；本地自改、额外文件或基线不明会保留为 `REVIEW_UPDATE`，应先审阅差异，不要用 `--force` 绕过。不要将素材合并进旧基线后再拿它证明本地原样。
 
-**后续升级**也要先合并新版本的素材附件，再预演整技能更新；若从未合并素材的核心包更新且触发整技能替换，原有 `assets/` 会被移除。没有完整素材时，`start.mjs`、`effects.mjs`、`photos.mjs`、`gate.mjs` 和模板复制流程可能缺依赖，只能使用规则阅读与评审模式，不得把缺失检查器算作通过。安装后的文件、脚本运行和真实浏览器建站效果分别验证。
+**本地技能跨版本升级**也要先合并新版本的素材附件，再预演整技能更新；若从未合并素材的核心包更新且触发整技能替换，原有 `assets/` 会被移除。没有完整素材时，`start.mjs`、`effects.mjs`、`photos.mjs`、`gate.mjs` 和模板复制流程可能缺依赖，只能使用规则阅读与评审模式，不得把缺失检查器算作通过。安装后的文件、脚本运行和真实浏览器建站效果分别验证。
 
 ## 完整工作流：分享包复现通用本机效果
 
-新客户端默认 `complete`，确认安装后落地公开工作流的 12 个技能（**5 个常驻 + 7 个按需**，常驻集与 catalog `tier=core` 一致）、完整依赖、`/checkpoint` 与 `/fact`、AGENTS 托管规则及 `rules/long-task.md`、`rules/vibe-coding.md`，并接入五类事件共 23 条 hook。AGENTS 和规则中的原有内容保留，托管段有摘要登记；托管段被本地修改时先审查。默认 `--skills-scope all` 还会安装其余随包技能到按需库；MCP、插件、SQLite 接续仍单独选择。
+规则版整套安装 13 个工作流技能（**5 个常驻 + 8 个按需**），带上必需的脚本和命令。完整版默认也启用 `complete` 工作流。两个版本都提供 `/checkpoint` 与 `/fact`、AGENTS 托管规则及 `rules/long-task.md`、`rules/vibe-coding.md`，并接入五类事件共 23 条 hook。AGENTS 和规则中的原有内容保留，托管段有摘要登记；托管段被本地修改时先审查。完整版选中的领域插件会接手相应技能和命令。MCP 和 SQLite 接续可单独选择。
 
 ```bash
 # 先看计划；全新客户端默认完整工作流
 node scripts/install-package.cjs --dry-run --client-root <客户端目录>
 node scripts/install-package.cjs --yes --client-root <客户端目录>
-# 已登记的旧基础路由保留，明确选择后升级完整工作流
+# 完整版默认启用完整工作流，也可以明确指定该配置
 node scripts/install-package.cjs --profile complete --workflow-mode model --yes --client-root <客户端目录>
 # 仅需能力路由的新安装可显式选择 routing
 node scripts/install-package.cjs --profile routing --yes --client-root <客户端目录>
@@ -167,7 +179,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 
 ## 按需加装（分享包索引）
 
-包内收录经脱敏门验证的完整能力集；主安装器默认安装全部随包技能，以按需库控制常驻成本。采用 `--skills-scope base` 时可再按技术栈和任务从 catalog 选择；基础依赖之外的脚本、命令、agent 和 hook 仍需明确选择：
+插件接手的入口从插件加载。其他专业技能可按技术栈和任务从 catalog 选择，默认进按需库。基础依赖和已选插件以外的脚本、命令、agent 和 hook 需要明确选择。
 
 - 登记位置（一次）：`node ~/.qoder/scripts/pkg-catalog.cjs register <分享包目录>`
 - 检索：`node ~/.qoder/scripts/pkg-catalog.cjs search "<关键词>"`，或 `/pkg-find "<关键词>"`；结果标「本地未发现 / 与包内一致 / 内容与包内不同」，出现 `NEXT_ACTION` 时必须先用 `AskUserQuestion` 询问（安装/更新（推荐） / 查看差异 / 保持现状），未获明确选择不得写盘

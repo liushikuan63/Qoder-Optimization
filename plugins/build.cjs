@@ -14,16 +14,16 @@ const author = { name: 'Qoder-Optimization' };
 const categories = ['skill', 'command', 'agent'];
 const json = value => JSON.stringify(value, null, 2) + '\n';
 
-function source(file, directory = false) {
+function source(file, directory = false, base = root) {
   if (!isPublicFile(file)) throw new Error('非公开路径：' + file);
-  const full = path.join(root, file);
+  const full = path.join(base, file);
   const stat = fs.lstatSync(full);
   if (directory ? !stat.isDirectory() : !stat.isFile()) throw new Error('需要普通文件或目录：' + file);
   return full;
 }
 
-function read(file) {
-  return fs.readFileSync(source(file), 'utf8');
+function read(file, base = root) {
+  return fs.readFileSync(source(file, false, base), 'utf8');
 }
 
 function write(dir, file, data) {
@@ -93,9 +93,9 @@ function plan(catalog, domains) {
 }
 
 // Keep the scenario, sample prompt and evidence link in sync with the source guide.
-function attachExamples(plugins) {
+function attachExamples(plugins, base) {
   const remaining = new Map(plugins.map(plugin => [plugin.name, plugin]));
-  const guide = read('plugins/README-plugins.md').replaceAll('\r\n', '\n');
+  const guide = read('plugins/README-plugins.md', base).replaceAll('\r\n', '\n');
   for (const section of guide.split(/^#{2,3} /m)) {
     const heading = section.match(/^(qo-[a-z0-9-]+) · (.+)\n/);
     if (!heading) continue;
@@ -110,19 +110,25 @@ function attachExamples(plugins) {
   if (remaining.size) throw new Error('选装指南缺少插件：' + [...remaining.keys()].join(', '));
 }
 
-function loadPlan() {
-  source('plugins', true);
-  const domains = JSON.parse(read('plugins/domains.json'));
-  const catalog = JSON.parse(read('catalog.json'));
-  const manifest = JSON.parse(read('skills-manifest.json'));
-  const version = read('VERSION').split(/\r?\n/)[0].replace(/^v/, '');
+function loadPlan(base = root) {
+  source('plugins', true, base);
+  const domains = JSON.parse(read('plugins/domains.json', base));
+  const catalog = JSON.parse(read('catalog.json', base));
+  const manifest = JSON.parse(read('skills-manifest.json', base));
+  const version = read('VERSION', base).split(/\r?\n/)[0].replace(/^v/, '');
   if (!/^\d+\.\d+\.\d+$/.test(version) || catalog.package.version !== version || manifest.version !== version) {
     throw new Error('VERSION、catalog 与技能清单版本不一致');
   }
   const counts = new Map(manifest.skills.map(skill => [skill.name, skill.files]));
   const plugins = plan(catalog, domains);
-  attachExamples(plugins);
-  return { version, counts, plugins };
+  for (const plugin of plugins) {
+    plugin.version ??= version;
+    if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(plugin.version)) {
+      throw new Error('插件版本需要 X.Y.Z：' + plugin.name);
+    }
+  }
+  attachExamples(plugins, base);
+  return { version, counts, plugins, base };
 }
 
 function qualifyCommands(text, plugin) {
@@ -172,9 +178,9 @@ function componentText(entry, text, plugin) {
   return body;
 }
 
-function skillMarkdown(entry, file, plugin) {
+function skillMarkdown(entry, file, plugin, base) {
   const main = file === entry.source + '/SKILL.md';
-  let text = read(file);
+  let text = read(file, base);
   if (main) text = componentText(entry, text, plugin);
   // Merged skills still use their old install names in nested examples.
   // Resolve only packaged tools, leaving user configuration and logs alone.
@@ -199,8 +205,8 @@ function skillMarkdown(entry, file, plugin) {
   return text.startsWith('---') ? text.replace(/\r?\n---\r?\n/, '\n---\n\n' + note) : note + text;
 }
 
-function clarification(plugin) {
-  const rules = read('Qoder-AI编码通用规则.md');
+function clarification(plugin, base) {
+  const rules = read('Qoder-AI编码通用规则.md', base);
   const section = rules.match(/^## 分级澄清与提示词优化\r?\n[\s\S]*?(?=^<!-- qoder-package-workflow:start -->)/m)?.[0];
   if (!section?.includes('C 档可升级为 grill') || !section.includes('### 行为对照案例')) throw new Error('缺少澄清规则章节');
   // The main installer owns the prompt hook and its binding check.
@@ -208,41 +214,54 @@ function clarification(plugin) {
   return qualifyCommands(lines.join('\n').trimEnd(), plugin) + '\n';
 }
 
-function copyComponent(dir, entry, plugin, options) {
+function copyComponent(add, entry, plugin, options) {
   const { name, category, source: file } = entry;
   const markdown = category === 'command' || category === 'agent';
   const folder = category + 's';
   if (file !== folder + '/' + name + (markdown ? '.md' : '')) throw new Error('来源与组件不符：' + entry.id);
-  source(folder, true);
-  if (category === 'script') return write(dir, file, fs.readFileSync(source(file)));
-  if (markdown) return write(dir, file, componentText(entry, read(file), plugin));
-  source(file, true);
-  const files = filesUnder(root, file);
+  const base = options.base || root;
+  source(folder, true, base);
+  if (category === 'script') return add(file, fs.readFileSync(source(file, false, base)));
+  if (markdown) return add(file, componentText(entry, read(file, base), plugin));
+  source(file, true, base);
+  const files = filesUnder(base, file);
   const core = files.filter(item => !isDesignAsset(item));
   const main = file + '/SKILL.md';
   if (!core.includes(main) || core.length !== options.counts.get(name)) throw new Error('技能文件与清单不符：' + name);
   if (name === 'design-taste-frontend' && options.assets) {
+    // Reuse only the optional files from a verified previous package. The
+    // skill itself, scripts and generated references always come from base.
+    const assetBase = options.assetsBase || base;
+    const assets = options.assetsBase ? filesUnder(assetBase, file + '/assets') : files.filter(isDesignAsset);
     for (const asset of ['LICENSE.txt', 'starter.html', 'system.css', 'system.js', 'ui/index.json']) {
-      if (!files.includes(file + '/assets/' + asset)) throw new Error('请先合并同版本 design-assets 附件，缺少 ' + asset);
+      if (!assets.includes(file + '/assets/' + asset)) throw new Error('请先合并同版本 design-assets 附件，缺少 ' + asset);
     }
+    for (const item of assets) add(item, fs.readFileSync(source(item, false, assetBase)));
   }
-  for (const item of options.assets ? files : core) {
-    const data = item.endsWith('.md') && !isDesignAsset(item) ? skillMarkdown(entry, item, plugin) : fs.readFileSync(source(item));
-    write(dir, item, data);
+  for (const item of core) {
+    const data = item.endsWith('.md') ? skillMarkdown(entry, item, plugin, base) : fs.readFileSync(source(item, false, base));
+    add(item, data);
   }
 }
 
-function buildPlugin(dir, plugin, options) {
+// The installer compares the actual plugin payload, including rewritten paths,
+// without creating files during a dry run. Both distribution formats use it too.
+function payload(plugin, options) {
+  const files = new Map();
+  const add = (file, data) => {
+    if (files.has(file)) throw new Error('插件内容重复：' + file);
+    files.set(file, Buffer.from(data));
+  };
   const { name, description, commands } = plugin;
-  const manifest = { name, version: options.version, description, author, skills: './skills/' };
+  const manifest = { name, version: plugin.version, description, author, skills: './skills/' };
   if (commands?.length) manifest.commands = './commands/';
   // Use default agents/ discovery. CLI 1.1.65 rejects a directory here,
   // while the ZIP validator rejects an array of individual Markdown files.
-  for (const entry of plugin.components) copyComponent(dir, entry, plugin, options);
-  if (commands?.includes('clarify')) write(dir, 'references/clarification.md', clarification(plugin));
-  write(dir, '.qoder-plugin/plugin.json', json(manifest));
-  write(dir, 'LICENSE', read('LICENSE'));
-  const lines = ['# ' + name + ' ' + options.version, description,
+  for (const entry of plugin.components) copyComponent(add, entry, plugin, options);
+  if (commands?.includes('clarify')) add('references/clarification.md', clarification(plugin, options.base));
+  add('.qoder-plugin/plugin.json', json(manifest));
+  add('LICENSE', read('LICENSE', options.base));
+  const lines = ['# ' + name + ' ' + plugin.version, description,
     '## ' + plugin.example.title, plugin.example.body,
     '## 使用方法', '收到 `' + name + '.zip` 时，解压到独立目录，在目标项目中执行下面的命令。路径换成这份 README 所在的目录。',
     '    qodercli plugin install --scope local "<插件目录的绝对路径>"\n    qodercli skills list',
@@ -261,8 +280,14 @@ function buildPlugin(dir, plugin, options) {
       lines.push('## ' + labels[category], links.join('\n'));
     }
   }
-  write(dir, 'README.md', lines.join('\n\n') + '\n');
-  return { name, description, version: options.version, source: './plugins/' + name };
+  add('README.md', lines.join('\n\n') + '\n');
+  return files;
+}
+
+function buildPlugin(dir, plugin, options) {
+  const { name, description } = plugin;
+  for (const [file, data] of payload(plugin, options)) write(dir, file, data);
+  return { name, description, version: plugin.version, source: './plugins/' + name };
 }
 
 function marketGuide({ version, plugins }) {
@@ -333,7 +358,7 @@ function main(args) {
   if (args.length === 0 || values.list) {
     if (values.out !== undefined || options.assets) throw new Error('--list 仅列出组件');
     for (const plugin of options.plugins) {
-      console.log(plugin.name + '  ' + plugin.description);
+      console.log(plugin.name + '  ' + plugin.version + '  ' + plugin.description);
       console.log('  ' + plugin.components.map(entry => entry.id).join(' '));
     }
     return;
@@ -343,7 +368,7 @@ function main(args) {
   console.log('已生成 ' + options.plugins.length + ' 个插件：' + path.resolve(values.out));
 }
 
-module.exports = { plan };
+module.exports = { plan, loadPlan, payload, buildPlugin };
 if (require.main === module) {
   try { main(process.argv.slice(2)); }
   catch (error) { console.error('PLUGIN_ERROR: ' + error.message); process.exitCode = 2; }

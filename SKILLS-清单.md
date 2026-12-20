@@ -1,8 +1,8 @@
-# Qoder-Optimization - 0.4.5 技能清单
+# Qoder-Optimization - 0.4.6 技能清单
 
 共 160 个源码随包技能：常驻 5 / 按需 155。机器可读版见 skills-manifest.json 与 catalog.json。
 
-主安装器默认安装全部随包技能（`--skills-scope all`），核心技能常驻，其余进入按需库。只装基础能力和明确选择的条目时用 `--skills-scope base`。更新保留已有层级。
+完整版默认全量更新（`--skills-scope all`）。选中的领域由插件提供，规则依赖随工作流安装。未选领域保留已有本地技能。只装基础能力和明确选择的条目时用 `--skills-scope base`。更新保留已有层级。
 
 - `design-taste-frontend` 的完整建站素材由同版本可选 `*-design-assets.zip` 提供；核心包保留规则、参考与脚本，安装与补装见 `README-安装说明.md`。v0.2.8 及以前的已发布包未拆分素材。
 

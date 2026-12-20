@@ -46,6 +46,30 @@ function extractZip(zip, destination) {
   }
 }
 
+function buildRulesArchive(root, dest, epoch) {
+  const version = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').split(/\r?\n/)[0].replace(/^v/, '');
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('invalid rules version');
+  const name = 'Qoder-Optimization-' + version + '-rules';
+  const file = name + '.zip';
+  fs.mkdirSync(dest, { recursive: true });
+  const temp = fs.mkdtempSync(path.join(dest, '.rules-'));
+  try {
+    const directory = path.join(temp, name);
+    require(path.resolve(root, 'plugins/rules-edition.cjs')).buildRules(root, directory);
+    const files = walk(directory);
+    const archive = path.join(temp, file);
+    run(process.execPath, [path.resolve(root, 'scripts/pack-folder.js'), directory, archive], temp, { ...process.env, SOURCE_DATE_EPOCH: String(epoch) });
+    verifyZip(archive, name, files);
+    const hashes = Object.fromEntries(files.map(rel => [rel, sha256(path.join(directory, rel))]));
+    const digest = sha256(archive);
+    fs.copyFileSync(archive, path.join(dest, file), fs.constants.COPYFILE_EXCL);
+    fs.writeFileSync(path.join(dest, file + '.sha256'), digest + '  ' + file + '\n', { flag: 'wx' });
+    return { name: file, sha256: digest, size: fs.statSync(archive).size, files, hashes };
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+}
+
 function buildRelease({ root, tag, dest, ref = tag }) {
   if (!/^v\d+\.\d+\.\d+$/.test(tag || '')) throw new Error('tag must be vX.Y.Z');
   if (!/^(?:HEAD|v\d+\.\d+\.\d+|[a-f0-9]{40})$/.test(ref || '')) throw new Error('ref must be HEAD, a release tag or a full commit SHA');
@@ -64,10 +88,11 @@ function buildRelease({ root, tag, dest, ref = tag }) {
     if (!isPublicFile(entry.name) || entry.type !== 'blob' || !['100644', '100755'].includes(entry.mode)) throw new Error('unapproved tracked file: ' + entry.name);
   }
   const sourceFiles = tree.map(entry => entry.name).sort();
+  const editions = sourceFiles.includes('plugins/rules-edition.cjs');
   if (!sourceFiles.length) throw new Error('empty release source');
   const name = 'Qoder-Optimization-' + tag.slice(1);
   fs.mkdirSync(dest, { recursive: true });
-  for (const file of [name, name + '.zip', name + '.zip.sha256', name + '-offline.zip', name + '-offline.zip.sha256', name + '-design-assets.zip', name + '-design-assets.zip.sha256', 'build.json']) {
+  for (const file of [name, name + '.zip', name + '.zip.sha256', name + '-offline.zip', name + '-offline.zip.sha256', name + '-design-assets.zip', name + '-design-assets.zip.sha256', name + '-rules.zip', name + '-rules.zip.sha256', 'build.json']) {
     if (fs.existsSync(path.join(dest, file))) throw new Error('output already exists; use a fresh directory: ' + file);
   }
   const temp = fs.mkdtempSync(path.join(dest, '.build-'));
@@ -99,6 +124,21 @@ function buildRelease({ root, tag, dest, ref = tag }) {
     const result = checkRelease(packageDir, tag);
     if (result.problems.length) throw new Error('release gate failed:\n' + result.problems.join('\n'));
     if (JSON.stringify(result.files) !== JSON.stringify(sourceFiles)) throw new Error('archive file set differs from Git');
+    // Preserve the historic primary archive name and attachment layout. Only
+    // packaged copies carry a default edition, never the development checkout.
+    if (editions) {
+      const marker = { edition: 'full', version: result.version };
+      if (sourceFiles.some(isDesignAsset)) {
+        const { loadPlan, payload } = require(path.join(packageDir, 'plugins/build.cjs'));
+        const { fingerprint } = require(path.join(packageDir, 'plugins/handoff.cjs'));
+        const bundle = loadPlan(packageDir);
+        const design = bundle.plugins.find(plugin => plugin.name === 'qo-design');
+        marker.designPluginDigest = fingerprint(payload(design, { ...bundle, assets: true }));
+      }
+      fs.writeFileSync(path.join(packageDir, 'edition.json'), JSON.stringify(marker, null, 1) + '\n', { flag: 'wx' });
+      sourceFiles.push('edition.json');
+      sourceFiles.sort();
+    }
     const verification = path.join(temp, 'verify');
     fs.mkdirSync(verification);
     const artifacts = [];
@@ -132,6 +172,7 @@ function buildRelease({ root, tag, dest, ref = tag }) {
       hashes[file] = sha256(path.join(packageDir, file));
       if (hashes[file] !== sha256(path.join(extracted, file))) throw new Error('extracted content differs: ' + file);
     }
+    if (editions) artifacts.push(buildRulesArchive(packageDir, dest, epoch));
     fs.renameSync(packageDir, path.join(dest, name));
     const evidence = { tag, commit, epoch: Number(epoch), package: name, sha256: artifacts[0].sha256, artifacts, files: hashes };
     fs.writeFileSync(path.join(dest, 'build.json'), JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' });
@@ -141,7 +182,7 @@ function buildRelease({ root, tag, dest, ref = tag }) {
   }
 }
 
-module.exports = { buildRelease, verifyZip, extractZip, windowsLineEndings, sha256 };
+module.exports = { buildRelease, buildRulesArchive, verifyZip, extractZip, windowsLineEndings, sha256 };
 if (require.main === module) {
   try {
     const [tag, dest, ref] = process.argv.slice(2);

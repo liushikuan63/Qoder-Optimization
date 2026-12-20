@@ -74,8 +74,9 @@ test('standalone ZIPs and the marketplace contain the same independent, document
     const plugin = unzip(dir, 'zips/' + entry.name + '.zip');
     const manifest = JSON.parse(plugin.get('.qoder-plugin/plugin.json'));
     assert.equal(manifest.name, entry.name);
-    assert.equal(manifest.version, version);
-    assert.equal(entry.version, version);
+    const pluginVersion = domains.plugins.find(plugin => plugin.name === entry.name).version;
+    assert.equal(manifest.version, pluginVersion);
+    assert.equal(entry.version, pluginVersion);
     assert.equal(manifest.skills, './skills/');
     // Qoder CLI 1.1.65 discovers agents/ by default but rejects an explicit directory.
     assert.equal(manifest.agents, undefined);

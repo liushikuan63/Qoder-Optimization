@@ -77,6 +77,11 @@ function buildAmbiguityNote(result, context) {
       + '","verdict":"clear|assumption|clarify","reason":"…","sourceRefs":["对象/验收证据"]}。'
       + '判 clear/assumption 至少给 1 条证据；判 clarify 同时用 AskUserQuestion 给 2–4 个备选。未判别就写入会被收尾门禁拦下。'
     : '';
+  const root = require('./client-root.js').clientRoot();
+  if (fs.existsSync(path.join(root, 'plugins/installed_plugins_v2.json'))) {
+    const provider = require('./plugin-providers.cjs').activeProviders(root).get('command:clarify');
+    if (provider) return base.replaceAll('/clarify', '/qo-planning:clarify') + protocol;
+  }
   return base + protocol;
 }
 

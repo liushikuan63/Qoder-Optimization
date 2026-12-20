@@ -1,0 +1,83 @@
+name: Single plugin
+
+on:
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: 'Plugin name from plugins/domains.json, e.g. qo-api (artifact only)'
+        required: true
+        type: string
+  push:
+    tags: ['plugin-qo-*-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      plugin: ${{ steps.check.outputs.plugin }}
+      version: ${{ steps.check.outputs.version }}
+      sha256: ${{ steps.check.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.16.0'
+      - name: Build and verify the selected plugin
+        id: check
+        env:
+          REQUESTED_PLUGIN: ${{ inputs.plugin }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            target="--tag=$GITHUB_REF_NAME"
+          else
+            target="--plugin=$REQUESTED_PLUGIN"
+          fi
+          node .github/check-plugin.js "$target" --out "$RUNNER_TEMP/plugin" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.check.outputs.plugin }}-v${{ steps.check.outputs.version }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/plugin/zips/${{ steps.check.outputs.plugin }}.zip
+            ${{ runner.temp }}/plugin/zips/${{ steps.check.outputs.plugin }}.zip.sha256
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/plugin-qo-')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.plugin }}-v${{ needs.build.outputs.version }}
+      - name: Publish the verified pair without replacing the main release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PLUGIN: ${{ needs.build.outputs.plugin }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" == "plugin-$PLUGIN-v$VERSION" ]]
+          tag_commit=$(gh api "repos/$GH_REPO/commits/tags/$GITHUB_REF_NAME" --jq .sha)
+          [[ "$tag_commit" == "$GITHUB_SHA" ]]
+          printf '%s  %s.zip\n' "$SHA256" "$PLUGIN" | cmp - "$PLUGIN.zip.sha256"
+          sha256sum --check "$PLUGIN.zip.sha256"
+          gh release create "$GITHUB_REF_NAME" "$PLUGIN.zip" "$PLUGIN.zip.sha256" \
+            --verify-tag --latest=false --title "$PLUGIN v$VERSION" \
+            --notes "Qoder 插件 $PLUGIN v$VERSION。使用方法见 ZIP 内 README.md。SHA-256：$SHA256"

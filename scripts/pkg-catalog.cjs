@@ -190,7 +190,7 @@ function compareWithPackage(e, root, localTarget, client = path.dirname(path.dir
   }
 }
 
-function localPresence(e, root = '', client = QODER, bindings) {
+function localPresence(e, root = '', client = QODER, bindings, providers) {
   if (e.category === 'plugin' || e.category === 'mcp') return { label: '安装/连接状态未核验，先用平台工具核对', present: null, differs: null, installedPaths: [] };
   const roots = e.category === 'skill' ? ['skills', 'skills-library'] :
     ({ script: ['scripts'], command: ['commands'], agent: ['agents'] }[e.category] || []);
@@ -210,7 +210,16 @@ function localPresence(e, root = '', client = QODER, bindings) {
     } catch { unverified = true; }
   }
   if (unverified) return { present: null, differs: null, label: '按需目录尚未绑定，未读取其内容', installedPaths: found.map(item => item.target) };
-  if (!found.length) return { present: false, differs: null, label: '本地未发现', installedPaths: [] };
+  if (!found.length) {
+    // Installation explicitly passes null to examine the old, physical copy.
+    if (providers === undefined && fs.existsSync(path.join(client, 'plugins/installed_plugins_v2.json'))) {
+      providers = require('./plugin-providers.cjs').activeProviders(client);
+    }
+    const provider = providers?.get(e.id);
+    if (provider) return { present: true, differs: false, plugin: provider.plugin, label: '由用户插件提供：' + provider.plugin,
+      installedPaths: [e.category === 'skill' ? path.dirname(provider.file) : provider.file] };
+    return { present: false, differs: null, label: '本地未发现', installedPaths: [] };
+  }
   const installedPaths = found.map(item => item.target);
   const where = found.map(f => f.root).join(' + ');
   // Both tiers may exist even when a later index build would reject the duplicate.
@@ -395,6 +404,10 @@ function promptResidentTier(entry) {
 
 function cmdInstall() {
   const { root, entries } = loadCatalog();
+  const edition = path.join(root, 'edition.json');
+  if (fs.existsSync(edition) && readJson(edition).edition === 'rules') {
+    fail(2, '规则版固定整套安装，请运行 node scripts/install-package.cjs --dry-run 核对整套更新');
+  }
   const rootBindings = require('./capability-roots.cjs').readBindings(QODER);
   const rootsFile = path.join(QODER, 'capability-roots.json');
   const bindingSnapshot = () => {
@@ -410,6 +423,13 @@ function cmdInstall() {
   if (!value) fail(2, '用法：pkg-catalog.cjs install <id|名称> [--apply] [--tier core|library] [--force]');
   const e = findEntry(entries, value);
   if (!e) fail(2, `没有条目「${value}」，先 search`);
+  if (fs.existsSync(path.join(QODER, 'plugins/installed_plugins_v2.json'))) {
+    const provider = require('./plugin-providers.cjs').activeProviders(QODER).get(e.id);
+    if (provider) {
+      console.log(e.id + ' 已由用户插件 ' + provider.plugin + ' 提供。若要改回本地副本，先停用插件再运行全量更新。');
+      return;
+    }
+  }
   if (!e.install || typeof e.install !== 'object' || Array.isArray(e.install)) {
     fail(2, '条目的 install 格式无效：请使用已修复的分享包索引');
   }

@@ -18,7 +18,7 @@ const PUBLIC_PATHS = [
   '.gitattributes', '.gitignore', 'VERSION', 'README.md', 'LICENSE', 'CHANGELOG.md',
   'INDEX.md', 'README-安装说明.md', 'Qoder-AI编码通用规则.md', 'Qoder-个人规则生成提示词.md',
   'SKILLS-清单.md', 'catalog.json', 'skills-manifest.json', 'qoder-memory-export-generic.tar.gz',
-  'install.cmd', 'skills', 'scripts', 'commands', 'agents', 'hooks', 'mcp', 'plugins',
+  'install.cmd', 'edition.json', 'skills', 'scripts', 'commands', 'agents', 'hooks', 'mcp', 'plugins',
 ];
 const PRIVATE_FILE = /(^|\/)(?:\.git|\.github|node_modules|logs?|backups|credentials(?:\.[^/]*)?|settings\.json|share-package\.json|capability-roots\.json|\.env(?:\.[^/]*)?|\.qoder-work-queue\.md|\.export-[^/]*|Thumbs\.db|desktop\.ini|\.DS_Store)(?:\/|$)|\.bak(?:[._-]|\d|$)|(?:~|\.tmp|\.swp|\.orig|\.log|\.pem|\.key)$/i;
 
@@ -190,14 +190,17 @@ function metadataFor(root, options = {}) {
     .replace(/(The core descriptions are |常驻描述占全部技能描述文本的 )\d+\.\d+%/g, (_, label) => label + percentage + '%')
     .replace(/catalog generated on \d{4}-\d{2}-\d{2}/g, 'catalog generated on ' + date)
     .replace(/截至 \d{4}-\d{2}-\d{2} 生成的目录/g, '截至 ' + date + ' 生成的目录');
-  if (version !== originalVersion) {
+  if (version !== originalVersion && !readme.includes('| ' + version + ' |')) {
     const highlights = releaseHighlights(readDoc('CHANGELOG.md'), version);
+    const editions = fs.existsSync(path.join(root, 'plugins/rules-edition.cjs'));
     let row = 0;
     readme = readme.split('\n').flatMap(line => {
       if (!line.startsWith('| ' + originalVersion + ' |')) return [line];
       const summary = highlights[row++];
       const url = 'https://github.com/liushikuan63/Qoder-Optimization/releases/';
-      return [`| ${version} | ${date} | ${summary} | [zip](${url}download/v${version}/${name}-${version}.zip) · [notes](${url}tag/v${version}) |`, line];
+      const archive = url + 'download/v' + version + '/' + name + '-' + version;
+      const rules = editions ? ' · [' + (row === 1 ? 'rules' : '规则版') + '](' + archive + '-rules.zip)' : '';
+      return ['| ' + version + ' | ' + date + ' | ' + summary + ' | [zip](' + archive + '.zip)' + rules + ' · [notes](' + url + 'tag/v' + version + ') |', line];
     }).join('\n');
   }
   const offlineUrl = 'https://github.com/liushikuan63/Qoder-Optimization/releases/download/v' + version + '/' + name + '-' + version + '-offline.zip';
@@ -215,7 +218,7 @@ function metadataFor(root, options = {}) {
     const aliases = entry.aliases.length ? '；合并入口：' + entry.aliases.map(alias => '`' + alias + '`').join('、') : '';
     return '- `' + entry.name + '`（' + (entry.tier === 'core' ? '常驻' : '按需') + '）—— ' + entry.description + aliases;
   });
-  const skillList = [`# ${name} - ${version} 技能清单`, '', `共 ${skills.length} 个源码随包技能：常驻 ${core.length} / 按需 ${skills.length - core.length}。机器可读版见 skills-manifest.json 与 catalog.json。`, '', '主安装器默认安装全部随包技能（`--skills-scope all`），核心技能常驻，其余进入按需库。只装基础能力和明确选择的条目时用 `--skills-scope base`。更新保留已有层级。', '', '- `design-taste-frontend` 的完整建站素材由同版本可选 `*-design-assets.zip` 提供；核心包保留规则、参考与脚本，安装与补装见 `README-安装说明.md`。v0.2.8 及以前的已发布包未拆分素材。', '', '## 源码随包', '', ...skillRows, '', exclusion >= 0 ? oldList.slice(exclusion).trimEnd() : '', ''].join('\n');
+  const skillList = [`# ${name} - ${version} 技能清单`, '', `共 ${skills.length} 个源码随包技能：常驻 ${core.length} / 按需 ${skills.length - core.length}。机器可读版见 skills-manifest.json 与 catalog.json。`, '', '完整版默认全量更新（`--skills-scope all`）。选中的领域由插件提供，规则依赖随工作流安装。未选领域保留已有本地技能。只装基础能力和明确选择的条目时用 `--skills-scope base`。更新保留已有层级。', '', '- `design-taste-frontend` 的完整建站素材由同版本可选 `*-design-assets.zip` 提供；核心包保留规则、参考与脚本，安装与补装见 `README-安装说明.md`。v0.2.8 及以前的已发布包未拆分素材。', '', '## 源码随包', '', ...skillRows, '', exclusion >= 0 ? oldList.slice(exclusion).trimEnd() : '', ''].join('\n');
   return { catalog, manifest, files: {
     VERSION: `v${version}\n${date}\n`,
     'README.md': readme,

@@ -145,11 +145,11 @@ const RULES = {
 };
 const START = '<!-- qoder-package-workflow:start -->';
 const END = '<!-- qoder-package-workflow:end -->';
-const blockFor = rel => START + '\n' + RULES[rel].trimEnd() + '\n' + END;
-function managedRule(bytes, rel, previousHash) {
+function managedRule(bytes, rel, previousHash, planningPlugin = false) {
   const text = bytes ? bytes.toString('utf8') : '';
   const start = text.indexOf(START), end = text.indexOf(END);
-  const block = blockFor(rel);
+  const rule = planningPlugin ? RULES[rel].replaceAll(' /clarify ', ' /qo-planning:clarify ') : RULES[rel];
+  const block = START + '\n' + rule.trimEnd() + '\n' + END;
   if (start < 0 && end < 0) return { bytes: Buffer.from(text + (text && !text.endsWith('\n') ? '\n' : '') + (text ? '\n' : '') + block + '\n'), hash: hash(block) };
   if (start < 0 || end < start || text.indexOf(START, start + 1) >= 0 || text.indexOf(END, end + 1) >= 0) throw new Error('分享包规则标记无效，保留供审阅：' + rel);
   const current = text.slice(start, end + END.length);
@@ -269,6 +269,12 @@ function health(client) {
   const issues = [];
   try { const roots = require('./capability-roots.cjs'); roots.readBindings(client); if (!roots.resolveTier(client, 'skills-library')) issues.push('CAPABILITY_LIBRARY_UNBOUND'); } catch { issues.push('CAPABILITY_ROOT_BINDING_INVALID'); }
   if (receipt.ready === false) issues.push('ACTIVATION_BLOCKED');
+  if (receipt.pluginProviders?.length) {
+    const active = require('./plugin-providers.cjs').activeProviders(client, receipt.pluginProviders);
+    for (const provider of receipt.pluginProviders) {
+      if (provider.components.some(id => active.get(id)?.plugin !== provider.id)) issues.push('PLUGIN_UNAVAILABLE:' + provider.id);
+    }
+  }
   for (const rel of Object.keys(RULES)) {
     const expected = receipt.managedRules?.[rel];
     if (typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected)) { issues.push('RULE_RECEIPT_MISSING:' + rel); continue; }

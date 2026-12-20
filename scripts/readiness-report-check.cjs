@@ -36,6 +36,10 @@ function resolveDefaultChecklist(base = path.join(__dirname, '..')) {
     const candidate = path.join(base, root, CHECKLIST_REL);
     if (fs.existsSync(candidate)) return candidate;
   }
+  if (fs.existsSync(path.join(base, 'plugins/installed_plugins_v2.json'))) {
+    const provider = require('./plugin-providers.cjs').activeProviders(base).get('skill:production-readiness-audit');
+    if (provider) return path.join(path.dirname(provider.file), 'references/checklist.md');
+  }
   // 两层都不存在时返回首选路径，由调用方按 ENOENT 明确报错，不静默兜底成空清单。
   return path.join(base, CHECKLIST_ROOTS[0], CHECKLIST_REL);
 }

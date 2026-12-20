@@ -13,6 +13,7 @@ const { isPublicFile } = require('./pack-share-extras.cjs');
 const { readResident } = require('./tier-skills.cjs');
 const { HOOKS, CORE_SKILLS, COMPLETE_IDS, RULES, managedRule, completeSettings, localHookTimeout } = require('./workflow-profile.cjs');
 const capabilityRoots = require('./capability-roots.cjs');
+const { activeProviders } = require('./plugin-providers.cjs');
 
 const BASE_IDS = [
   'script:rules-reminder.js', 'script:capability-advisor.cjs',
@@ -46,7 +47,15 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (!['--install', '--resident'].includes(arg) && seen.has(arg)) throw new Error('重复参数：' + arg);
     seen.add(arg);
-    if (flags.has(arg)) result[flags.get(arg)] = true;
+    if (arg === '--update-plugin') {
+      const file = argv[++i];
+      if (!file || file.startsWith('-') || !file.toLowerCase().endsWith('.zip')) throw new Error('--update-plugin 需要插件 ZIP 路径');
+      result.updatePlugin = path.resolve(file);
+    } else if (arg === '--plugins') {
+      const selection = argv[++i];
+      if (!/^(all|none|qo-[a-z0-9-]+(?:,qo-[a-z0-9-]+)*)$/.test(selection)) throw new Error('--plugins 需要 all、none 或逗号分隔的插件名');
+      result.plugins = selection;
+    } else if (flags.has(arg)) result[flags.get(arg)] = true;
     else if (values.has(arg)) {
       const value = argv[++i];
       if (!value || !value.trim() || value.startsWith('-')) throw new Error(arg + ' 需要明确值');
@@ -220,12 +229,60 @@ function readPreferences(file) {
   return data;
 }
 
+function packageEdition(root, catalog) {
+  const file = path.join(root, 'edition.json');
+  if (!fs.existsSync(file)) return 'source';
+  const { edition, version } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!['rules', 'full'].includes(edition) || version !== catalog.package.version) throw new Error('edition.json 与包目录不一致');
+  return edition;
+}
+
+// Rules distributions carry no plugin payloads. Keep active providers and
+// defer restoring non-rule commands until a full package can supply them.
+function existingPlugins(client, previous) {
+  const saved = previous.pluginProviders || [];
+  const restore = new Set(previous.pluginRestore || []);
+  const active = activeProviders(client, saved);
+  const providers = [], ids = new Set();
+  for (const row of saved) {
+    if (row.components.every(id => active.get(id)?.plugin === row.id)) {
+      providers.push(row);
+      for (const id of row.components) ids.add(id);
+    } else {
+      for (const id of row.restore || []) restore.add(id);
+    }
+  }
+  return { providers, ids, restore, candidates: [], archives: [] };
+}
+
+function verifyProviders(plan) {
+  if (plan.edition !== 'rules') return require('../plugins/handoff.cjs').verifyPlugins(plan);
+  const active = activeProviders(plan.client, plan.handoff.providers);
+  for (const row of plan.handoff.providers) {
+    if (row.components.some(id => active.get(id)?.plugin !== row.id)) throw new Error('接续插件在安装期间改变：' + row.id);
+  }
+}
+
 function prepare(options = {}) {
   const catalogFile = path.resolve(options.catalogFile || path.join(__dirname, '..', 'catalog.json'));
   const catalog = readCatalog(catalogFile), root = path.dirname(catalogFile);
+  const edition = packageEdition(root, catalog);
+  if (options.updatePlugin && (options.install?.length || options.resident?.length || options.plugins || options.profile ||
+      options.skillsScope || options.continuity || options.bindLibrary || options.previousCatalogFile || options.preferencesFile ||
+      options.workflowMode || options.kickoffResident !== undefined || options.responseStyle)) {
+    throw new Error('--update-plugin 只更新单个插件，请单独执行');
+  }
+  if (edition === 'rules') {
+    if (options.plugins || options.updatePlugin || options.profile === 'routing' || options.skillsScope || options.install?.length || options.resident?.length || options.continuity) {
+      throw new Error('规则版固定整套安装。选装、更新插件或其他组件请使用完整版。');
+    }
+    options = { ...options, profile: 'complete' };
+  } else if (edition === 'full' && !options.updatePlugin) {
+    options = { ...options, profile: options.profile || 'complete' };
+  }
   const client = path.resolve(options.client || clientRoot());
   const pointer = path.join(client, 'share-package.json'), settings = path.join(client, 'settings.json'), residentFile = path.join(client, 'skills-resident.json');
-  const plan = { catalogFile, catalogHash: digest(fs.readFileSync(catalogFile)), root, client, realClient: physical(client), items: [], changes: [], baseIds: BASE_IDS, diagnostics: [] };
+  const plan = { edition, catalogFile, catalogHash: digest(fs.readFileSync(catalogFile)), root, client, realClient: physical(client), items: [], changes: [], baseIds: BASE_IDS, diagnostics: [] };
   const bindingFile = path.join(client, capabilityRoots.FILE);
   plan.bindingBefore = snapshot(bindingFile); plan.bindingExpected = plan.bindingBefore; plan.bindingSnapshotReady = true;
   plan.bindings = options.bindLibrary ? capabilityRoots.bindLibrary(client, options.bindLibrary) : capabilityRoots.readBindings(client);
@@ -244,6 +301,9 @@ function prepare(options = {}) {
   }
   let previousActivation = {};
   const activationFile = path.join(client, 'package-activation.json');
+  plan.receiptBefore = snapshot(activationFile);
+  plan.settingsBefore = snapshot(settings);
+  plan.settingsBytes = fs.existsSync(settings) ? fs.readFileSync(settings) : null;
   if (fs.existsSync(activationFile)) {
     try { previousActivation = JSON.parse(fs.readFileSync(activationFile, 'utf8')); }
     catch { throw new Error('package-activation.json 无效，保留供核对'); }
@@ -254,6 +314,14 @@ function prepare(options = {}) {
   if (!['routing', 'complete'].includes(plan.profile)) throw new Error('未知安装 profile');
   if (previousActivation.profile === 'complete' && plan.profile === 'routing') throw new Error('已启用完整工作流；不能用 routing 隐式卸载已有保护');
   plan.baseIds = [...new Set([...BASE_IDS, ...(plan.profile === 'complete' ? COMPLETE_IDS : [])])];
+  if (edition === 'rules') {
+    const installer = new Set(['script:install-package.cjs', 'script:install-node.ps1']);
+    plan.baseIds = [...new Set([...plan.baseIds, ...catalog.entries.map(entry => entry.id).filter(id => !installer.has(id))])];
+  } else if (edition === 'full' && plan.profile === 'complete' && !options.updatePlugin) {
+    // The same rule references must resolve even with an empty plugin selection.
+    const { ruleEntries } = require('../plugins/rules-edition.cjs');
+    plan.baseIds = [...new Set([...plan.baseIds, ...ruleEntries])];
+  }
   plan.profileUpgradeAvailable = plan.profile === 'routing';
   const defaultPreferences = path.join(client, 'capability-preferences.json');
   let preferences = readPreferences(options.preferencesFile || (fs.existsSync(defaultPreferences) ? defaultPreferences : undefined));
@@ -318,27 +386,56 @@ function prepare(options = {}) {
     };
     ids.forEach(visit); return order;
   };
+  if (options.updatePlugin) {
+    plan.handoff = require('../plugins/handoff.cjs').singleUpdate(plan, previousActivation, options.updatePlugin, snapshot);
+    plan.originalReceipt = previousActivation;
+    plan.skillsScope = 'plugin';
+    plan.baseReady = true;
+    plan.baseBlocked = [];
+    plan.verifyTargets = [];
+    plan.stageDependencies = [];
+    plan.rules = [];
+    plan.hook = { state: 'KEEP', bytes: plan.settingsBytes };
+    plan.indexBefore = snapshot(path.join(client, 'skills-index.json'));
+    plan.catalogBefore = snapshot(path.join(client, 'SKILLS.md'));
+    plan.approvedSources = closure(['script:build-skills-index.cjs']).map(id => {
+      const sourceRel = entries.get(id).source;
+      const source = path.join(root, sourceRel);
+      return { id, source, sourceRel, sourceBefore: sourceSnapshot(source, sourceRel) };
+    });
+    return plan;
+  }
   const baseClosure = closure(plan.baseIds);
   plan.requiredIds = baseClosure;
-  // 分享包读取默认全量安装技能：安装范围只看包内是否随包发布，不再按本轮相关性
-  // 逐条挑选；未装项落按需库，由 skills-router/skill-load 按需检索。脚本、命令、
-  // agent 与 hook 是代码或接线，仍需 --install 明确选择。
+  // Resolve the provider before selecting local targets. Commands and agents
+  // return to disk only if previously installed or explicitly requested.
   plan.skillsScope = options.skillsScope || 'all';
+  // An empty selection is deliberate. Never replay a stale list of names
+  // after an uninstall. candidates() follows the live user registrations.
+  plan.hasPluginChoice = Array.isArray(previousActivation.pluginSelection) ||
+    previousActivation.edition === 'full' || Boolean(previousActivation.pluginProviders?.length);
+  if (edition === 'full' && plan.skillsScope === 'all' && !options.plugins) {
+    options = { ...options, plugins: plan.hasPluginChoice || options.promptPlugins ? 'none' : 'all' };
+  }
+  const handoff = edition === 'rules' ? null : require('../plugins/handoff.cjs');
+  plan.handoff = handoff ? handoff.candidates(plan, previousActivation, options, snapshot) : existingPlugins(client, previousActivation);
   let fullSkillIds = [], strandedSkills = [];
   if (plan.skillsScope === 'all') {
-    const candidates = catalog.entries.filter(entry => entry.category === 'skill' && entry.status === 'shipped' && entry.install?.mode === 'copy-skill');
+    const candidates = catalog.entries.filter(entry => entry.category === 'skill' && entry.status === 'shipped' &&
+      entry.install?.mode === 'copy-skill' && !plan.handoff.optionalSkills?.has(entry.id));
     fullSkillIds = candidates.filter(entry => fs.existsSync(path.join(root, entry.source))).map(entry => entry.id);
     strandedSkills = candidates.filter(entry => !fs.existsSync(path.join(root, entry.source))).map(entry => entry.id);
   }
-  const explicitClosure = closure([...plan.baseIds, ...(options.install || []), ...fullSkillIds]);
+  const restoring = plan.skillsScope === 'all' ? [...plan.handoff.restore].filter(id => entries.has(id)) : [];
+  const explicitClosure = closure([...plan.baseIds, ...(options.install || []), ...fullSkillIds, ...restoring]);
   // An exact install choice includes its necessary technical dependencies.
   // Preferences control suggestions, never veto that current choice; local
   // differences still go through the advisor's pristine-baseline checks.
   const { planCapabilities } = require('./capability-advisor.cjs');
   const prompt = explicitClosure.map(id => '安装 ' + id).join('；');
-  const advice = planCapabilities({ catalogFile, clientRoot: client, prompt, phase: 'install', preferences, bindings: plan.bindings, previousCatalogFile: options.previousCatalogFile || (typeof previous.catalog === 'string' ? path.resolve(client, previous.catalog) : undefined) });
+  const advice = planCapabilities({ catalogFile, clientRoot: client, prompt, phase: 'install', handoff: plan.handoff.ids, preferences, bindings: plan.bindings, previousCatalogFile: options.previousCatalogFile || (typeof previous.catalog === 'string' ? path.resolve(client, previous.catalog) : undefined) });
   plan.items = advice.items || [];
-  plan.diagnostics = advice.diagnostics || advice.warnings || [];
+  plan.diagnostics.push(...(advice.diagnostics || advice.warnings || []));
   try { if (!plan.bindings && fs.lstatSync(path.join(client, 'skills-library')).isSymbolicLink()) plan.diagnostics.push('BIND_LIBRARY_REQUIRED：按需库为未核验链接；先确认真实目标，再用 --bind-library <真实目录> 登记，不将未知当缺失。'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   if (strandedSkills.length) plan.diagnostics.push('FULL_SKILLS_SOURCE_MISSING：' + strandedSkills.length + ' 项随包技能在包内缺少目录，未纳入全量安装：' + strandedSkills.join(', '));
   const items = new Map(plan.items.map(item => [item.id || item.entry?.id, item]));
@@ -346,6 +443,12 @@ function prepare(options = {}) {
   const blocked = id => items.get(id)?.action === 'REVIEW_UPDATE' || items.get(id)?.present === null || (items.get(id)?.installedPaths?.length || 0) > 1;
   plan.baseBlocked = baseClosure.filter(blocked);
   plan.baseReady = plan.baseBlocked.length === 0;
+  if (!plan.baseReady && previousActivation.pluginProviders?.length) throw new Error('基础能力需先审阅，保留已有插件接续：' + plan.baseBlocked.join(', '));
+  if (edition === 'rules' && !plan.baseReady) throw new Error('规则版需整套更新，请先核对本地差异：' + plan.baseBlocked.join(', '));
+  const provided = handoff ? handoff.select(plan, items, options, snapshot) : plan.handoff.ids;
+  if (edition === 'rules') for (const id of provided) {
+    if (items.has(id)) Object.assign(items.get(id), { action: 'KEEP', reason: 'PLUGIN_PROVIDER', requiresConfirmation: false });
+  }
   if (plan.bindingBytes && !plan.baseReady) throw new Error('基础能力存在待审差异，暂不登记新目录绑定或写入迁移库：' + plan.baseBlocked.join(', '));
   const requested = new Set();
   for (const id of options.install || []) {
@@ -355,10 +458,12 @@ function prepare(options = {}) {
   for (const item of plan.items) if (item.action === 'UPDATE' && (plan.baseReady || !baseClosure.includes(item.id || item.entry.id))) requested.add(item.id || item.entry.id);
   if (plan.baseReady) plan.baseIds.forEach(id => requested.add(id));
   if (plan.skillsScope === 'all') fullSkillIds.forEach(id => requested.add(id));
+  if (plan.baseReady) for (const id of restoring) requested.add(id);
   const selected = new Set();
   const scopeHeld = [];
   const explicitChoice = id => plan.baseIds.includes(id) || (options.install || []).includes(id);
   for (const id of requested) {
+    if (provided.has(id)) continue;
     const needed = closure([id]);
     const conflicts = needed.filter(blocked);
     if (conflicts.length) {
@@ -376,7 +481,7 @@ function prepare(options = {}) {
   plan.acceptedInstallIds = [...new Set([...explicitClosure, ...plan.items.filter(item => item.action === 'UPDATE').map(item => item.id)])];
   plan.verifyTargets = [];
   for (const id of closure([...selected])) {
-    if (!selected.has(id)) continue;
+    if (!selected.has(id) || provided.has(id)) continue;
     const entry = entries.get(id), item = items.get(id);
     const target = targetFor(entry, client, item, resident);
     assertPath(plan, target);
@@ -406,8 +511,6 @@ function prepare(options = {}) {
     approvedSources.set(id, { id, source, sourceRel: entry.source, sourceBefore: sourceSnapshot(source, entry.source) });
   }
   plan.approvedSources = [...approvedSources.values()];
-  plan.settingsBefore = snapshot(settings);
-  plan.settingsBytes = fs.existsSync(settings) ? fs.readFileSync(settings) : null;
   plan.hook = settingsFor(plan.settingsBytes, path.join(client, 'scripts/rules-reminder.js'), options.workflowMode);
   plan.rules = [];
   if (plan.profile === 'complete') {
@@ -416,7 +519,7 @@ function prepare(options = {}) {
     for (const rel of Object.keys(RULES)) {
       const target = path.join(client, rel); assertPath(plan, target);
       const before = snapshot(target);
-      const rule = managedRule(before ? fs.readFileSync(target) : null, rel, previousActivation.managedRules?.[rel]);
+      const rule = managedRule(before ? fs.readFileSync(target) : null, rel, previousActivation.managedRules?.[rel], provided.has('command:clarify'));
       plan.rules.push({ rel, target, before, ...rule });
     }
   }
@@ -424,7 +527,6 @@ function prepare(options = {}) {
   plan.pointerValue = { ...previous, catalog: catalogFile, ...(typeof previous.catalog === 'string' && previous.catalog !== catalogFile ? { previous_catalog: previous.catalog } : {}), registered_at: new Date().toISOString().slice(0, 10) };
   plan.indexBefore = snapshot(path.join(client, 'skills-index.json'));
   plan.catalogBefore = snapshot(path.join(client, 'SKILLS.md'));
-  plan.receiptBefore = snapshot(path.join(client, 'package-activation.json'));
   return plan;
 }
 
@@ -462,6 +564,10 @@ function restoreExclusive(source, target) {
 
 function apply(plan, options = {}) {
   if (!options.yes || options.dryRun) return withPending({ status: 'DRY_RUN', ready: false, plan });
+  if (plan.update && !plan.handoff.candidates[0].install) {
+    verifyProviders(plan);
+    return withPending({ status: 'UP_TO_DATE', ready: true, receipt: plan.originalReceipt, plan });
+  }
   if (digest(fs.readFileSync(plan.catalogFile)) !== plan.catalogHash) throw new Error('包目录在规划后已变化');
   if (!plan.clientIdentity) {
     if (fs.existsSync(plan.client)) throw new Error('客户端目录在规划后被创建');
@@ -510,7 +616,7 @@ function apply(plan, options = {}) {
       assertPath(plan, item.target);
       if (item.remove && snapshot(item.target)) throw new Error('已归档技能在事务期间重新出现：' + item.id);
       if (item.remove && !same(snapshot(item.backup), item.before)) throw new Error('已归档技能在事务期间改变：' + item.id);
-      if (item.remove && (!capabilityRoots.ordinaryWithin(plan.client, item.mergedPrimary, false, plan.bindings)
+      if (item.mergedPrimary && (!capabilityRoots.ordinaryWithin(plan.client, item.mergedPrimary, false, plan.bindings)
         || !capabilityRoots.ordinaryWithin(plan.client, path.join(item.mergedReference, 'SKILL.md'), false, plan.bindings)
         || !require(path.join(frozenPackage, 'scripts/prune-merged-skills.cjs')).sameContents(item.backup, item.mergedReference))) {
         throw new Error('合并引用副本在归档后改变：' + item.id);
@@ -529,12 +635,14 @@ function apply(plan, options = {}) {
     mkdirParents(path.dirname(dir)); assertPath(plan, path.join(dir, 'placeholder'));
     fs.mkdirSync(dir); const stat = fs.lstatSync(dir); createdParents.push({ file: dir, ino: stat.ino, dev: stat.dev });
   };
-  const publish = item => {
+  const publish = (item, archiveBatch = false) => {
     // Check every source and every staged payload before each publication.
     // A source changed just for the child copy and then restored is caught by
     // the content proof of the staged bytes, not merely a final source read.
-    verifySources(); verifyFrozen(); verifyStaged();
-    verifyPublished();
+    if (!archiveBatch) {
+      verifySources(); verifyFrozen(); verifyStaged();
+      verifyPublished();
+    } else verifyStages();
     assertPath(plan, item.target);
     if (!same(snapshot(item.target), item.before)) throw new Error('安装目标在规划后改变：' + (item.id || item.target));
     mkdirParents(path.dirname(item.target));
@@ -548,13 +656,16 @@ function apply(plan, options = {}) {
       if (item.id === 'metadata:capability-roots') plan.bindingExpected = null;
       capabilityRoots.assertDirectory(item.operationStage, stageTokens.get(item.operationStage));
       if (!same(snapshot(item.backup), item.before)) throw new Error('目标在发布时发生并发改变：' + (item.id || item.target));
+      if (item.originalDigest && require('./capability-advisor.cjs').treeDigest(item.backup) !== item.originalDigest) {
+        throw new Error('插件归档与已核验的旧包内容不一致：' + item.id);
+      }
     }
     assertPath(plan, item.target);
     try {
-      if (item.remove) {
+      if (item.mergedReference) {
         const prune = require(path.join(frozenPackage, 'scripts/prune-merged-skills.cjs'));
         if (!prune.sameContents(item.backup, item.mergedReference)) throw new Error('合并清理发现本地差异，旧技能将恢复：' + item.id);
-      } else createExclusive(item.staged, item.target, item.owned);
+      } else if (!item.remove) createExclusive(item.staged, item.target, item.owned);
     }
     finally {
       if (item.id === 'metadata:capability-roots') {
@@ -619,22 +730,42 @@ function apply(plan, options = {}) {
         assertPath(plan, item.target);
         if (!same(snapshot(item.target), item.before)) throw new Error('基础路由在安装期间改变：' + item.id);
       }
-      const prune = require(path.join(frozenPackage, 'scripts/prune-merged-skills.cjs'));
-      const stale = prune.plan(plan.client);
-      for (const candidate of stale.candidates) {
-        const target = path.join(plan.client, candidate.tier, candidate.member);
-        const mergedReference = path.join(plan.client, candidate.tier, candidate.primary, 'references', candidate.member);
-        const mergedPrimary = path.join(plan.client, candidate.tier, candidate.primary, 'SKILL.md');
-        publish({ id: 'merged:' + candidate.member, target, before: snapshot(target), remove: true, mergedReference, mergedPrimary });
+      if (plan.handoff.candidates.some(item => item.install)) require('../plugins/handoff.cjs').stagePlugins(plan, stage, publish);
+      const publishSettings = () => {
+        const target = path.join(plan.client, 'settings.json');
+        if (plan.hook.state === 'KEEP') {
+          if (!same(snapshot(target), plan.settingsBefore)) throw new Error('既有hook配置在安装期间改变');
+          return;
+        }
+        const file = path.join(stage, 'settings.json');
+        fs.writeFileSync(file, plan.hook.bytes, { flag: 'wx', mode: 0o600 });
+        publish({ id: 'metadata:settings', target, before: plan.settingsBefore, staged: file });
+      };
+      const enablingPlugins = plan.handoff.candidates.some(item => item.install);
+      if (enablingPlugins) publishSettings();
+      verifyProviders(plan);
+      // Only move verified originals after the replacement is discoverable.
+      // Each rename checks the exact target before and after, and the complete
+      // set of sources, backups and providers is rechecked before commit.
+      for (const item of plan.handoff.archives) publish(item, true);
+      if (!plan.update) {
+        const prune = require(path.join(frozenPackage, 'scripts/prune-merged-skills.cjs'));
+        const stale = prune.plan(plan.client);
+        for (const candidate of stale.candidates) {
+          const target = path.join(plan.client, candidate.tier, candidate.member);
+          const mergedReference = path.join(plan.client, candidate.tier, candidate.primary, 'references', candidate.member);
+          const mergedPrimary = path.join(plan.client, candidate.tier, candidate.primary, 'SKILL.md');
+          publish({ id: 'merged:' + candidate.member, target, before: snapshot(target), remove: true, mergedReference, mergedPrimary });
+        }
+        mergedCleanup = { archived: stale.candidates.map(item => item.tier + '/' + item.member), archive: stage, skipped: stale.skipped };
       }
-      mergedCleanup = { archived: stale.candidates.map(item => item.tier + '/' + item.member), archive: stage, skipped: stale.skipped };
       // Collect only after merged members are archived, with both views in this transaction.
       const index = path.join(stage, 'skills-index.json');
       const catalog = path.join(stage, 'SKILLS.md');
       // Both views must describe the same collected tiers and share rollback.
-      const code = "const fs=require('node:fs'),b=require(process.argv[1]);const entries=b.collectSkills();fs.writeFileSync(process.argv[2],JSON.stringify({generated_at:new Date().toISOString(),count:entries.length,entries,diagnostics:entries.diagnostics||[]},null,1),{flag:'wx',mode:0o600});fs.writeFileSync(process.argv[3],b.renderCatalog(entries),{flag:'wx',mode:0o600});";
+      const code = "const fs=require('node:fs'),b=require(process.argv[1]);const entries=b.collectSkills(undefined,{pluginProviders:JSON.parse(fs.readFileSync(0,'utf8'))});fs.writeFileSync(process.argv[2],JSON.stringify({generated_at:new Date().toISOString(),count:entries.length,entries,diagnostics:entries.diagnostics||[]},null,1),{flag:'wx',mode:0o600});fs.writeFileSync(process.argv[3],b.renderCatalog(entries),{flag:'wx',mode:0o600});";
       verifySources(); verifyFrozen();
-      const result = spawnSync(process.execPath, ['-e', code, path.join(frozenPackage, 'scripts/build-skills-index.cjs'), index, catalog], { env: { ...process.env, QODER_HOME: plan.client }, encoding: 'utf8', timeout: 60000 });
+      const result = spawnSync(process.execPath, ['-e', code, path.join(frozenPackage, 'scripts/build-skills-index.cjs'), index, catalog], { input: JSON.stringify(plan.handoff.providers), env: { ...process.env, QODER_HOME: plan.client }, encoding: 'utf8', timeout: 60000 });
       if (result.status !== 0) throw new Error('真实客户端技能索引生成失败：' + String(result.stderr || '').slice(0, 200));
       publish({ id: 'metadata:skills-index', target: path.join(plan.client, 'skills-index.json'), before: plan.indexBefore, staged: index });
       publish({ id: 'metadata:skills-catalog', target: path.join(plan.client, 'SKILLS.md'), before: plan.catalogBefore, staged: catalog });
@@ -643,12 +774,9 @@ function apply(plan, options = {}) {
         fs.writeFileSync(file, rule.bytes, { flag: 'wx', mode: 0o600 });
         publish({ id: 'metadata:' + rule.rel, target: rule.target, before: rule.before, staged: file });
       }
-      if (plan.hook.state !== 'KEEP') {
-        const file = path.join(stage, 'settings.json'); fs.writeFileSync(file, plan.hook.bytes, { flag: 'wx', mode: 0o600 });
-        publish({ id: 'metadata:settings', target: path.join(plan.client, 'settings.json'), before: plan.settingsBefore, staged: file });
-      } else if (!same(snapshot(path.join(plan.client, 'settings.json')), plan.settingsBefore)) throw new Error('既有hook配置在安装期间改变');
+      if (!enablingPlugins) publishSettings();
     }
-    if (plan.baseReady) {
+    if (plan.baseReady && !plan.update) {
       const pointer = path.join(stage, 'share-package.json'); fs.writeFileSync(pointer, JSON.stringify(plan.pointerValue, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
       publish({ id: 'metadata:share-package', target: path.join(plan.client, 'share-package.json'), before: plan.pointerBefore, staged: pointer });
     }
@@ -667,10 +795,21 @@ function apply(plan, options = {}) {
       fs.writeFileSync(file, plan.responseStyleBytes, { flag: 'wx', mode: 0o600 });
       publish({ id: 'metadata:response-style', target: plan.responseStyleFile, before: plan.responseStyleBefore, staged: file });
     }
-    const receipt = { schema: 1, installedAt: new Date().toISOString(), catalog: plan.catalogFile, catalogSha256: plan.catalogHash, ready: plan.baseReady, kickoffResident: plan.kickoffResident, hook: plan.baseReady ? plan.hook.state : 'BLOCKED', ...(plan.baseReady ? { profile: plan.profile, managedRules: Object.fromEntries(plan.rules.map(rule => [rule.rel, rule.hash])), requiredFiles: [...plan.changes, ...plan.verifyTargets].filter(item => plan.requiredIds.includes(item.id)).map(item => path.relative(plan.client, path.join(item.target, item.entry?.category === 'skill' || item.id.startsWith('skill:') ? 'SKILL.md' : '')).split(path.sep).join('/')) } : plan.previousActivation), baseBlocked: plan.baseBlocked, installedIds: plan.changes.map(item => item.id), recoveryDirectory: stage, externalRecoveryDirectories: externalStages };
+    const receipt = plan.update
+      ? { ...plan.originalReceipt, pluginUpdatedAt: new Date().toISOString(), recoveryDirectory: stage }
+      : { schema: 1, installedAt: new Date().toISOString(), catalog: plan.catalogFile, catalogSha256: plan.catalogHash, ready: plan.baseReady, kickoffResident: plan.kickoffResident, hook: plan.baseReady ? plan.hook.state : 'BLOCKED', ...(plan.baseReady ? { profile: plan.profile, managedRules: Object.fromEntries(plan.rules.map(rule => [rule.rel, rule.hash])), requiredFiles: [...plan.changes, ...plan.verifyTargets].filter(item => plan.requiredIds.includes(item.id)).map(item => path.relative(plan.client, path.join(item.target, item.entry?.category === 'skill' || item.id.startsWith('skill:') ? 'SKILL.md' : '')).split(path.sep).join('/')) } : plan.previousActivation), baseBlocked: plan.baseBlocked, installedIds: plan.changes.map(item => item.id), recoveryDirectory: stage, externalRecoveryDirectories: externalStages };
+    if (!plan.update && plan.edition !== 'source') receipt.edition = plan.edition;
+    if (plan.handoff.providers.length) receipt.pluginProviders = plan.handoff.providers;
+    if (plan.hasPluginChoice || plan.edition === 'full' || plan.handoff.providers.length) {
+      receipt.pluginSelection = plan.handoff.providers.map(row => row.id.split('@')[0]);
+    }
+    const localIds = new Set([...plan.changes, ...plan.verifyTargets].map(item => item.id));
+    const pendingRestore = [...plan.handoff.restore].filter(id => !localIds.has(id));
+    if (pendingRestore.length) receipt.pluginRestore = pendingRestore;
     const receiptFile = path.join(stage, 'package-activation.json'); fs.writeFileSync(receiptFile, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
     publish({ id: 'metadata:activation', target: path.join(plan.client, 'package-activation.json'), before: plan.receiptBefore, staged: receiptFile });
     verifyPublished();
+    verifyProviders(plan);
     // Retain the original target mapping even on success: anonymous prior-N
     // directories may live on a separately bound library volume.
     const backups = applied.filter(item => item.moved).map(item => ({ id: item.id, target: item.target, backup: item.backup }));
@@ -716,19 +855,45 @@ function apply(plan, options = {}) {
   }
 }
 
+function skillChanges(plan) {
+  const count = tier => plan.changes.filter(item => item.tier === tier).length;
+  return '本地新增或更新技能，常驻 ' + count('core') + ' 项，按需 ' + count('library') + ' 项';
+}
+
 function printSummary(result) {
   const plan = result.plan;
+  if (plan.update) {
+    const { id, from, to, sha256 } = plan.update;
+    console.log('客户端 ' + plan.client + '，单独更新 ' + id + ' ' + from + ' → ' + to + '，' + result.status);
+    console.log('ZIP SHA256 ' + sha256);
+    if (result.recoveryDirectory) console.log('事务备份 ' + result.recoveryDirectory);
+    return;
+  }
   const pendingItems = result.pendingItems || withPending(result).pendingItems;
   console.log('Qoder-Optimization 包能力核对：' + plan.catalogFile);
   console.log('客户端：' + plan.client + '；工作流：' + plan.profile + '；状态：' + result.status);
   console.log('技能安装范围：' + (plan.skillsScope === 'all'
-    ? 'all（包内全部随包技能都安装；未装项进按需库，由 skills-router/skill-load 按需引用，脚本/命令/agent/hook 仍需明确选择）'
+    ? 'all（全量更新，接续的入口由用户插件提供，其他技能按原有层级安装或更新）'
     : 'base（只装工作流基础能力与 --install 明确选择，其余保持逐条询问）'));
+  console.log(skillChanges(plan));
   if (plan.bindings) console.log('按需库真实目录：' + plan.bindings.library.real + '；绑定：' + (plan.bindingBytes ? '本次明确登记' : '保留已有登记'));
   console.log('开工提示卡：' + (plan.kickoffResident ? '常驻（自动注入开工确认并启用 R16/R17）' : '已关闭（不自动触发；--kickoff-resident yes 可恢复）') + '；配置：' + plan.kickoffFile);
   const styleLabel = plan.responseStyle === 'terminology' ? '术语优先' : plan.responseStyle === 'plain' ? '白话为主' : '未设置（安装时询问）';
   console.log('回复风格：' + styleLabel + '；配置：' + plan.responseStyleFile);
   for (const diagnostic of plan.diagnostics) console.log('NOTE: ' + diagnostic);
+  if (plan.handoff.providers.length) {
+    const components = plan.handoff.providers.flatMap(row => row.components);
+    const count = type => components.filter(id => id.startsWith(type + ':')).length;
+    console.log('用户级插件接续 ' + plan.handoff.providers.length + ' 个，提供技能 ' + count('skill') + ' 项、命令 ' + count('command') + ' 项、代理 ' + count('agent') + ' 项。');
+    for (const { provider, install } of plan.handoff.candidates) {
+      console.log('  ' + (install ? '安装或更新 ' : '沿用 ') + provider.id + ' ' + provider.version + ' → ' + provider.components.join(', '));
+    }
+    console.log('本地原件移入事务备份 ' + plan.handoff.archives.length + ' 项。');
+    for (const item of plan.handoff.archives) console.log('  归档 ' + item.target);
+    if (components.includes('command:clarify')) {
+      console.log('澄清命令改用 /qo-planning:clarify 和 /qo-planning:grill-me。');
+    }
+  }
   if (plan.profileUpgradeAvailable) console.log('完整工作流尚未启用；--profile complete 可安装公开通用规则、' + CORE_SKILLS.length + '个核心技能与' + (HOOKS.length + 1) + '条hook，不含账号/私有BYOK守护。');
   if (result.receipt?.installedIds?.length) console.log('APPLIED: ' + result.receipt.installedIds.join(', '));
   for (const action of ['UPDATE', 'ASK_INSTALL', 'REVIEW_UPDATE', 'KEEP', 'SKIP']) {
@@ -741,7 +906,7 @@ function printSummary(result) {
     if (listed.length < items.length) console.log('  …另 ' + (items.length - listed.length) + ' 项同范围（明细见 --json 的 items）');
   }
   if (result.status === 'DRY_RUN') console.log(plan.skillsScope === 'all'
-    ? '未写盘；--yes 安装上述工作流基础能力、更新有旧包基线的已有能力，并全量安装包内随包技能到按需库（脚本/命令/agent/hook 仍需 --install <exact-id> 明确选择）。'
+    ? '预览完成。--yes 执行上述工作流、技能更新和已列出的插件接续，需审阅的本地差异将保留。'
     : '未写盘；--yes 接受上述工作流基础能力与有旧包基线的 UPDATE。新可选能力只在 --install <exact-id> 明确选择后安装。');
   if (!plan.baseReady) console.log('基础路由因本地差异未接线：' + plan.baseBlocked.join(', '));
   // 只在确有本地余量差异时多印一行；无差异时输出与改动前逐字节相同（模式隔离）。
@@ -769,34 +934,59 @@ function printStatus(options) {
     installedAt: activation.installedAt || null,
     profile: activation.profile || null,
     ready: activation.ready === undefined ? null : activation.ready,
+    pluginProviders: (activation.pluginProviders || []).map(({ id, version, components }) => ({ id, version, components })),
     hook: activation.hook || null,
     kickoff: { resident, inject, enforce, receiptResident: activation.kickoffResident === undefined ? null : activation.kickoffResident, configured: Boolean(pref), file: path.join(client, 'kickoff-preference.json') },
     responseStyle: { style: responseStyle, configured: Boolean(responseStyle), file: path.join(client, 'response-style.json') },
   };
   if (options.json) console.log(JSON.stringify(status, null, 2));
   else console.log('客户端：' + client + '\n安装：' + (status.installedAt || '未记录') + '（' + (status.profile || '未知') + '，ready=' + status.ready + '）\n开工提示卡：' + (resident ? '常驻' : '已关闭') + '（inject=' + inject + '，enforce=' + enforce + '）\n回复风格：' + (responseStyle === 'terminology' ? '术语优先' : responseStyle === 'plain' ? '白话为主' : '未设置') + '\n配置：' + status.kickoff.file);
+  if (!options.json && status.pluginProviders.length) console.log('上次接续的用户插件：' + status.pluginProviders.map(row => row.id).join(', '));
   return 0;
+}
+
+async function choosePlugins(rl, plan) {
+  const domains = JSON.parse(fs.readFileSync(path.join(plan.root, 'plugins/domains.json'), 'utf8'));
+  console.log('目标客户端 ' + plan.client);
+  console.log('按领域切换为用户插件需要 qodercli。回车沿用现有安装方式。');
+  for (const plugin of domains.plugins) console.log('  ' + plugin.name + '  ' + plugin.description.split(' · ')[0]);
+  const choice = await rl.question('选装插件（多个用逗号分开，如 qo-java,qo-api，全部填 all，默认回车） ');
+  return choice.trim().replace(/\s*[,，]\s*/g, ',');
 }
 
 async function main(argv) {
   const options = parseArgs(argv);
   if (options.help) {
-    console.log('用法：node scripts/install-package.cjs [--yes] [--dry-run] [--client-root <目录>] [--catalog <catalog.json>] [--install <exact-id>] [--resident <exact-id>] [--skills-scope all|base] [--kickoff-resident yes|no] [--response-style plain|terminology] [--preferences <json>] [--workflow-mode route|model] [--bind-library <已有真实目录>] [--continuity] [--no-auto-bind] [--json]\n默认只核对；新装默认 complete（' + CORE_SKILLS.length + '公开核心技能/规则/' + (HOOKS.length + 1) + '条exec hook），已有登记保留 routing；--profile complete|routing 明确选择，--previous-catalog <可信旧catalog> 指定可追溯旧源。--yes 安装所选工作流基础能力并更新与旧包一致的已安装条目。技能默认按 --skills-scope all 全量安装：包内每个随包技能都装入按需库，由 skills-router/skill-load 按需引用，不再逐条挑选；--skills-scope base 回到只装基础能力与 --install 明确选择的旧路径。脚本、命令、agent 与 hook 属代码/接线，任何范围下都只装基础能力与明确选择项；本地有差异（REVIEW_UPDATE）只报告，不覆盖。所选技能默认进按需库；交互运行会询问是否常驻，非交互用 --resident 选择常驻（需与 --install 同时给出）。已安装技能换层请用 tier-skills --promote。--workflow-mode 显式切换已有 rules-reminder 接线；省略时新装默认 model、已有选择保留。--kickoff-resident 决定是否常驻开工提示卡：交互安装会问一次（默认沿用现状），非交互用 yes/no 显式写入；选 no 后不再自动注入开工确认，也不启用 R16/R17。--response-style 决定回复风格：plain 为白话为主（推荐），terminology 为术语优先；写入 <客户端>/response-style.json，由 rules-reminder 每轮注入。接续存储仅在 --continuity 单独同意时调用旧安装器。--status 只读查看安装回执与开工提示卡偏好（可与 --json 同用）。');
+    console.log('规则版整套安装。完整版首次交互推荐组合，首次非交互默认全选，之后沿用启用的选择。--plugins none 不新增。单独更新用 --update-plugin <插件.zip>，先 --dry-run 查看，再 --yes 应用。');
+    console.log('全量安装时用 --plugins qo-java,qo-data 或 --plugins all 接续用户级插件。--dry-run 核对来源，--yes 安装并备份旧入口。以后全量更新自动识别启用的同包插件，停用或卸载后恢复原有入口。');
+    console.log('用法：node scripts/install-package.cjs [--yes] [--dry-run] [--client-root <目录>] [--catalog <catalog.json>] [--install <exact-id>] [--resident <exact-id>] [--skills-scope all|base] [--plugins all|none|qo-java,qo-api] [--update-plugin <插件.zip>] [--kickoff-resident yes|no] [--response-style plain|terminology] [--preferences <json>] [--workflow-mode route|model] [--bind-library <已有真实目录>] [--continuity] [--no-auto-bind] [--json]\n默认只核对；新装默认 complete（' + CORE_SKILLS.length + '公开核心技能/规则/' + (HOOKS.length + 1) + '条exec hook），已有登记保留 routing；--profile complete|routing 明确选择，--previous-catalog <可信旧catalog> 指定可追溯旧源。--yes 安装所选工作流基础能力并更新与旧包一致的已安装条目。技能默认按 --skills-scope all 全量安装：已接续的技能从启用的用户插件加载，完整版未选领域只维护原有入口和规则依赖；--skills-scope base 回到只装基础能力与 --install 明确选择的旧路径。插件可带命令和 agent，基础工作流和插件之外的可选脚本、命令、agent 与 hook 需明确选择；本地有差异（REVIEW_UPDATE）只报告，不覆盖。所选技能默认进按需库；交互运行会询问是否常驻，非交互用 --resident 选择常驻（需与 --install 同时给出）。已安装技能换层请用 tier-skills --promote。--workflow-mode 显式切换已有 rules-reminder 接线；省略时新装默认 model、已有选择保留。--kickoff-resident 决定是否常驻开工提示卡：交互安装会问一次（默认沿用现状），非交互用 yes/no 显式写入；选 no 后不再自动注入开工确认，也不启用 R16/R17。--response-style 决定回复风格：plain 为白话为主（推荐），terminology 为术语优先；写入 <客户端>/response-style.json，由 rules-reminder 每轮注入。接续存储仅在 --continuity 单独同意时调用旧安装器。--status 只读查看安装回执与开工提示卡偏好（可与 --json 同用）。');
     return 0;
   }
   if (options.skip) { console.log('已跳过，未修改任何文件。'); return 0; }
   if (options.status) return printStatus(options);
   assertNodeVersion();
-  let plan = prepare(options);
-  if (!options.yes && !options.dryRun && !options.nonInteractive && process.stdin.isTTY && process.stdout.isTTY) {
-    printSummary({ status: 'DRY_RUN', plan });
+  const interactive = !options.yes && !options.dryRun && !options.nonInteractive && process.stdin.isTTY && process.stdout.isTTY;
+  const promptPlugins = interactive && !options.plugins && !options.updatePlugin && options.skillsScope !== 'base';
+  let plan = prepare({ ...options, promptPlugins });
+  if (interactive) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     try {
-      const scopeSkills = plan.skillsScope === 'all' ? plan.changes.filter(item => item.entry.category === 'skill').length : 0;
-      const question = '安装 ' + plan.profile + ' 工作流基础能力、更新有安全旧包基线的已有能力'
-        + (scopeSkills ? '，并全量安装 ' + scopeSkills + ' 项随包技能到按需库' : '') + '？[y/N] ';
+      if (plan.edition === 'full' && promptPlugins) {
+        options.plugins = await require('../plugins/choose.cjs').choosePlugins(rl, plan);
+        plan = prepare(options);
+      } else if (plan.edition === 'source' && (!argv.length || (argv.length === 2 && options.client))) {
+        const selection = await choosePlugins(rl, plan);
+        if (selection) {
+          options.plugins = selection;
+          plan = prepare(options);
+        }
+      }
+      printSummary({ status: 'DRY_RUN', plan });
+      const question = plan.update ? '单独更新 ' + plan.update.id + ' 到 ' + plan.update.to + '？[y/N] ' : '安装 ' + plan.profile + ' 工作流，' + skillChanges(plan)
+        + (plan.handoff.providers.length ? '，由 ' + plan.handoff.providers.length + ' 个用户插件提供对应入口，归档 ' + plan.handoff.archives.length + ' 个旧副本' : '')
+        + '？[y/N] ';
       options.yes = /^(?:y|yes|是|同意)$/i.test((await rl.question(question)).trim());
-      if (options.yes) {
+      if (options.yes && !plan.update) {
         // Updating a skill keeps its installed tier, including design add-ons.
         const selected = new Set(options.install);
         const newSkills = plan.items
@@ -827,7 +1017,7 @@ async function main(argv) {
   if (!options.json && result.mergedCleanup?.archived.length) {
     console.log('同域合并：已归档 ' + result.mergedCleanup.archived.length + ' 个相同旧技能；事务恢复目录：' + result.mergedCleanup.archive);
   }
-  if (options.yes && options.kickoffResident === undefined && !options.dryRun && !options.json) {
+  if (!plan.update && options.yes && options.kickoffResident === undefined && !options.dryRun && !options.json) {
     console.log('开工提示卡：沿用现状（' + (plan.kickoffResident ? '常驻' : '已关闭') + '）；变更用 --kickoff-resident yes|no。');
   }
   let continuityExit = 0;
@@ -842,6 +1032,10 @@ async function main(argv) {
     // Existing settings may contain credentials; never serialize the private
     // snapshots or merged settings bytes held by the transaction plan.
     const publicPlan = { catalogFile: plan.catalogFile, client: plan.client, profile: plan.profile, skillsScope: plan.skillsScope, kickoffResident: plan.kickoffResident, kickoffPreferenceChanged: Boolean(plan.kickoffBytes), profileUpgradeAvailable: plan.profileUpgradeAvailable, libraryBinding: plan.bindings ? { realDirectory: plan.bindings.library.real, changes: Boolean(plan.bindingBytes) } : null, baseReady: plan.baseReady, baseBlocked: plan.baseBlocked, diagnostics: plan.diagnostics, changes: plan.changes.map(item => ({ id: item.id, target: item.target, update: Boolean(item.before) })), items: plan.items.map(({ id, action, reason, present, installedPaths }) => ({ id, action, reason, present, installedPaths })) };
+    publicPlan.edition = plan.edition;
+    if (plan.update) publicPlan.update = plan.update;
+    publicPlan.pluginProviders = plan.handoff.providers.map(provider => ({ ...provider, install: plan.handoff.candidates.some(item => item.provider === provider && item.install) }));
+    publicPlan.pluginArchives = plan.handoff.archives.map(({ id, target }) => ({ id, target }));
     console.log(JSON.stringify({ ...result, nextAction: result.pendingItems.length ? 'ASK_INSTALL_OR_UPDATE' : null, plan: publicPlan }));
   } else printSummary(result);
   if (continuityExit !== 0) { if (!options.json) console.error('基础包结果已保留；可选 continuity 未完成。'); return continuityExit; }

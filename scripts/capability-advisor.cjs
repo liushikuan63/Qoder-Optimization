@@ -204,7 +204,7 @@ function localSkillEntries(clientDir, catalog, bindings) {
   const catalogNames = new Set(catalog.entries.map(entry => String(entry.name).toLowerCase()));
   const seen = new Set();
   return entries.filter(entry => {
-    if (!entry || typeof entry.name !== 'string' || entry.tier !== 'library') return false;
+    if (!entry || typeof entry.name !== 'string' || !['library', 'plugin'].includes(entry.tier)) return false;
     if (catalogNames.has(entry.name.toLowerCase())) return false;
     if (typeof entry.path !== 'string' || !ordinaryWithin(clientDir, entry.path, false, bindings)) return false;
     const key = entry.name.toLowerCase();
@@ -337,6 +337,7 @@ function planCapabilities(options = {}) {
   if (new Set(catalog.entries.map(entry => entry.id)).size !== catalog.entries.length) fail('INVALID_CATALOG', 'duplicate catalog capability IDs');
   const prefs = loadPreferences(clientDir, options.preferences), previous = previousCatalog(clientDir, options.previousCatalogFile);
   const routeText = taskRouteText(prompt), discussion = discussionOnly(routeText);
+  const providers = phase === 'task' ? require('./build-skills-index.cjs').pluginEntries(clientDir) : null;
   const planned = [];
   if (hasCatalog) catalog.entries.forEach((entry, index) => {
     const intent = intentFor(prompt, entry), requested = intent === 'use' || intent === 'install';
@@ -346,7 +347,7 @@ function planCapabilities(options = {}) {
     const preferred = prefs.preferredIds.includes(text(entry.id)) || prefs.preferredKeywords.some(keyword => termMatches(metadata, keyword));
     const excluded = prefs.excludedIds.includes(text(entry.id)) || prefs.excludedKeywords.some(keyword => termMatches(metadata, keyword));
     const generic = entry.tier === 'core' || entry.install?.tier === 'core' || GENERIC.has(entry.id);
-    const presence = localPresence(entry, root, clientDir, options.bindings), installedPaths = presence.installedPaths || [];
+    const presence = localPresence(entry, root, clientDir, options.bindings, providers), installedPaths = presence.installedPaths || [];
     const installedPath = installedPaths[0] || null;
     const output = {
       id: entry.id, name: entry.name, category: entry.category, action: 'SKIP', reason: 'NOT_APPLICABLE',
@@ -377,6 +378,10 @@ function planCapabilities(options = {}) {
       else decide('KEEP', 'ALREADY_CURRENT');
     } else if (presence.present === false && (generic || preferred || requested)) decide('ASK_INSTALL', requested ? 'CURRENT_EXPLICIT_REQUEST' : preferred ? 'PREFERRED_MISSING_CAPABILITY' : 'GENERIC_MISSING_CAPABILITY');
     else decide('SKIP', presence.present === false ? 'SPECIALIZED_NOT_PREFERRED' : 'LOCAL_STATE_UNVERIFIED');
+    if (presence.plugin) output.plugin = presence.plugin;
+    if (phase === 'install' && presence.present && options.handoff?.has(entry.id) && !output.baseline.verified) {
+      output.baseline = baselineFor(entry, installedPaths, previous, clientDir, options.bindings);
+    }
     output.requiresConfirmation = ['ASK_INSTALL', 'ASK_USE', 'REVIEW_UPDATE'].includes(output.action) || (phase === 'task' && output.action === 'UPDATE');
     planned.push({ output, score: score + (requested ? 1000 : 0) + (preferred ? 3 : 0), index });
   });
@@ -658,5 +663,5 @@ function main(argv) {
   }
 }
 
-module.exports = { planCapabilities, createWorkflowContext, workflowBinding, buildWorkflowNote, evaluateWorkflowDecision };
+module.exports = { planCapabilities, createWorkflowContext, workflowBinding, buildWorkflowNote, evaluateWorkflowDecision, treeDigest };
 if (require.main === module) main(process.argv.slice(2));

@@ -6,6 +6,22 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-21
+
+### 中文摘要
+- 新增整套安装的规则版，完整版提供 21 个领域插件，支持按使用场景推荐和单独更新。
+- 下载 `Qoder-Optimization-0.4.6-rules.zip` 可一次装好规则、Hook 和必需依赖，包内不含领域插件。要选装插件，请用 `Qoder-Optimization-0.4.6.zip`。两种包任选一份，分别提供 `.sha256`。
+- 完整版首次交互安装会根据当前客户端近 90 天的技能使用记录和自选工作场景列出推荐理由。回车采纳推荐，也可输入插件名、`all` 或 `none`。首次非交互全量安装用 `--yes` 默认全选，`--plugins none` 可跳过新增插件。
+- 后续更新沿用已启用的插件。用 `--plugins qo-java,qo-api` 追加 Java 和接口插件。升级旧版时，安装器先核对旧来源，备份可确认未改动的副本，保留本地定制供核对。
+- 每个插件独立编号。用 `--update-plugin qo-api.zip` 单独更新完整版已接管且启用的用户插件。技能、命令或代理入口有增减或改名时，通过新版完整版迁移。
+
+### English Summary
+- Choose the rules edition or the full edition with 21 domain plugins, guided setup and individual plugin updates.
+- Download `Qoder-Optimization-0.4.6-rules.zip` to install the rules, hooks and required dependencies together without domain plugins. Choose `Qoder-Optimization-0.4.6.zip` for plugin support. Each ZIP has its own `.sha256` file.
+- First-time interactive setup explains its recommendations using the selected client's last 90 days of skill usage and the work scenarios you choose. Press Enter to accept them, or enter plugin names, `all` or `none`. The first unattended full install with `--yes` selects all plugins by default. Use `--plugins none` to skip new plugins.
+- Updates keep enabled plugins. Add Java and API support with `--plugins qo-java,qo-api`. On migration, the installer checks the previous source, backs up verified unmodified copies and preserves local changes for review.
+- Each plugin has its own version. Use `--update-plugin qo-api.zip` to update an enabled user plugin managed by the full installer. Use a newer full edition to migrate when skills, commands or agents are added, removed or renamed.
+
 ## [0.4.5] - 2026-12-20
 
 ### 中文摘要

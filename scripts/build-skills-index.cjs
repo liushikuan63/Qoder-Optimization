@@ -32,6 +32,13 @@ function mergedAliases(skillFile) {
   }).sort();
 }
 
+// The installer builds both index views before publishing its new receipt.
+// Standalone tools recheck the saved selection against the live registry.
+function pluginEntries(root, providers) {
+  if (!providers?.length && !fs.existsSync(path.join(root, 'plugins/installed_plugins_v2.json'))) return new Map();
+  return require('./plugin-providers.cjs').activeProviders(root, providers);
+}
+
 // root 可显式指定：检索与每轮发现必须查询调用方绑定的客户端，不能落到默认一侧。
 function collectSkills(root = Q, options = {}) {
   const entries = [];
@@ -62,6 +69,14 @@ function collectSkills(root = Q, options = {}) {
   // Quarantine both ambiguous copies before reading either description. A
   // migrated library must not hide unrelated skills or silently select a tier.
   for (const item of candidates) if (!ambiguous.has(item.name.toLowerCase())) { if (roots && !roots.ordinaryWithin(root, item.path, false, bindings)) continue; const aliases = mergedAliases(item.path); entries.push({ ...item, description: desc(item.path, root, bindings), ...(aliases.length ? { aliases } : {}) }); }
+  for (const [id, provider] of pluginEntries(root, options.pluginProviders)) {
+    if (!id.startsWith('skill:')) continue;
+    const name = id.slice(6);
+    if (names.has(name.toLowerCase())) continue;
+    const aliases = mergedAliases(provider.file);
+    entries.push({ name, tier: 'plugin', plugin: provider.plugin, path: provider.file.split(path.sep).join('/'),
+      description: desc(provider.file, root, bindings), ...(aliases.length ? { aliases } : {}) });
+  }
   Object.defineProperty(entries, 'diagnostics', { value: [...ambiguous].sort().map(name => ({ code: 'AMBIGUOUS_SKILL_QUARANTINED', name })), enumerable: false });
   return entries.sort((a, b) => a.tier.localeCompare(b.tier) || a.name.localeCompare(b.name));
 }
@@ -78,12 +93,14 @@ function renderCatalog(entries, root = Q) {
     ['常驻（core）', entries.filter((entry) => entry.tier === 'core')],
     ['按需（library）', entries.filter((entry) => entry.tier === 'library')],
   ];
+  const plugins = entries.filter(entry => entry.tier === 'plugin');
+  if (plugins.length) groups.push(['用户插件（plugin）', plugins]);
   const lines = [
     '# 技能目录',
     '',
     '> 由 `scripts/build-skills-index.cjs` 从 `skills/` 与 `skills-library/` 的 SKILL.md 生成；只读导航，不常驻注入。查询用 `skill-load.cjs`，增删技能后重建，`--check` 校验是否过期。',
     '',
-    `core ${groups[0][1].length} / library ${groups[1][1].length}，合计 ${entries.length}。`,
+    `core ${groups[0][1].length} / library ${groups[1][1].length}${plugins.length ? ' / plugin ' + plugins.length : ''}，合计 ${entries.length}。`,
     '',
   ];
   for (const [title, group] of groups) {
@@ -98,7 +115,7 @@ function renderCatalog(entries, root = Q) {
   return lines.join('\n') + '\n';
 }
 
-module.exports = { collectSkills, renderCatalog, catalogPath: CATALOG };
+module.exports = { collectSkills, renderCatalog, pluginEntries, catalogPath: CATALOG };
 if (require.main === module) {
   try {
     const entries = collectSkills();

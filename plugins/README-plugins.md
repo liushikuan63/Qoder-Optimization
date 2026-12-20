@@ -6,6 +6,8 @@
 
 我会先挑一个最近反复碰到的问题，拿手上的项目试一次。等碰到下一个具体问题，再加一个。已经选好可以[直接看安装和更新](#安装和更新)。
 
+**以前装过完整分享包？** 从[已有分享包怎么换成插件](#已有分享包怎么换成插件)开始。旧文件先留着，安装器会用它们核对你改过哪些内容。
+
 | 手头的事 | 我会先装 | 什么时候再加一个 |
 |---|---|---|
 | 接手别人做了一半的需求 | `qo-continuity` 找到停在哪儿 | 还拿不准要改到什么程度，加 `qo-planning` |
@@ -201,6 +203,67 @@
 
 ## 安装和更新
 
+### 第一次装，先选平时常做的事
+
+只想用通用规则和它直接用到的工具，我会下载文件名以 `-rules.zip` 结尾的规则版，整套安装。想自己挑领域，就用完整版 `Qoder-Optimization-0.4.6.zip`。里面备齐了 21 个插件，以后想多装一个，重新打开安装器就行。
+
+Windows 双击 `install.cmd`，其他系统在解压目录运行 `node scripts/install-package.cjs`。首次打开完整版，安装器在本机读取目标客户端的 `skills-usage.jsonl`，按近 90 天的记录推荐使用最多的三个领域，列出次数和常用技能。比如最近我常改 Java 接口，推荐里有 `qo-java` 和 `qo-api`。回车就采纳，想顺手装数据库工具，可以输入 `+qo-data`。
+
+新电脑上还没记过使用习惯，我会看菜单选一件常做的事。输入 `1` 就选 Java、接口和数据库，输入 `2,qo-office` 就选页面开发组合，再加办公插件。输入 `list` 能看所有插件，直接输入名称也行。想先试试基础工作流就填 `none`。最后看一遍安装清单，确认后才会写入客户端。
+
+**下次安装直接回车**，沿用这个客户端仍启用的选择。输入 `qo-python` 就多装一个，输入 `all` 可补齐全部领域。即使之前的插件都卸载了，回车也会保留空选择。中途用规则版更新，回到完整版仍能接着选。
+
+### 已有分享包怎么换成插件
+
+我最担心的是，今天把接口文档的技能装成插件，明天更新分享包，同一份技能又回到按需库。再改一次提示词，我就得猜 Qoder 这回读的是哪份。现在我会让安装器接手这件事。比如先把接口相关的 4 个技能交给 `qo-api`，其他领域照常更新。
+
+先留着上一次解压的包，安装器要用它认出你改过的文件。运行 `qodercli --version` 确认命令可用。Windows 可以双击新版完整版的 `install.cmd`，看清目标客户端后输入 `qo-api`，或者输入 `all`。看到安装计划后，再决定是否确认。
+
+同时装了国内版和国际版，我会在**新版分享包根目录**打开 PowerShell，先指定原来用的客户端目录。以下示例用 `.qoder`。国内版请把第一行改成 `$client = Join-Path $env:USERPROFILE '.qoder-cn'`，自定义位置直接写绝对路径。后面每一步都用同一个 `$client`。macOS 或 Linux 在终端用 `client="$HOME/.qoder"` 设置目录即可。
+
+```powershell
+$client = Join-Path $env:USERPROFILE '.qoder'
+node scripts/install-package.cjs --client-root "$client" --plugins qo-api --dry-run
+node scripts/install-package.cjs --client-root "$client" --plugins qo-api --yes
+```
+
+`--dry-run` 会列出插件负责哪些入口、准备归档哪些旧文件。核对客户端目录和清单后再执行带 `--yes` 的命令。想同时选几个就写 `--plugins qo-java,qo-data,qo-api`，想把全部 21 个领域都交给插件就写 `--plugins all`。首次非交互运行完整版时，省略 `--plugins` 默认全选，以后沿用已有选择。`--plugins none` 表示本次不新增插件。规则依赖会随工作流安装，旧版已有的本地技能继续按原层级维护，其他未选领域留在包里。
+
+安装器会先在临时目录里调用 Qoder 安装插件，核对版本、登记和文件，再把用户级插件接入当前客户端。核对通过的旧副本移入事务备份，输出末尾会给出目录。其中 `transaction.json` 的 `backups` 列出了原路径和备份路径。全局规则、Hook 和宿主所需脚本继续由分享包维护。选了 `qo-planning`，原来的两个命令改用 `/qo-planning:clarify` 和 `/qo-planning:grill-me`。
+
+**以后更新**时，换到新包目录照常执行第一行即可。后两行用来核对上次接续记录和 Qoder 当前的启用状态。在 Qoder 里执行 `/plugins reload` 或开一个新会话，再试上面的例子。
+
+```powershell
+node scripts/install-package.cjs --client-root "$client" --yes
+node scripts/install-package.cjs --client-root "$client" --status
+qodercli --config-dir "$client" plugin list
+```
+
+比如 `qo-api@local` 正在启用时，技能检索会找到插件里的接口文档技能。下次全量更新会沿用这个来源。**想换回原来的用法**，先停用该插件，再做一次全量更新。这个例子会补回 4 个本地技能。卸载后也一样。插件名以刚才查到的完整名称为准。
+
+```powershell
+qodercli --config-dir "$client" plugin disable --scope user qo-api@local
+node scripts/install-package.cjs --client-root "$client" --yes
+```
+
+有几种情况值得看一眼预演结果。
+
+- 看见 `PLUGIN_HELD` 时，先看列出的路径。比如我改过一份 Java 技能，或往目录里放了自己的示例，安装器会把这组旧入口留给我核对，其他能接续的组可以继续。旧包换过位置，可以加 `--previous-catalog "旧包目录/catalog.json"` 指向原来的可信版本。
+- 已经手动装过插件时，安装器只认当前客户端里启用、来源和内容可核验的用户级插件。项目级 `--scope local` 只在那个项目有效。看到 `PLUGIN_PROJECT_ONLY`，其他项目还要用的全局副本会保留。要统一切到用户级，先在原项目移除那一项项目登记，再按上面的方法接续。
+- `qo-api@local` 里的 `@local` 表示插件来自本地目录。看它装给谁用，要看 `scope`。通过分享包接续的是 `user`。项目单独设置的开关仍对该项目生效。
+- 安装器会尊重你手动停用的开关。想重新交给插件时，用 `qodercli --config-dir "$client" plugin enable --scope user qo-api@local`，再全量更新。如果已卸载，就重新运行带 `--plugins qo-api` 的两步。以上流程在 Windows、Qoder CLI 1.1.65 和 Node.js 24.19 上验证。
+
+### 只更新一个已接续的插件
+
+比如接口文档工具修了一个问题，我只需要下载新版本的 `qo-api.zip` 和 `qo-api.zip.sha256`，放在同一目录。用之前解压的完整版运行下面两行，把路径换成实际下载位置。
+
+```powershell
+node scripts/install-package.cjs --client-root "$client" --update-plugin "$env:USERPROFILE/Downloads/qo-api.zip" --dry-run
+node scripts/install-package.cjs --client-root "$client" --update-plugin "$env:USERPROFILE/Downloads/qo-api.zip" --yes
+```
+
+安装器会核对相邻的校验文件、插件名、版本和入口。这个方式适用于完整版接续的用户级本地插件。单独升级后，再运行旧完整版也会保留较新的插件。技能、命令或代理有增删、改名时，需要换新版完整版做迁移。插件和分享包各自计版本，查看插件版本以插件清单为准。
+
 ### 收到了市场 ZIP
 
 把 `qoder-optimization-plugins-<版本>.zip` 解压到一个方便长期保留的目录。找到里面和 `README.md` 同级的 `.qoder-plugin/marketplace.json`。在**要使用插件的项目目录**打开终端，登记这个市场。命令以 Qoder CLI 1.1.65 为例，`--scope local` 只给当前项目的自己使用。
@@ -229,7 +292,7 @@ qodercli plugin marketplace update qoder-optimization
 qodercli plugin update --scope local qo-java@qoder-optimization
 ```
 
-想把某一项撤掉并保留插件数据，单独执行 `qodercli plugin uninstall --scope local --keep-data qo-java`。如果已经用主安装器配过环境，选装前先核对同名技能，避免两份同时加载。[Qoder CLI 插件指南](https://docs.qoder.com/cli/plugins)
+想把某一项撤掉并保留插件数据，单独执行 `qodercli plugin uninstall --scope local --keep-data qo-java`。[Qoder CLI 插件指南](https://docs.qoder.com/cli/plugins)
 
 ### 收到了单个插件 ZIP
 

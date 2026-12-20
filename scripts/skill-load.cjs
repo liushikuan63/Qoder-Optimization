@@ -34,6 +34,7 @@ function packageUpdatesFor(hits) {
   const root = path.dirname(file);
   const updates = [];
   for (const { e } of hits) {
+    if (e.tier === 'plugin') continue;
     const entry = entriesInPackage.find(x => x.category === 'skill' && x.name === e.name && x.status === 'shipped');
     if (!entry) continue;
     const cmp = compareWithPackage(entry, root, path.dirname(e.path));
@@ -55,7 +56,7 @@ if (hits.length) {
     } catch (error) { console.error('USAGE_LOG_WARN: ' + error.message); }
   }
   hits.forEach(({ e, s }, i) => {
-    console.log(`${i + 1}. ${e.name}   [${e.tier}]  score=${s}`);
+    console.log(`${i + 1}. ${e.name}   [${e.plugin || e.tier}]  score=${s}`);
     console.log(`   ${e.path}`);
     console.log(`   ${(e.description || '').slice(0, 110)}`);
     if (e.aliases?.length) console.log(`   已合并技能（旧名仍可触发）：${e.aliases.join('、')}`);

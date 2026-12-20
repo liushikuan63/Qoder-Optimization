@@ -6,8 +6,13 @@
 
 - 仓库：`<repo-root>`（本仓库的本地 checkout，默认分支 `main`，发布 tag `vX.Y.Z`）。
 - 正式 ZIP 顶层 = `Qoder-Optimization-X.Y.Z`（无空格）；`VERSION` 第一行 `vX.Y.Z`、第二行 `YYYY-MM-DD`。
-- 当前 Release 提供核心包、MCP 离线包、设计素材包、固定来源的 OCR 包和发布证据 JSON。每份文件附独立 `.sha256`，共 10 个资产。核验历史版本时按对应版本的发布清单核对。
-- `build.json` 列出本次从 Git 构建的三个 ZIP。离线包提供 `mcp/offline/`，设计素材包提供 `skills/design-taste-frontend/assets/`，核心包提供其余公开文件。三包成员互不重叠，合并后逐文件核对清单。另按发布证据核对 OCR 包来源、字节数和 SHA-256。
+- 从 v0.4.6 起，主版本提供完整版、规则版、MCP 离线包、设计素材包、固定来源的 OCR 包和发布证据 JSON。每份文件附独立 `.sha256`，共 12 个资产。核验历史版本时按对应版本的发布清单核对。
+- `build.json` 列出从 Git 构建的四个 ZIP。完整版、MCP 离线包和设计素材包按路径分开，合并后逐文件核对清单。单独解压 `-rules.zip`，核对独立目录、成员哈希和 `edition.json`，确认整套安装且包里没有领域插件。另按发布证据核对 OCR 包来源、字节数和 SHA-256。
+
+## 单独发布一个领域插件
+
+- 在 `plugins/domains.json` 只提升变更插件的版本。运行 `node .github/check-plugin.js --plugin=qo-api --out <新目录>` 校验本次 ZIP 和校验文件。手动运行 Single plugin 工作流也会提供这两个文件供验收。
+- 核对入口、版本和安装结果后，按授权推送形如 `plugin-qo-api-v0.4.6` 的标签。工作流核对标签版本与提交并单独发布，保留主版本的 Latest 标记。入口有增减或改名时，随新版完整版迁移。
 
 ## 生成与门禁脚本
 

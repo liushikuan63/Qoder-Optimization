@@ -20,13 +20,14 @@ function fixture() {
   fs.mkdirSync(home);
   const put = (file, data) => { const p = path.join(root, file); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); };
   for (const name of ['skills/demo', 'scripts', 'commands', 'agents', 'hooks', 'mcp', 'plugins']) fs.mkdirSync(path.join(root, name), { recursive: true });
-  for (const file of PUBLIC_PATHS.filter(name => name.includes('.') && !['catalog.json', 'skills-manifest.json'].includes(name))) put(file, 'fixture\n');
+  // The edition marker is generated only when building a distribution with both editions.
+  for (const file of PUBLIC_PATHS.filter(name => name.includes('.') && !['catalog.json', 'skills-manifest.json', 'edition.json'].includes(name))) put(file, 'fixture\n');
   put('LICENSE', 'Fixture license\n');
   put('.gitattributes', fs.readFileSync(path.join(source, '.gitattributes')));
   put('VERSION', 'v0.0.2\n2026-10-28\n');
   put('skills/demo/SKILL.md', '---\nname: demo\ndescription: 离线报表 export report\n---\n\n# Demo\n');
   put('skills/demo/LICENSE', 'Fixture license retained\n');
-  for (const name of ['pkg-catalog.cjs', 'pkg-catalog-score.cjs', 'client-root.js', 'capability-roots.cjs', 'continuity-store-lock.cjs', 'package-dependencies.cjs', 'archive-entries.cjs', 'import-memory.cjs', 'memory-risk.cjs', 'secret-patterns.cjs', 'pack-folder.js', 'pack-share-extras.cjs', 'skill-description.cjs']) put('scripts/' + name, fs.readFileSync(path.join(source, 'scripts', name)));
+  for (const name of ['pkg-catalog.cjs', 'pkg-catalog-score.cjs', 'client-root.js', 'capability-roots.cjs', 'plugin-providers.cjs', 'continuity-store-lock.cjs', 'package-dependencies.cjs', 'archive-entries.cjs', 'import-memory.cjs', 'memory-risk.cjs', 'secret-patterns.cjs', 'pack-folder.js', 'pack-share-extras.cjs', 'skill-description.cjs']) put('scripts/' + name, fs.readFileSync(path.join(source, 'scripts', name)));
   put('qoder-memory-export-generic.tar.gz', require('zlib').gzipSync(require('../scripts/archive-entries.cjs').encodeTar([{ name: 'MEMORY.md', data: Buffer.from('fixture memory') }])));
   put('scripts/demo.cmd', Buffer.from([64, 101, 99, 104, 111, 32, 0x81, 0x40, 10]));
   put('commands/demo.md', '# Command\n');
