@@ -117,11 +117,13 @@ Tools      Fill gaps such as bounded waits and region screenshots
 Delivery   Assemble, sanitize, scan, and verify shareable packages
 ```
 
-Each part is opt-in. In particular, hook scripts remain inactive until you wire them into the selected client's `settings.json`.
+The installer registers hooks in the selected client's `settings.json`. If you copy scripts by hand, you'll need to register the hooks yourself.
 
 ### Get started
 
 Open the extracted release folder and run `install.cmd` on Windows or `node scripts/install-package.cjs` on other platforms. Confirm the target client in the preview. The rules edition installs the complete workflow as one unit.
+
+Both editions default to the complete workflow on a fresh install. It adds managed rules, their dependencies and 23 exec hooks across five events. The full edition keeps an existing `routing` profile unless you choose `--profile complete`.
 
 **First use of the full edition.** The installer explains its recommendations using the current client's last 90 days of skill usage and the work scenarios you choose. Press Enter to accept the suggestions or enter names such as `qo-java,qo-api`, `all` or `none`. You can review the planned changes before installation. **The first unattended full install with `--yes` selects all 21 plugins by default.** Use `--plugins none` to skip new plugins.
 
@@ -357,11 +359,13 @@ Hooks      在配置的流程节点运行检查
 交付       组装、脱敏、扫描并校验分享包
 ```
 
-各部分都由你选择启用。特别是 hooks：只有在对应客户端的 `settings.json` 中完成接线后，脚本才会运行。
+安装器会在目标客户端的 `settings.json` 中接入 Hook。手动复制脚本时，还需要自己配置对应事件。
 
 ### 快速开始
 
 在解压后的安装包根目录，Windows 双击 `install.cmd`，其他平台运行 `node scripts/install-package.cjs`。先看预览里的目标客户端。规则版确认后整套安装，完整版还可以选插件。
+
+两个版本首次安装都默认启用完整工作流，装好托管规则和必要依赖，接入五类事件共 23 条 exec hook。原来只用了 `routing` 的用户，用完整版更新时会沿用原设置，想启用完整工作流可以加 `--profile complete`。
 
 **第一次用完整版选插件**，安装器根据当前客户端近 90 天的技能使用记录和你选的工作场景列出推荐理由。按回车采纳推荐，也可输入 `qo-java,qo-api` 这样的插件名、`all` 全选或 `none` 跳过新增。选好后还有一次预览和确认。**首次非交互全量安装直接用 `--yes` 会默认选中全部 21 个插件。** 想先不加插件，用 `--plugins none`。
 
