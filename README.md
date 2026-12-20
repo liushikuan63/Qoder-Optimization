@@ -117,6 +117,8 @@ Each part is opt-in. In particular, hook scripts remain inactive until you wire 
 
 ### Get started
 
+**Want just one stack?** Pick from [21 Qoder plugins](plugins/README-plugins.md). For example, run `node plugins/build.cjs --out ../qo-plugins qo-java qo-data` to share a local marketplace and two standalone plugin ZIPs. Each plugin can be installed per project.
+
 For a guided setup, give the repository to Qoder and ask it to inspect your current configuration before proposing changes:
 
 > Read `README-安装说明.md`, `INDEX.md`, `catalog.json`, `hooks/README-hooks.md`, and `mcp/README-mcp.md`. Inspect my existing `~/.qoder` or `~/.qoder-cn` setup, then propose an install plan covering skills, conflicts, and configuration changes. Show the plan and wait for confirmation before editing; back up each file before changing it.
@@ -145,7 +147,7 @@ The first two checks should report a clean skill set and no trigger collisions. 
 | Shared coding rules | [Qoder-AI编码通用规则.md](Qoder-AI编码通用规则.md) |
 | Hook setup | [hooks/README-hooks.md](hooks/README-hooks.md) |
 | MCP setup | [mcp/README-mcp.md](mcp/README-mcp.md) |
-| Plugin recommendations | [plugins/README-plugins.md](plugins/README-plugins.md) |
+| Domain plugins and third-party recommendations | [plugins/README-plugins.md](plugins/README-plugins.md) |
 | Capability installation and proactive task use | [Capability lifecycle](skills/skills-router/references/capability-lifecycle.md) |
 | Parallel write isolation and integration review | [Write worktrees](skills/parallel-orchestration/references/write-worktrees.md) |
 
@@ -347,6 +349,8 @@ Hooks      在配置的流程节点运行检查
 
 ### 快速开始
 
+**只想给当前项目装几项能力？** 从 [21 个 Qoder 领域插件](plugins/README-plugins.md)中选择。例如，运行 `node plugins/build.cjs --out ../qo-plugins qo-java qo-data`，即可生成 Java 和数据库插件的本地市场及两个独立 ZIP，供使用者分别安装。
+
 推荐先让 Qoder 检查当前配置并给出安装计划，再决定实际改哪些文件，把目录或仓库地址丢给 Qoder，附上这句话，：
 
 > 先阅读 `README-安装说明.md`、`INDEX.md`、`catalog.json`、`hooks/README-hooks.md` 和 `mcp/README-mcp.md`。检查我当前的 `~/.qoder` 或 `~/.qoder-cn` 配置，提出技能选择、冲突和配置修改计划。先展示计划并等待确认；修改前逐个备份文件。
@@ -375,7 +379,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 | 通用编码规则 | [Qoder-AI编码通用规则.md](Qoder-AI编码通用规则.md) |
 | Hooks 接线 | [hooks/README-hooks.md](hooks/README-hooks.md) |
 | MCP 配置 | [mcp/README-mcp.md](mcp/README-mcp.md) |
-| 插件建议 | [plugins/README-plugins.md](plugins/README-plugins.md) |
+| 领域插件选装与第三方插件建议 | [plugins/README-plugins.md](plugins/README-plugins.md) |
 | 能力安装与任务主动使用 | [能力闭环](skills/skills-router/references/capability-lifecycle.md) |
 | 并行写隔离、核验与恢复 | [工作树协议](skills/parallel-orchestration/references/write-worktrees.md) |
 

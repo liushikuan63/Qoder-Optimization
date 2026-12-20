@@ -163,6 +163,19 @@ function buildZip(entries) {
   return Buffer.concat([...chunks, centralBuf, eocd]);
 }
 
+// A plugin ZIP must start at its manifest. The share package CLI keeps its
+// enclosing directory. Use a fixed date for reproducible generated contents.
+function zipContents(directory) {
+  if (!fs.lstatSync(directory).isDirectory()) throw new Error('需要普通目录');
+  const entries = [];
+  walk(directory, '', entries);
+  for (const entry of entries) entry.mtime = 0;
+  return buildZip(entries);
+}
+
+module.exports = { zipContents };
+if (require.main !== module) return;
+
 const folder = process.argv[2];
 if (!folder) {
   console.error('用法: node pack-folder.js <待打包文件夹> [输出.zip]');

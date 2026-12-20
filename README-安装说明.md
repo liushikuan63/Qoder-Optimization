@@ -8,7 +8,7 @@
 | `Qoder-个人规则生成提示词.md` | 让 AI 按你的环境生成个人规则的提示词 | 直接喂给 AI 使用 |
 | `skills/` | 随包技能源码（每个子目录一份 `SKILL.md`；manifest/catalog 的 tier 只是默认值） | 主安装器默认 `--skills-scope all` 安装全部随包技能；基础常驻之外的新技能进按需库，保留已有层级。只装基础能力时用 `--skills-scope base`，再按任务选择 |
 | `agents/` | 全局子智能体（运行期真值核验 / 部署后真实验收） | 拷到 `~/.qoder/agents/`（用户级，官方机制） |
-| `plugins/` | 推荐插件清单（装哪些 / 为什么 / settings.json 怎么写） | 见 `plugins/README-plugins.md` |
+| `plugins/` | 按领域生成 Qoder 本地市场和独立插件 ZIP，另附第三方插件建议 | [选装指南](plugins/README-plugins.md) |
 | `scripts/` | 技能与规则引用的脚本（办公文档 / wiki 校验 / 临时产物清理 / 规则强制层 hook / 同步与打包工具） | 主安装器按依赖闭包安装到 `~/.qoder/scripts/`；高级手动安装需自行核对依赖 |
 | `mcp/` | MCP 配置示例（占位符版，无凭据） | 见 `mcp/README-mcp.md` |
 | `hooks/` | **hooks 接线模板**（占位符版）+ 事件×脚本对照（脚本不接线不会自己跑） | 并入 `~/.qoder/settings.json` 的 `hooks`，见 `hooks/README-hooks.md` |
@@ -175,7 +175,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 - 更新：`内容与包内不同` 表示可更新；先运行 `merge-inbound-qoder-package/scripts/pkg-diff.cjs review --inbound <包目录> --local <客户端目录> [--baseline <旧包>]` 逐文件看文案差异，再用 `AskUserQuestion` 逐条确认（保留本地 / 采纳包内 / 手工合并 / 跳过），备份后 `install <id> --apply --force`，再重建索引并跑 `skills-doctor`。只报“内容不同”或只看哈希不算对比。
 - 批量漂移：`node ~/.qoder/scripts/pkg-catalog.cjs drift` 核对全部已安装副本，列出与包内不同的条目；升版部署询问必须带上这份清单和 `pkg-diff review` 的逐文件决策，不能只问“是否部署”。已安装条目的包源缺失或不可比对时输出 `DRIFT_UNVERIFIED` 并退出 2，不能当作一致。额外本地文件与备份仍不纳入包内文件比对。
 - 参数缺值、重复或未知选项会在写盘前拒绝；含空格的目录需整体引用，`--catalog` / `--tier` 不能留空。
-- 插件 / 社区技能 / MCP：只给官方安装命令与合并说明，不代装、不转发源码
+- 自选领域插件可从[本地市场](plugins/README-plugins.md)按项目安装。第三方插件、社区技能和 MCP 见各自的官方安装命令与合并说明。
 - 兜底：`skill-load` 查不到时，会自动到已登记的包内索引里找，并给出加装命令
 
 索引：`catalog.json`（机器可读）/ `INDEX.md`（人读），状态区分随包 / 外部 / 模板 / 已停用。

@@ -45,6 +45,33 @@ function cli(args, timeout = 20000) {
   });
 }
 
+test('capture waits for delayed browser exit before removing its profile', async t => {
+  const processes = require('node:child_process');
+  const { PassThrough } = require('node:stream');
+  const child = new (require('node:events').EventEmitter)();
+  Object.assign(child, { pid: 99999999, exitCode: null, signalCode: null, stderr: new PassThrough() });
+  t.mock.method(processes, 'spawn', () => {
+    setImmediate(() => child.stderr.write('DevTools listening on ws://invalid.example/fixture\n'));
+    return child;
+  });
+  t.mock.method(processes, 'spawnSync', () => ({ status: 0 }));
+  t.mock.method(process, 'kill', () => true);
+  const timer = setTimeout(() => {
+    child.exitCode = 0;
+    child.emit('exit', 0);
+  }, 1750);
+  t.after(() => clearTimeout(timer));
+  const { captureChromium } = require('./capture-chromium.js');
+  await assert.rejects(captureChromium({ browser: process.execPath, url: 'http://localhost/', width: 375 }), error => {
+    assert.match(error.message, /did not use loopback/);
+    const metadata = error.captureMetadata;
+    assert.equal(metadata.browserClosed, true, error.message);
+    assert.equal(metadata.profileRemoved, true);
+    assert.equal(fs.existsSync(metadata.profileDirectory), false);
+    return true;
+  });
+});
+
 test('native Chromium captures real full-page pixels with SSE, enforces failures and cleans its own session', { skip: !browser, timeout: 90000 }, async t => {
   if (explicitBrowser) assert.ok(fs.existsSync(explicitBrowser), 'DESIGN_ASSETS_BROWSER must name an installed executable');
   const parent = process.env.DESIGN_ASSETS_EVIDENCE || os.tmpdir(); fs.mkdirSync(parent, { recursive: true });
@@ -98,8 +125,8 @@ test('native Chromium captures real full-page pixels with SSE, enforces failures
     assert.equal(failure.code, 1, failure.stdout + failure.stderr);
     const failed = JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8'));
     assert.equal(failed.status, 'failed'); assert.match(failed.captures[0].error, error);
-    assert.equal(failed.captures[0].metadata.browserClosed, true);
-    assert.equal(failed.captures[0].metadata.profileRemoved, true);
+    assert.equal(failed.captures[0].metadata.browserClosed, true, name + ': ' + failed.captures[0].error);
+    assert.equal(failed.captures[0].metadata.profileRemoved, true, name + ': ' + failed.captures[0].error);
     assert.equal(fs.existsSync(failed.captures[0].metadata.profileDirectory), false);
     assert.throws(() => process.kill(failed.captures[0].metadata.browserPid, 0), /ESRCH/);
     assert.doesNotMatch(fs.readFileSync(path.join(folder, 'composite.html'), 'utf8'), /<img/);

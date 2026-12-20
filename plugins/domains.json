@@ -1,0 +1,133 @@
+{
+  "plugins": [
+    {
+      "name": "qo-planning",
+      "description": "需求与计划 · 澄清需求、编写 PRD、评审方案和拆分目标。",
+      "skills": ["deliver-prd", "interrogate", "goal-driven-execution", "counterexample-driven-plan-review", "i-have-adhd"],
+      "commands": ["clarify", "grill-me"],
+      "note": "命令入口为 /qo-planning:clarify 和 /qo-planning:grill-me。"
+    },
+    {
+      "name": "qo-engineering",
+      "description": "工程与评审 · 架构设计、改动影响、代码评审、协作编辑与 PR 交付。",
+      "skills": ["architecture-designer", "blast-radius", "comment-review", "concurrent-edit-attribution-check", "foreign-subsystem-reuse-probe", "long-task-merge-takeover", "open-code-review-delegate", "reference-contract-to-domain-migration", "safe-text-editing", "ship-clean-pr", "structured-edit-safety", "versioned-workspace-freshness-audit", "why-from-record"],
+      "optionalSkills": ["repair-contract"],
+      "agents": ["comment-auditor"],
+      "note": "委托外部评审时需要单独安装并配置对应的评审工具。"
+    },
+    {
+      "name": "qo-continuity",
+      "description": "会话与接续 · 提取对话证据、核对上下文与任务队列状态。",
+      "skills": ["chat-session-evidence-extraction", "context-continuity-verification", "continuation-state-audit", "dsh-session-format-debug"]
+    },
+    {
+      "name": "qo-testing",
+      "description": "测试工程 · TDD、属性测试、覆盖率、变异对照与间歇性失败定位。",
+      "skills": ["coverage-analysis", "falsifiable-partition-assertions", "in-process-full-chain-verification", "intermittent-test-red-triage", "interrupted-test-repair", "mutation-control-verification", "property-based-testing", "silent-failure-bisect", "tdd", "testing-strategy"]
+    },
+    {
+      "name": "qo-acceptance",
+      "description": "交付验收 · 浏览器端到端验证、部署复核、性能与运行期证据。",
+      "skills": ["cross-frame-drag-drop-verification", "headless-spa-screenshot", "local-browser-e2e", "local-performance-evidence", "remote-control-plane-review", "user-side-deploy-verify", "verify-before-claim", "verify-ui-in-browser"],
+      "agents": ["deploy-verifier", "runtime-truth-verifier"],
+      "scripts": ["evidence-audit.test.js", "verification-session.test.js", "verification-benchmark.test.js", "verification-policy.test.js"],
+      "note": "浏览器验证需要可用的浏览器和驱动。runtime-truth-verifier 的数据库步骤需要另行配置 dbhub。"
+    },
+    {
+      "name": "qo-readiness",
+      "description": "项目交付文档 · 编排开发任务、审查生产就绪条件、校验报告与仓库 Wiki。",
+      "skills": ["production-readiness-audit", "vibecoding-doc", "write-repowiki", "generated-artifact-content-audit"],
+      "scripts": ["work-queue-check.js"]
+    },
+    {
+      "name": "qo-frontend",
+      "description": "前端开发 · React、Vue、Next.js、Umi、CSS、动画与无障碍。",
+      "skills": ["frontend-development", "css-design-system", "local-frontend-a11y", "nextjs-app-router-patterns", "react-modernization", "svg-scene-animation", "tailwindcss-animations", "umi3-to-umi4-upgrade", "vue-expert"]
+    },
+    {
+      "name": "qo-design",
+      "description": "视觉设计 · 排版、设计系统、响应式、图片细节和视觉比对。",
+      "skills": ["awesome-design-md", "better-typography", "better-ui", "design-engineering-catalogue", "design-taste-frontend", "distinctive-design-systems", "frontend-design-ui-ux", "image-detail-inspect", "image-result-visual-verify", "impeccable", "responsive-craft", "visual-parity"],
+      "note": "默认只含设计指导与工具。需要 design-taste-frontend 素材时，先合并同版本 design-assets 附件，再用 --with-design-assets 构建。"
+    },
+    {
+      "name": "qo-api",
+      "description": "API 与集成 · 接口契约、从代码生成对接文档、OAuth 登录与静态文档部署。",
+      "skills": ["api-doc-from-code-evidence", "local-api-contracts", "knife4j-static-deploy", "oauth-login-failure-triage"],
+      "scripts": ["integration-doc-check.cjs"]
+    },
+    {
+      "name": "qo-java",
+      "description": "Java 服务 · Spring Boot、MyBatis、代码质量、旧应用启动和部署。",
+      "skills": ["java-architect", "java-quality", "local-spring-mybatis", "springboot-patterns", "fatjar-redeploy-verification", "legacy-java-webapp-boot-verification", "systemd-java-service-centos7"]
+    },
+    {
+      "name": "qo-node",
+      "description": "Node.js 与 TypeScript · 后端模式、子进程和 npm 锁文件。",
+      "skills": ["nodejs-backend-patterns", "typescript-pro", "node-repl-subprocess-harness", "npm-lock-registry-repair"]
+    },
+    {
+      "name": "qo-python",
+      "description": "Python 开发 · 编程、异步模式与 FastAPI 服务。",
+      "skills": ["python-programmer", "async-python-patterns", "fastapi-templates"]
+    },
+    {
+      "name": "qo-rust",
+      "description": "Rust 工程 · 所有权、错误处理、Cargo 与验证。",
+      "skills": ["local-rust-engineering"]
+    },
+    {
+      "name": "qo-data",
+      "description": "数据与迁移 · MySQL、PostgreSQL、Oracle、SQLite、MongoDB、Redis 和数据源核对。",
+      "skills": ["large-sqlite-text-extraction", "local-db-migrations", "mapper-sql-live-dry-run", "mongodb-connection", "multischema-data-routing-recovery", "mysql", "oracledb", "postgresql", "redis-core", "report-demo-data-seeding", "table-data-source-trace"]
+    },
+    {
+      "name": "qo-messaging",
+      "description": "消息与实时通信 · Kafka、RabbitMQ、WebSocket 与投递验证。",
+      "skills": ["kafka-best-practices", "mq-delivery-truth-verification", "rabbitmq-expert", "realtime-channel-delivery-triage"]
+    },
+    {
+      "name": "qo-devops",
+      "description": "持续集成与运维 · CI 成本、Actions、发布附件校验、离线安装与目标机验证。",
+      "skills": ["audit-ci-cost-levers", "diagnose-github-actions-quota", "offline-install-kit", "release-asset-resumable-verify", "senior-devops", "setup-windows-selfhosted-runner", "target-host-verification", "kvm-windows-vm-admin"]
+    },
+    {
+      "name": "qo-troubleshooting",
+      "description": "应用排障 · DNS、反向代理、Nginx、页面加载、静态资源与间歇性卡顿。",
+      "skills": ["agent-client-network-triage", "dns-connectivity-triage", "intermittent-hang-ab-triage", "local-reverse-proxy-triage", "nginx-config-builder", "spa-loading-hang-triage", "static-asset-breakage-triage"]
+    },
+    {
+      "name": "qo-desktop",
+      "description": "桌面应用与 Windows · 更新、WebView2、Electron、PowerShell 和命令行边界。",
+      "skills": ["desktop-update-push-triage", "diagnose-windows-webview2-blank-window", "electron-app-stuck-spinner-triage", "powershell-windows-display-interop", "windows-gitbash-command-safety"],
+      "scripts": ["capture-window.ps1"]
+    },
+    {
+      "name": "qo-wechat",
+      "description": "微信生态 · 小程序、云开发与小游戏实现。",
+      "skills": ["cloudbase-wechat-integration", "miniprogram-development", "wechat-miniprogram-dev", "minigame-dev-pro"],
+      "note": "预览和真机调试需要微信开发者工具。用到 CloudBase 扩展能力时，按对应技能的说明补齐官方插件和云环境。"
+    },
+    {
+      "name": "qo-game-design",
+      "description": "游戏策划 · 玩法、系统和数值设计。",
+      "skills": ["game-designer-toolkit", "game-numeric-design"]
+    },
+    {
+      "name": "qo-office",
+      "description": "办公与写作 · Word、Excel、PPT、文档核对和中文表达。",
+      "skills": ["casebook-outbound-docs", "encrypted-office-visual-inspection", "excel-export", "humanizer-zh", "office-docs", "public-document-fetch-fallback"],
+      "note": "使用 office-docs 时，在安装后的 skills/office-docs 目录运行 npm ci --ignore-scripts。excel-export 需要 Python 3 和 xlsxwriter。"
+    }
+  ],
+  "installer": {
+    "skills": [
+      "benign-request-triage", "byok-model-retry", "create-verification-skill", "db-credential-auth-lock-safety", "disk-junction-migration", "evidence-first-skill-redesign",
+      "falsifiable-secret-scan-closure", "github-accelerator", "global-config-smoke-runner", "hid-device-protocol-probe", "injected-context-slimming",
+      "mechanize-rule-into-hook-guard", "memory-link-and-credential-audit", "merge-inbound-qoder-package", "parallel-orchestration", "pause-writer-before-shared-file-edit",
+      "proxy-rule-surgery", "remote-readonly-forensics", "rule-enforcement-effectiveness-audit", "rules-conflict-audit", "secret-vault", "self-evolution",
+      "share-package-release", "shipped-app-js-patch-hygiene", "single-client-config-root", "skill-authoring-closure", "skills-router", "verify-windows-cmd-tool"
+    ],
+    "commands": ["checkpoint", "clean-disk", "clean-temp", "context-governor", "converge", "edge-net-check", "fact", "mcp-toggle", "pkg-find", "skill-load", "update-share-package", "verify-package"]
+  }
+}
