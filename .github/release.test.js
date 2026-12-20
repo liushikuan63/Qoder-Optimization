@@ -88,6 +88,36 @@ test('generator is dry-run by default, ignores private HOME, preserves third-par
   assert.equal(generated.entries.find(entry => entry.id === 'skill:demo').install.tier, 'library');
 }));
 
+test('version bump uses the requested bilingual changelog bullets in the download tables', () => withFixture(f => {
+  f.put('CHANGELOG.md', [
+    '## [Unreleased]', '### English Summary', '- Work in progress',
+    '## [0.0.3] - 2026-10-29', '### 中文摘要', '- 更新安装器', '- 其他变更',
+    '### English Summary', '- Update A | B',
+    '## [0.0.2] - 2026-10-28', '### 中文摘要', '- 旧版内容',
+  ].join('\r\n'));
+  const readme = metadataFor(f.root, { version: '0.0.3', date: '2026-10-29' }).files['README.md'];
+  const rows = readme.split('\n').filter(line => line.startsWith('| 0.0.3 |'));
+  assert.equal(rows.length, 2);
+  assert.ok(rows[0].includes('| Update A \\| B | [zip]('), rows[0]);
+  assert.ok(rows[1].includes('| 更新安装器 | [zip]('), rows[1]);
+}));
+
+test('missing release summary falls back per language without borrowing another version', () => withFixture(f => {
+  f.put('CHANGELOG.md', '## [0.0.3]\n### 中文摘要\n- 更新安装器\n## [0.0.2]\n### English Summary\n- Old release\n');
+  const readme = metadataFor(f.root, { version: '0.0.3' }).files['README.md'];
+  const rows = readme.split('\n').filter(line => line.startsWith('| 0.0.3 |'));
+  assert.ok(rows[0].includes('| See release notes |'), rows[0]);
+  assert.ok(rows[1].includes('| 更新安装器 |'), rows[1]);
+}));
+
+test('catalog percentages update without rewriting historical release figures', () => withFixture(f => {
+  f.put('README.md', 'Saved 24.5% in v0.0.1.\nThe core descriptions are 3.1% of the full catalog description text.\n常驻描述占全部技能描述文本的 3.1%。\n');
+  const readme = metadataFor(f.root).files['README.md'];
+  assert.ok(readme.includes('Saved 24.5% in v0.0.1.'));
+  assert.ok(readme.includes('The core descriptions are 0.0%'));
+  assert.ok(readme.includes('常驻描述占全部技能描述文本的 0.0%'));
+}));
+
 test('rule header skill count is regenerated from disk on every run', () => withFixture(f => {
   f.put('Qoder-AI编码通用规则.md', '# Qoder-Optimization - 0.0.2\n\n> 版本：0.0.2；fixture\n> 包内技能 99 个（99 常驻 + 0 按需），不等于接收者已安装数量。\n');
   f.refresh();

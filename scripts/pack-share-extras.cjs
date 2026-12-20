@@ -67,6 +67,19 @@ function descriptionOf(file) {
   return require('./skill-description.cjs').descriptionOfFile(file);
 }
 
+// Use the first bullet in each language as the short download-table entry.
+function releaseHighlights(changelog, version) {
+  const sections = changelog.split(/^## /m);
+  const release = sections.find(section => section.startsWith('[' + version + ']')) || '';
+  const headings = release.split(/^### /m);
+  function firstBullet(title, fallback) {
+    const section = headings.find(text => text.startsWith(title + '\n'));
+    const bullet = section?.match(/^[-*][ \t]+(.+)$/m);
+    return bullet ? bullet[1].trim().replace(/(?<!\\)\|/g, '\\|') : fallback;
+  }
+  return [firstBullet('English Summary', 'See release notes'), firstBullet('中文摘要', '详见发布说明')];
+}
+
 function metadataFor(root, options = {}) {
   const readJson = file => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
   const previous = readJson('catalog.json');
@@ -174,16 +187,15 @@ function metadataFor(root, options = {}) {
     .replace(/all \d+ skill descriptions total [\d,]+ characters/g, `all ${skills.length} skill descriptions total ${fmt(totalChars)} characters`)
     .replace(/\d+ 个常驻技能的描述共 [\d,]+ 字符/g, `${core.length} 个常驻技能的描述共 ${fmt(coreChars)} 字符`)
     .replace(/\d+ 个技能的描述共 [\d,]+ 字符/g, `${skills.length} 个技能的描述共 ${fmt(totalChars)} 字符`)
-    .replace(/\d+\.\d+%/g, percentage + '%')
+    .replace(/(The core descriptions are |常驻描述占全部技能描述文本的 )\d+\.\d+%/g, (_, label) => label + percentage + '%')
     .replace(/catalog generated on \d{4}-\d{2}-\d{2}/g, 'catalog generated on ' + date)
     .replace(/截至 \d{4}-\d{2}-\d{2} 生成的目录/g, '截至 ' + date + ' 生成的目录');
   if (version !== originalVersion) {
+    const highlights = releaseHighlights(readDoc('CHANGELOG.md'), version);
     let row = 0;
     readme = readme.split('\n').flatMap(line => {
       if (!line.startsWith('| ' + originalVersion + ' |')) return [line];
-      // 这两行是**本次发版**的编辑性摘要，生产者无法从代码推导，每次升版必须手工更新；
-      // 留着上一版的文案会让 README 新版本行描述旧内容（四道包契约门禁抓不到这种漂移）。
-      const summary = row++ === 0 ? 'Memory write and recall safeguards, isolated Continuity and Context Governor recovery, source-trust checks, repair triage, and measured UI placement contracts' : '加固记忆写入与召回来源，隔离 Continuity / Context Governor 恢复路径，补齐修复与敏感请求分诊及 UI 控件量测契约';
+      const summary = highlights[row++];
       const url = 'https://github.com/liushikuan63/Qoder-Optimization/releases/';
       return [`| ${version} | ${date} | ${summary} | [zip](${url}download/v${version}/${name}-${version}.zip) · [notes](${url}tag/v${version}) |`, line];
     }).join('\n');

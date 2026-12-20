@@ -6,12 +6,20 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-20
+
 ### 中文摘要
+- 修复补装素材时的常驻选择冲突，补齐交互安装的回复风格选择。
+- 混合安装只对明确选择的新技能询问是否常驻。更新沿用原层级。已有回复风格或显式指定的安装偏好会直接生效，首次选择也可以跳过。
+- 打包时从当版中英文摘要各取首条生成下载表，刷新目录统计时保留历史百分比。修正 Windows 清理测试中的文件时间竞争。
 - 通用规则「交付」新增「推送先对齐线上最新」：推共享仓库前必须 `git fetch --all --tags`，确认目标分支已包含最新 tag / Release / VERSION / CHANGELOG 所在提交并先合并同步；禁止从旧基线直接 push、禁止 force（本机由 `git-push-guard.js` 拦截默认直接推 main/master，需显式 `GIT_PUSH_MAIN_OK=1`）。同时把 0.4.4 所在开发分支合回 main，修复主线 CHANGELOG/VERSION 落后于最新发布的问题。
 - 通用规则「操作安全红线」新增「消耗性 / 不可逆 / 高风险操作先查后果再留快照」：执行会消耗不可恢复配额 / 有效期 / 重置次数的命令（如 `slmgr /rearm`）或不可逆改变系统状态的命令前，先查清指令的真实语义与后果（如 `slmgr /rearm` 重置的是 10 天初始宽限期而非 180 天，且消耗一次不可恢复的重置计数），再保存并核验回滚点、向用户说明代价与回滚方式后再执行；附正反例。
 - 通用规则「规则沉淀」补强：用户指出「该沉淀未沉淀 / 该留快照未留」时视为明确长期偏好，必须当轮完成抽通用判据 → 写最窄载体 → 同步分享包 → 自进化登记，不得只口头认错就收尾。
 
 ### English Summary
+- Keep installed skills in their existing tier during asset updates and offer a response style during interactive setup.
+- Ask about residency only for explicitly selected new skills. Honor saved response styles and explicit preferences. Press Enter to skip the initial style choice.
+- Build download rows from the first bullet of each language in this release and preserve historical percentages. Make the Windows legacy cleanup test independent of clock precision.
 - Add "align with the latest remote before pushing" to the delivery rules: run `git fetch --all --tags` first and confirm the target branch already contains the commit behind the latest tag / Release / VERSION / CHANGELOG, merging it in before pushing; never push from a stale base or force-push (locally enforced by `git-push-guard.js`, which blocks direct pushes to main/master unless `GIT_PUSH_MAIN_OK=1` is set). Also merge the 0.4.4 development branch back into main so main no longer lags behind the latest release.
 - Add "check consequences, then snapshot, before consuming / irreversible high-risk operations" to the global safety red lines: before commands that consume non-recoverable quotas, validity periods or reset counts (e.g. `slmgr /rearm`) or irreversibly change system state, first verify what the command actually does (e.g. `slmgr /rearm` resets a 10-day initial grace period, not 180 days, and consumes a non-recoverable reset count), then save and verify a rollback point and tell the user the cost and rollback path; includes positive/negative examples.
 - Strengthen rule sedimentation: when the user points out a missed sedimentation or missed snapshot, treat it as an explicit long-term preference and complete the full loop in the same turn (generalize → narrowest carrier → sync share package → self-evolution record); apologizing alone does not close the task.

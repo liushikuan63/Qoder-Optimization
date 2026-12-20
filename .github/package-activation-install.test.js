@@ -544,28 +544,54 @@ test('installer persists the reply style only when chosen and reports it in stat
   assert.equal(JSON.parse(status.stdout).responseStyle.style, 'plain');
 });
 
-test('interactive install asks once whether the kickoff card stays resident', async t => {
-  const f = fixture(t);
+async function runInteractive(f, args, answers) {
   const preload = path.join(f.home, 'fake-tty.cjs');
   fs.writeFileSync(preload, "process.stdin.isTTY = true;\nprocess.stdout.isTTY = true;\nprocess.stdin.setRawMode = () => {};\n");
-  // 第一问是安装确认；随后应询问开工提示卡，答 n 即关闭自动触发。逐问喂入，
-  // 避免一次写入两行被 readline 合并读走、第二问拿不到答案。
-  const child = spawn(process.execPath, ['--require', preload, installer, '--profile', 'routing', '--client-root', f.client, '--catalog', f.next.catalog], { env: f.env });
-  let out = '', sentInstall = false, sentKickoff = false;
+  // Answer one prompt at a time so readline cannot consume the next answer early.
+  const child = spawn(process.execPath, ['--require', preload, installer, '--profile', 'routing', '--client-root', f.client, '--catalog', f.next.catalog, ...args], { env: f.env });
+  let out = '', err = '', answered = 0;
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { err += chunk; });
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', chunk => {
     out += chunk;
-    if (!sentInstall && out.includes('？[y/N]')) { sentInstall = true; child.stdin.write('y\n'); }
-    if (!sentKickoff && out.includes('门禁）？[Y/n]')) { sentKickoff = true; child.stdin.write('n\n'); }
+    const next = answers[answered];
+    if (next && out.includes(next[0])) {
+      answered++;
+      child.stdin.write(next[1] + '\n');
+    }
   });
   const code = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => { child.kill(); reject(new Error('interactive install timed out')); }, 120000);
-    child.on('exit', value => { clearTimeout(timer); resolve(value); });
+    child.on('close', value => { clearTimeout(timer); resolve(value); });
     child.on('error', error => { clearTimeout(timer); reject(error); });
   });
-  assert.equal(code, 0, out);
+  assert.equal(code, 0, out + err);
+  assert.equal(answered, answers.length, out);
+  return out;
+}
+
+test('interactive install asks once whether the kickoff card stays resident', async t => {
+  const f = fixture(t);
+  const out = await runInteractive(f, [], [['？[y/N]', 'y'], ['门禁）？[Y/n]', 'n'], ['回复风格选择', '2']]);
   assert.match(out, /常驻开工提示卡/);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.client, 'kickoff-preference.json'), 'utf8')), { schema: 1, resident: false, inject: false, enforce: false });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.client, 'response-style.json'), 'utf8')), { schema: 1, style: 'terminology' });
+});
+
+test('interactive install only offers residency for new skills when updating design assets', async t => {
+  const f = designAssetsFixture(t);
+  const initial = f.runDesign(f.old, ['--yes', '--skills-scope', 'base', '--response-style', 'plain']);
+  assert.equal(initial.status, 0, initial.stdout + initial.stderr);
+  const out = await runInteractive(f, [
+    '--skills-scope', 'base', '--previous-catalog', f.old.catalog,
+    '--install', 'skill:design-taste-frontend', '--install', 'skill:fixture-specialized',
+  ], [['？[y/N]', 'y'], ['是否设为常驻？', 'y'], ['门禁）？[Y/n]', '']]);
+  assert.match(out, /（skill:fixture-specialized）是否设为常驻/);
+  assert.doesNotMatch(out, /回复风格选择/);
+  assert.ok(fs.existsSync(path.join(f.client, 'skills-library/design-taste-frontend/assets/system.css')));
+  assert.ok(fs.existsSync(path.join(f.client, 'skills/fixture-specialized/SKILL.md')));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.client, 'response-style.json'), 'utf8')).style, 'plain');
 });
 
 test('installed hooks honor the stored kickoff preference and the receipt records it', t => {

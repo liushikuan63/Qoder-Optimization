@@ -796,20 +796,31 @@ async function main(argv) {
       const question = '安装 ' + plan.profile + ' 工作流基础能力、更新有安全旧包基线的已有能力'
         + (scopeSkills ? '，并全量安装 ' + scopeSkills + ' 项随包技能到按需库' : '') + '？[y/N] ';
       options.yes = /^(?:y|yes|是|同意)$/i.test((await rl.question(question)).trim());
-      let reprepare = false;
-      const installSkills = (options.install || []).filter(id => id.startsWith('skill:') && plan.items.find(item => (item.id || item.entry?.id) === id)?.action !== 'KEEP');
-      if (options.yes && installSkills.length && !(options.resident || []).length) {
-        options.resident = /^(?:y|yes|是|同意)$/i.test((await rl.question('本次选择的技能（' + installSkills.join(', ') + '）是否设为常驻？常驻描述每轮注入。[y/N] ')).trim()) ? installSkills : [];
-        reprepare = true;
-      }
       if (options.yes) {
-        const hint = plan.kickoffResident ? '[Y/n]' : '[y/N]';
-        const answer = (await rl.question('是否常驻开工提示卡（自动注入开工确认并启用 R16/R17 门禁）？' + hint + ' ')).trim();
-        if (/^(?:y|yes|是|同意)$/i.test(answer)) options.kickoffResident = true;
-        else if (/^(?:n|no|否|不|不用)$/i.test(answer)) options.kickoffResident = false;
-        reprepare = true;
+        // Updating a skill keeps its installed tier, including design add-ons.
+        const selected = new Set(options.install);
+        const newSkills = plan.items
+          .filter(item => item.action === 'ASK_INSTALL' && !item.installedPaths?.length)
+          .map(item => item.id || item.entry.id)
+          .filter(id => id.startsWith('skill:') && selected.has(id));
+        if (newSkills.length && !options.resident.length) {
+          const answer = await rl.question('本次选择的技能（' + newSkills.join(', ') + '）是否设为常驻？常驻描述每轮注入。[y/N] ');
+          if (/^(?:y|yes|是|同意)$/i.test(answer.trim())) options.resident = newSkills;
+        }
+        if (options.kickoffResident === undefined) {
+          const hint = plan.kickoffResident ? '[Y/n]' : '[y/N]';
+          const answer = (await rl.question('是否常驻开工提示卡（自动注入开工确认并启用 R16/R17 门禁）？' + hint + ' ')).trim();
+          if (/^(?:y|yes|是|同意)$/i.test(answer)) options.kickoffResident = true;
+          else if (/^(?:n|no|否|不|不用)$/i.test(answer)) options.kickoffResident = false;
+        }
+        if (!plan.responseStyle) {
+          const style = (await rl.question('回复风格选择：1 白话为主（推荐），2 术语优先，回车跳过 [1/2] ')).trim();
+          if (/^(?:1|plain|白话为主)$/i.test(style)) options.responseStyle = 'plain';
+          else if (/^(?:2|terminology|术语优先)$/i.test(style)) options.responseStyle = 'terminology';
+          else if (style) console.log('未识别的选择，跳过回复风格设置。');
+        }
+        plan = prepare(options);
       }
-      if (reprepare) plan = prepare(options);
     } finally { rl.close(); }
   }
   const result = apply(plan, options);

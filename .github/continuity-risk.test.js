@@ -422,7 +422,11 @@ test('legacy pruning refuses symlinked record files without reading their target
 
   const scopeFile = path.join(loc.dir, 'scope.json');
   const scope = JSON.parse(fs.readFileSync(scopeFile, 'utf8'));
-  scope.createdAt = '2000-01-01T00:00:00.000Z';
+  // sessionActivity checks record mtimes too. A fresh target can still be
+  // inside the zero-day grace period on the same clock tick.
+  const old = new Date('2000-01-01T00:00:00.000Z');
+  fs.utimesSync(target, old, old);
+  scope.createdAt = old.toISOString();
   fs.writeFileSync(scopeFile, JSON.stringify(scope));
   assert.throws(() => c.prune({ store: f.store, orphanDays: 0 }), /LEGACY_FILE_UNSAFE/);
 });

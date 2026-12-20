@@ -1,4 +1,4 @@
-# Qoder-Optimization-0.4.4 安装说明
+# Qoder-Optimization-0.4.5 安装说明
 
 ## 包内容与落点
 
@@ -32,9 +32,9 @@ node scripts/install-package.cjs --yes --install skill:parallel-orchestration
 node scripts/install-package.cjs --yes --install skill:parallel-orchestration --resident skill:parallel-orchestration
 ```
 
-- 常驻选择：所选技能默认进按需库；交互运行会询问是否设为常驻，非交互用 `--resident <exact-id>`（需与 `--install` 同时给出）。已安装技能换层用 `tier-skills --promote/--demote`，不重复安装。常驻数量按你的实际使用频率决定，包内默认值不是强制值。
+- 交互安装仅对用 `--install` 明确选择的新技能询问是否常驻。更新和补装素材会保留已安装技能的层级。非交互安装可配合 `--install` 使用 `--resident <exact-id>`，已安装技能换层用 `tier-skills --promote/--demote`。
 - 开工提示卡：交互安装会再问一次是否常驻开工提示卡（默认沿用现状），非交互用 `--kickoff-resident yes|no` 显式写入；选 `no` 后 `rules-reminder.js` 不再自动注入开工确认，R16/R17 门禁也停用，其他提醒保持原样。配置在 `<客户端>/kickoff-preference.json`，之后可随时用 `--kickoff-resident yes` 恢复。
-- 回复风格：安装流程会问一次「白话为主 / 术语优先」（推荐白话为主），用 `--response-style plain|terminology` 写入 `<客户端>/response-style.json`；`rules-reminder.js` 每轮注入。白话为主时默认大白话，术语首次出现补一句说明，只有你明确要求术语解释或切换术语时才展开。
+- 未设置回复风格时，交互安装可选 `1` 白话为主（推荐）或 `2` 术语优先，直接回车跳过。已有选择会沿用，也可用 `--response-style plain|terminology` 显式设置。选择会写入 `<客户端>/response-style.json`，由 `rules-reminder.js` 每轮注入。白话为主时，术语首次出现补一句说明，只有你明确要求术语解释或切换术语时才展开。
 - 已有能力：与新包比较，只有本地完整匹配旧登记包的条目才自动更新；本地自改、额外文件或旧基线不明时列为 `REVIEW_UPDATE`，先核对，不覆盖。
 - 安装范围：默认 `--skills-scope all` 纳入全部随包技能，专业技能进按需库；`--skills-scope base` 只纳入工作流基础能力与 `--install <exact-id>` 明确选择的能力。基础依赖之外的脚本、命令、agent、hook 仍须明确选择，`--yes` 不代表安装这些可选条目。
 - `routing`：安装规则提醒、能力规划与检索依赖，合并唯一 `UserPromptSubmit` 接线（新装默认 `--workflow-mode model`；已有接线保留原 route/model，不强制切换），登记当前包并维护完整技能索引；冲突保留现场，不能把半套安装报成功。
