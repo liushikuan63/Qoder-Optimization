@@ -8,7 +8,7 @@
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
   "skill": 160,
-  "script": 204,
+  "script": 206,
   "command": 14,
   "agent": 3
  },
@@ -3297,6 +3297,32 @@
    "source": "scripts/edit-guard.test.js",
    "dependencies": [
     "script:edit-guard.js"
+   ]
+  },
+  {
+   "id": "script:empty-choice-terminator.js",
+   "category": "script",
+   "name": "empty-choice-terminator.js",
+   "status": "shipped",
+   "source": "scripts/empty-choice-terminator.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:client-root.js"
+   ]
+  },
+  {
+   "id": "script:empty-choice-terminator.test.js",
+   "category": "script",
+   "name": "empty-choice-terminator.test.js",
+   "status": "shipped",
+   "source": "scripts/empty-choice-terminator.test.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:empty-choice-terminator.js"
    ]
   },
   {

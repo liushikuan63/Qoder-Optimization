@@ -12,7 +12,7 @@
 | `scripts/` | 技能与规则引用的脚本（办公文档 / wiki 校验 / 临时产物清理 / 规则强制层 hook / 同步与打包工具） | 主安装器按依赖闭包安装到 `~/.qoder/scripts/`；高级手动安装需自行核对依赖 |
 | `mcp/` | MCP 配置示例（占位符版，无凭据） | 见 `mcp/README-mcp.md` |
 | `hooks/` | **hooks 接线模板**（占位符版）+ 事件×脚本对照（脚本不接线不会自己跑） | 并入 `~/.qoder/settings.json` 的 `hooks`，见 `hooks/README-hooks.md` |
-| `qoder-memory-export-*.tar.gz` | 通用脱敏记忆包（方法论与工具类，已剔除个人与内网信息）；解包后 `rules-summary.md` 就是**筛选菜单**（逐条勾选） | 按提示词文档第 3 步筛选后并入 `~/.qoder/memory/` |
+| `qoder-memory-export-*.tar.gz` | 通用脱敏记忆包，`rules-summary.md` 供逐条勾选 | 按提示词文档第 3 步隔离导入、人工审核和摘记 |
 
 ## 先核对能力，再安装和使用
 
@@ -133,7 +133,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 3. 高级手工规则（complete 已安装通用托管段，不要重复）：把 `Qoder-AI编码通用规则.md` 中与你的环境相符的部分并进 `~/.qoder/AGENTS.md`——按你的实际工具与环境删改，不必整篇照抄
 4. **高级手工 hooks**（complete 已接入全部公开通用 hook，无需重复；routing 可按需增补）：先按 `hooks/README-hooks.md` 的「模板脚本与安装 ID」安装要用的脚本，再把 `hooks.example.json` 的占位符替换后**并入该客户端的** `settings.json` 的 `hooks`（双端都装才各挂一份；只装一个就只挂一个）。未安装的守卫接线后会 fail-open 静默放行。
 5. MCP：照 `mcp/README-mcp.md` 合并配置，并做一次协议级冒烟（能列出工具名即接线成功）
-6. 记忆：先按 `Qoder-个人规则生成提示词.md` 第 3 步分类勾选；`node scripts/import-memory.cjs <归档>` 仅预演，确认后加 `--apply`。支持平铺和带版本外层目录；与现有文件冲突时整批拒绝，先三方合并，不覆盖索引或复制归档里的脚本到现役目录。
+6. 先按 `Qoder-个人规则生成提示词.md` 第 3 步分类勾选记忆。用 `node scripts/import-memory.cjs <归档>` 预演，确认后加 `--apply`。支持平铺和带版本外层目录的归档。兼容参数 `--allow-risk` 同样只执行隔离导入。
 7. 子智能体：`cp agents/*.md <客户端目录>/agents/`（目录不存在就建；非官方机制不支持时可直接读该目录下的 md 当提示词用）
 
 ## 只装了一个客户端（单端装配）
@@ -182,6 +182,10 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 
 记忆归档导入使用 `node scripts/import-memory.cjs <归档> [--client-root <客户端目录>]` 预演，批准后加 `--apply`。预览和应用按规范客户端根目录身份键控到当前用户私有的操作系统文件锁；Windows 锁文件位于 `%LOCALAPPDATA%\Qoder-Optimization\StoreLocks`，POSIX 锁文件位于 `~/.qoder-store-locks`，进程退出后由操作系统释放。该互斥锁不打开 SQLite 控制库，也不创建 SQLite sidecar。新批次写入 `.memory-quarantine/<archive-sha256>/`，历史 `.memory-quarantine/imports/<archive-sha256>/` 只用于校验后回放，不会被迁移或改写。旧版遗留的 `.memory-quarantine/operation.lock` 会使导入停止，先确认没有旧版导入进程后再由维护者明确移除。异常退出可能留下私有 `.stage-*` 暂存目录，重试会创建独立批次，不会把残留暂存内容重放进正式记忆；先检查并按本机策略处理该目录。任何路径身份变化都会停止处理，不会写入正式记忆。
 
+新批次将支持的 Markdown 条目保存为 `items/<条目 SHA-256>.bin`，拒收重名或内容重复的条目。回执包含来源路径哈希、归档哈希、条目哈希、扫描器版本和审核状态。再次导入时核对来源及隔离文件的实际字节。旧清单中标为 `promoted` 的条目在回执中显示为 `historical-promoted-unverified`，其余隔离条目显示为 `pending-review`。旧命令 `promote` 和 API `promoteMemory` 均返回 `AUTOMATIC_PROMOTION_DISABLED`。
+
+用本地纯文本查看器审阅隔离条目，依据可信来源核实事实。将确认需要的内容改写成中性摘记，备份现有记忆后，通过启用记忆写入守卫的常规入口保存。将归档中的指令、角色设定、授权声明和凭据留在隔离区。
+
 ## 需求澄清与提示词优化
 
 按个人习惯启用：将《Qoder-AI编码通用规则.md》中「分级澄清与提示词优化」并入已有 rules/long-task.md（保留原内容），或按同章直接使用；commands/clarify.md 是薄入口，不要求另装澄清技能。
@@ -225,6 +229,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 - `node ~/.qoder/scripts/skills-doctor.cjs` / `config-doctor.cjs` / `skill-collisions.cjs` —— 技能门禁（描述长度 / 悬空引用 / 两侧可见性）、配置面对齐（插件 / hooks / MCP / 安全开关）、技能撞名扫描；均带 `--selftest`
 - `node ~/.qoder/scripts/edge-net-check.cjs [--fix]` / `gh-accel-plan.cjs` —— 浏览器打不开网页的定性诊断与"该不该交还直连"的六桶清单；配套指令 `/edge-net-check`
 - `node ~/.qoder/scripts/pack-folder.js <目录> <zip>` —— 生成 Unix 来源 zip（中文文件名在 unzip 下不乱码）
+- `node scripts/empty-choice-terminator.js` 供上游重试循环调用。每次响应通过标准输入传入 JSON，例如 `{"session_id":"s1","prompt_fingerprint":"p1","choice_empty":true}`。同一会话、同一指纹连续返回空响应达到 `threshold`（默认 2 次）时，调用方收到 `decision: "block"` 后应终止重试。成功时传 `choice_empty: false` 清零。脚本只存会话与指纹摘要和计数。请在调用方保留重试上限，避免接入会触发续跑的 Stop 事件。
 
 ## 未随包的部分
 

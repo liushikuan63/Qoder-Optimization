@@ -9,6 +9,19 @@ const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const installer = require('../scripts/install-package.cjs');
 const profile = require('../scripts/workflow-profile.cjs');
+
+test('manual hook template matches the installed workflow events, matchers and timeouts', () => {
+  const { hooks } = JSON.parse(fs.readFileSync(path.join(root, 'hooks', 'hooks.example.json'), 'utf8'));
+  const actual = Object.entries(hooks).flatMap(([event, groups]) => groups.flatMap(group =>
+    group.hooks.map(hook => {
+      const script = hook.command.split('/scripts/')[1].split('"')[0];
+      return [event, script, hook.timeout, group.matcher];
+    })));
+  const expected = profile.HOOKS.map(([event, script, timeout, matcher]) => [event, script, timeout, matcher]);
+  expected.push(['UserPromptSubmit', 'rules-reminder.js', 10, undefined]);
+  assert.deepEqual(actual.sort(), expected.sort());
+});
+
 const catalogEntries = JSON.parse(fs.readFileSync(path.join(root, 'catalog.json'), 'utf8')).entries;
 const manifestSkills = JSON.parse(fs.readFileSync(path.join(root, 'skills-manifest.json'), 'utf8')).skills;
 // 落位由 install-package.cjs 的 targetFor 按 tier 决定：core → skills/，library → skills-library/。
