@@ -115,7 +115,7 @@
     },
     {
       "name": "qo-office",
-      "description": "办公与写作 · Word、Excel、PPT、文档核对和中文表达。",
+      "description": "办公与写作 · 制作 Word 和 Excel、核对文档内容、润色中文。",
       "skills": ["casebook-outbound-docs", "encrypted-office-visual-inspection", "excel-export", "humanizer-zh", "office-docs", "public-document-fetch-fallback"],
       "note": "使用 office-docs 时，在安装后的 skills/office-docs 目录运行 npm ci --ignore-scripts。excel-export 需要 Python 3 和 xlsxwriter。"
     }

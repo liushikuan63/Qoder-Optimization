@@ -244,7 +244,9 @@ function buildPlugin(dir, plugin, options) {
   write(dir, 'LICENSE', read('LICENSE'));
   const lines = ['# ' + name + ' ' + options.version, description,
     '## ' + plugin.example.title, plugin.example.body,
-    '## 使用方法', '在支持本地导入的 Qoder 客户端选择 `' + name + '.zip`，或登记本地市场后在项目目录运行以下命令。',
+    '## 使用方法', '收到 `' + name + '.zip` 时，解压到独立目录，在目标项目中执行下面的命令。路径换成这份 README 所在的目录。',
+    '    qodercli plugin install --scope local "<插件目录的绝对路径>"\n    qodercli skills list',
+    '如果已登记 qoder-optimization 市场，也可以按名称安装。两种方式选一种。',
     '    qodercli plugin install --scope local ' + name + '@' + market];
   if (name === 'qo-design' && options.assets) lines.push('本次构建包含 design-assets。');
   else if (plugin.note) lines.push(plugin.note);
@@ -269,10 +271,12 @@ function marketGuide({ version, plugins }) {
     '解压后保留整个目录，包括 .qoder-plugin。在目标项目目录执行下面的命令，把路径换成这份 README 所在的目录。',
     '    qodercli plugin marketplace add --scope local "<市场目录的绝对路径>"\n    qodercli plugin list --available',
     '## 从手头的问题开始',
-    '我会先挑最近反复碰到的那个问题。点开标题就能看到我为什么在意它、可以怎么问 Qoder，以及做完要查什么。标有「手记」的段落来自随包记录，其余为示例。',
+    '我会先挑最近反复碰到的那个问题，拿手上的项目试一次。点开标题可以查看完整组件和所需环境。标有「手记」的段落来自随包记录，其余为示例。',
     '每个插件可独立安装。已用主安装器安装同名技能时，先核对现有列表，避免重复加载。'];
   for (const plugin of plugins) {
-    lines.push('### [' + plugin.name + ' · ' + plugin.example.title + '](plugins/' + plugin.name + '/README.md)', plugin.description,
+    const dir = 'plugins/' + plugin.name + '/';
+    lines.push('### [' + plugin.name + ' · ' + plugin.example.title + '](' + dir + 'README.md)', plugin.description,
+      plugin.example.body.replaceAll('](skills/', '](' + dir + 'skills/'),
       '    qodercli plugin install --scope local ' + plugin.name + '@' + market);
   }
   lines.push('## 查看、更新和卸载', '    qodercli plugin list\n    qodercli skills list\n    qodercli agents list',
