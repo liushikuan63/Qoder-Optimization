@@ -502,10 +502,13 @@ function prepare(options = {}) {
     .map(entry => path.join(client, 'scripts', path.basename(entry.source)))
     .filter(file => fs.existsSync(file) && fs.lstatSync(file).isFile());
   const approvedSources = new Map([...plan.changes, ...plan.verifyTargets].map(item => [item.id, { id: item.id, source: item.source, sourceRel: item.entry?.source || item.sourceRel, sourceBefore: item.sourceBefore }]));
-  // The catalog installer and index builder execute code as well as copy data.
-  // Approve their closure even when activation is blocked and only an
-  // independent capability update is selected.
-  const executionIds = closure(['script:pkg-catalog.cjs', ...(plan.baseReady ? ['script:build-skills-index.cjs', 'script:prune-merged-skills.cjs'] : []), ...(options.continuity ? ['script:install-continuity.cjs'] : [])]);
+  // pkg-catalog checks transitive sources even for dependencies provided by
+  // plugins. Freeze them for validation without adding a local install target.
+  const executionIds = closure([
+    ...changedIds, 'script:pkg-catalog.cjs',
+    ...(plan.baseReady ? ['script:build-skills-index.cjs', 'script:prune-merged-skills.cjs'] : []),
+    ...(options.continuity ? ['script:install-continuity.cjs'] : []),
+  ]);
   for (const id of executionIds) if (!approvedSources.has(id)) {
     const entry = entries.get(id), source = path.join(root, entry.source);
     approvedSources.set(id, { id, source, sourceRel: entry.source, sourceBefore: sourceSnapshot(source, entry.source) });

@@ -168,7 +168,13 @@ test('full edition resolves the interactive choices against actual package conte
   });
 
   await t.test('a fresh unattended installation defaults to all domains', t => {
-    assert.deepEqual(names(prepare({ client: workspace(t), catalogFile })), all);
+    const plan = prepare({ client: workspace(t), catalogFile });
+    assert.deepEqual(names(plan), all);
+    assert.ok(local(plan).includes('script:clarify-contract.test.js'));
+    for (const id of ['command:clarify', 'command:grill-me']) {
+      assert.ok(plan.approvedSources.some(source => source.id === id), 'missing from the frozen catalog: ' + id);
+      assert.ok(!local(plan).includes(id), 'duplicate local command: ' + id);
+    }
   });
 
   await t.test('an empty receipt persists across updates, with explicit additions or all available', async t => {
