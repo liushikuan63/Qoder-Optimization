@@ -2,7 +2,7 @@
 
 共 160 个源码随包技能：常驻 5 / 按需 155。机器可读版见 skills-manifest.json 与 catalog.json。
 
-默认按需选择安装，安装时按使用习惯询问是否常驻；层级默认值与依赖以 catalog 为准，最终常驻数量由使用者决定。
+主安装器默认安装全部随包技能（`--skills-scope all`），核心技能常驻，其余进入按需库。只装基础能力和明确选择的条目时用 `--skills-scope base`。更新保留已有层级。
 
 - `design-taste-frontend` 的完整建站素材由同版本可选 `*-design-assets.zip` 提供；核心包保留规则、参考与脚本，安装与补装见 `README-安装说明.md`。v0.2.8 及以前的已发布包未拆分素材。
 

@@ -6,8 +6,8 @@
 
 - 仓库：`<repo-root>`（本仓库的本地 checkout，默认分支 `main`，发布 tag `vX.Y.Z`）。
 - 正式 ZIP 顶层 = `Qoder-Optimization-X.Y.Z`（无空格）；`VERSION` 第一行 `vX.Y.Z`、第二行 `YYYY-MM-DD`。
-- 主 zip 与离线 zip 各带 `.sha256`，共 4 个 Release 资产。
-- 主 ZIP 不含 `mcp/offline/`，该目录只随离线包；两包成员无遗漏、无交集，数量以本次 `build.json` 为准，历史版本计数不能套用。
+- 当前 Release 提供核心包、MCP 离线包、设计素材包、固定来源的 OCR 包和发布证据 JSON。每份文件附独立 `.sha256`，共 10 个资产。核验历史版本时按对应版本的发布清单核对。
+- `build.json` 列出本次从 Git 构建的三个 ZIP。离线包提供 `mcp/offline/`，设计素材包提供 `skills/design-taste-frontend/assets/`，核心包提供其余公开文件。三包成员互不重叠，合并后逐文件核对清单。另按发布证据核对 OCR 包来源、字节数和 SHA-256。
 
 ## 生成与门禁脚本
 
@@ -24,11 +24,13 @@
 
 ## 发布与补救
 
-- 推 main 与 tag 后，`.github/workflows/release.yml` 触发；tag 与 main 两条 CI 都要 success。
+- 升版前填写 CHANGELOG 当版的中文摘要和 English Summary。生成器取各自首条写入 README 下载表。用 `node .github/publish-release.js --create-tag vX.Y.Z HEAD` 从已验证提交生成带中文摘要的附注标签。
+- 推 main 与 tag 后，`.github/workflows/release.yml` 触发，tag 与 main 两条 CI 都要 success。
 - `publish` 报 `invalid remote release metadata` 时：
-  `gh workflow run release.yml -f tag=vX.Y.Z`
+  `gh workflow run release.yml -R liushikuan63/Qoder-Optimization -f tag=vX.Y.Z`
   这是校验并完成既有 tag 的通道，**不要移动 tag**。
 - 仓库外下载：`gh release download vX.Y.Z -R liushikuan63/Qoder-Optimization ...`。
+- 将全部资产下载到独立空目录，在标签对应的源码仓库执行 `node .github/release-evidence.js verify <下载目录>`，再用 `node .github/verify-delivery.js <本地构建目录>/build.json <下载目录>` 对照本地构建。
 
 ## 隔离消费者探针的 Windows 坑
 

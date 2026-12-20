@@ -121,7 +121,7 @@ For a guided setup, give the repository to Qoder and ask it to inspect your curr
 
 > Read `README-安装说明.md`, `INDEX.md`, `catalog.json`, `hooks/README-hooks.md`, and `mcp/README-mcp.md`. Inspect my existing `~/.qoder` or `~/.qoder-cn` setup, then propose an install plan covering skills, conflicts, and configuration changes. Show the plan and wait for confirmation before editing; back up each file before changing it.
 
-For a manual setup, follow the [installation guide](README-安装说明.md). The installer puts every shipped skill into the on-demand library by default (`--skills-scope all`); use `--skills-scope base` for the core set only. Do not copy `skills/` wholesale by hand.
+Follow the [installation guide](README-安装说明.md). The default (`--skills-scope all`) installs all shipped skills, keeps core skills resident and places the rest in the on-demand library. Use `--skills-scope base` for the workflow and any explicitly selected additions. Updates keep existing tiers.
 
 Start with `install.cmd` on Windows, or `node scripts/install-package.cjs` elsewhere. A fresh installation defaults to the complete portable workflow: 5 public core skills, managed rules, required helpers and 23 exec hooks across five events. Existing routing installations retain their choice; select `--profile complete` to upgrade. Personal rules, accounts, private memory and optional integrations are preserved separately. The package checks installed capabilities, updates only verified unchanged older copies, and asks about missing general or explicitly preferred capabilities. It wires task routing so relevant installed capabilities can prompt for use. Optional SQLite continuity remains a separate explicit choice (`--continuity` or `install-continuity.cjs`); accepted continuity installs auto-bind supported sessions while preserving explicit disables.
 
@@ -215,7 +215,7 @@ Context Governor checks the current bytes and safe path chain of a referenced fi
 
 **Does this replace Qoder's built-in rules?** No. Add only the rules, skills, and guards you choose.
 
-**Should I install all skills?** Usually not. Registered skill descriptions are injected into each turn; keep frequent, cross-domain skills resident and load specialized skills when needed.
+**Do all installed skills use context every turn?** Only resident skill descriptions load every turn. The default setup keeps specialized skills in the on-demand library.
 
 **Can I use only part of the package?** Yes. Catalog entries are independent, and rules, skills, hooks, and scripts can be adopted separately.
 
@@ -351,7 +351,7 @@ Hooks      在配置的流程节点运行检查
 
 > 先阅读 `README-安装说明.md`、`INDEX.md`、`catalog.json`、`hooks/README-hooks.md` 和 `mcp/README-mcp.md`。检查我当前的 `~/.qoder` 或 `~/.qoder-cn` 配置，提出技能选择、冲突和配置修改计划。先展示计划并等待确认；修改前逐个备份文件。
 
-手动安装请按[安装说明](README-安装说明.md)操作。安装器默认把全部随包技能装入按需库（`--skills-scope all`），只要核心集时用 `--skills-scope base`；不要手工整目录复制 `skills/`。
+请按[安装说明](README-安装说明.md)操作。主安装器默认安装全部随包技能（`--skills-scope all`），核心技能常驻，其余进入按需库。只装工作流基础能力和明确选择的条目时用 `--skills-scope base`。更新保留已有层级。
 
 Windows 从包根 `install.cmd` 开始，其他平台运行 `node scripts/install-package.cjs`。新装默认完整工作流：5 个公开核心技能、托管规则、必要依赖和五类事件共 23 条 exec hook；已有 routing 保留，显式 `--profile complete` 升级。个人规则、账号、私人记忆和可选集成分别保留。安装包主动核对已有能力，只更新可证明未被本地修改的旧副本；缺失仅通用或符合明确偏好时询问安装，其他跳过，并把相关已装能力接入任务询问与路由。SQLite 接续记忆仍需单独显式选择（`--continuity` 或 `install-continuity.cjs`），启用后自动绑定并保留会话关闭选择。
 
@@ -440,7 +440,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 
 **会替换 Qoder 自带规则吗？** 不会。你可以逐项选择要启用的规则、技能和守卫。
 
-**应该安装全部技能吗？** 通常不需要。已注册技能的描述会进入每轮上下文；建议常驻高频、跨领域技能，其余按需加载。
+**已安装的技能都会占用每轮上下文吗？** 每轮只加载常驻技能的描述。默认安装会把专业技能放进按需库，需要时再加载。
 
 **可以只使用其中一部分吗？** 可以。目录条目相互独立，规则、技能、hooks 和脚本都可以分开采用。
 
