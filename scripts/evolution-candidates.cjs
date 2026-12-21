@@ -295,7 +295,10 @@ function scanRecords(root, days, warnings) {
     if (typeof topic !== 'string' || !topic.trim()) { invalid++; continue; }
     const scope = typeof data.scope === 'string' ? data.scope : '';
     const key = JSON.stringify([topic, scope]);
-    const group = groups.get(key) || { topic, scope, types: {}, tasks: new Set(), sessions: new Set(), qualifiedTasks: new Set(), qualifiedSessions: new Set(), explicit: false, verified: 0, records: 0 };
+    const group = groups.get(key) || {
+      topic, scope, types: {}, tasks: new Set(), sessions: new Set(), firstByTask: new Map(),
+      explicit: false, verified: 0, records: 0, trials: 0,
+    };
     group.records++;
     group.types[data.type || 'observation'] = (group.types[data.type || 'observation'] || 0) + 1;
     const evidence = data.evidence && typeof data.evidence === 'object' && !Array.isArray(data.evidence) ? data.evidence : {};
@@ -304,9 +307,12 @@ function scanRecords(root, days, warnings) {
     if (task) group.tasks.add(task);
     if (session) group.sessions.add(session);
     const trusted = evidence.source === 'user' || (evidence.source === 'local-validation' && data.verified === true);
-    if (scope && task && trusted && ['observation', 'correction', 'preference'].includes(data.type)) {
-      group.qualifiedTasks.add(task);
-      if (session) group.qualifiedSessions.add(session);
+    if (Object.hasOwn(data, 'trial')) {
+      // A verified experiment may document a regression. It does not attest adoption.
+      group.trials++;
+    } else if (scope && task && trusted && ['observation', 'correction', 'preference'].includes(data.type)) {
+      const first = group.firstByTask.get(task);
+      if (!data.duplicate_of && (!first || at < first.at)) group.firstByTask.set(task, { at, session });
       if (data.type === 'preference' && data.explicit === true && evidence.source === 'user') group.explicit = true;
       if (data.verified === true) group.verified++;
     }
@@ -316,18 +322,23 @@ function scanRecords(root, days, warnings) {
   const items = [...groups.values()].map((group) => {
     let kind;
     const reasons = [];
+    const tasks = group.firstByTask.size;
+    const sessions = new Set([...group.firstByTask.values()].map(first => first.session).filter(Boolean)).size;
     if ((group.types.rejection || 0) > 0) {
       kind = 'rejected';
       reasons.push('存在 rejection 记录，不进入晋升候选');
+    } else if (group.trials) {
+      kind = 'observe';
+      reasons.push('有同题对照记录，先核对适用范围、回归与撤回，再用 compare 复验');
     } else if (group.verified > 0) {
       kind = 'covered';
       reasons.push(`已有 ${group.verified} 条 verified 记录`);
-    } else if (group.explicit || (group.qualifiedTasks.size >= 3 && group.qualifiedSessions.size >= 2)) {
+    } else if (group.explicit || (tasks >= 3 && sessions >= 2)) {
       kind = group.scope === 'global' ? 'promote-global' : 'promote-local';
-      reasons.push(group.explicit ? '用户明确的长期偏好，仍按原范围与当前授权处理' : `合格独立任务 ${group.qualifiedTasks.size} 个、${group.qualifiedSessions.size} 个会话，达到候选门槛`);
+      reasons.push(group.explicit ? '用户明确的长期偏好，仍按原范围与当前授权处理' : `合格独立任务 ${tasks} 个、${sessions} 个会话，达到候选门槛`);
     } else {
       kind = 'observe';
-      reasons.push(`合格独立任务 ${group.qualifiedTasks.size} 个、${group.qualifiedSessions.size} 个会话，继续观察`);
+      reasons.push(`合格独立任务 ${tasks} 个、${sessions} 个会话，继续观察`);
     }
     return {
       id: 'record:' + group.topic + (group.scope === 'global' ? '' : ':' + require('crypto').createHash('sha256').update(group.scope).digest('hex').slice(0, 12)),
@@ -341,6 +352,7 @@ function scanRecords(root, days, warnings) {
         tasks: group.tasks.size,
         sessions: group.sessions.size,
         verified: group.verified,
+        trials: group.trials,
       },
       suggested_carrier: '按 self-evolution 证据门槛选择最窄载体',
       reasons,
@@ -546,7 +558,8 @@ function renderMarkdown(report) {
         ? '命中 ' + candidate.evidence.count + ' 次，会话 ' + candidate.evidence.sessions
         : candidate.source === 'inbox'
           ? '候选 ' + candidate.evidence.records + ' 条，会话 ' + candidate.evidence.sessions + '，目录 ' + candidate.evidence.tasks + '，覆盖 ' + Math.round((candidate.evidence.coverage || 0) * 100) + '%'
-          : '记录 ' + candidate.evidence.records + ' 条，任务 ' + candidate.evidence.tasks;
+          : '记录 ' + candidate.evidence.records + ' 条，任务 ' + candidate.evidence.tasks
+            + (candidate.evidence.trials ? '，对照 ' + candidate.evidence.trials + ' 条，需 compare 复验' : '');
     lines.push('| ' + KIND_LABEL[candidate.kind] + ' | ' + candidate.source + ' | ' + escapeCell(candidate.title)
       + ' | ' + escapeCell(evidence) + ' | ' + escapeCell(candidate.suggested_carrier) + ' |');
   }

@@ -80,6 +80,7 @@ const samples = [
   { prompt: '发布分享包 0.1.4', expect: ['share-package-release'] },
   { prompt: '提交并推送这个 PR', expect: ['ship-clean-pr'] },
   { prompt: '记住以后回复都用中文', expect: ['self-evolution'] },
+  { prompt: '对这次修复做同题对照复盘', expect: ['self-evolution'] },
   { prompt: '继续上次的任务', expect: ['continuation-state-audit'] },
   { prompt: '帮我澄清一下需求，现在说不清', expect: ['clarify'] },
   { prompt: '写一份需求文档', expect: ['vibecoding-doc'] },
@@ -111,6 +112,8 @@ const samples = [
   { prompt: '同一模块反复打补丁，帮我做重构评估', expect: ['repair-contract'] },
 ];
 const negatives = [
+  '不用做同题对照复盘',
+  '翻译“同题对照复盘”',
   '解释一下这个函数的作用',
   '如何验证前端页面',
   '这个按钮是什么颜色',
@@ -311,6 +314,8 @@ test('真实 hook 注入正例建议、负例静默，显式指令不清强制�
   assert.match(positive, /多种合理解读/);
   const negative = f.hook('解释一下这个函数的作用', 'hook-negative');
   assert.doesNotMatch(negative, /【当前任务能力建议】/);
+  assert.match(f.hook('对这次修复做同题对照复盘', 'compare-review'), /self-evolution（ASK_USE）/);
+  assert.doesNotMatch(f.hook('不要做同题对照复盘', 'compare-decline'), /self-evolution（ASK_USE）/);
   const unclear = f.hook('指令不清，帮我看看', 'hook-unclear');
   assert.match(unclear, /【需求含混 · 规则初筛命中（高）】/);
   assert.match(unclear, /必须先提问/);

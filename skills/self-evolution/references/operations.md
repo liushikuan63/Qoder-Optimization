@@ -14,6 +14,32 @@ node ~/.qoder/skills/self-evolution/scripts/evolution.js resume
 
 `status` 返回的是有限摘要；需要旧主题时定向读取 `records/` 中对应 JSON，勿把整个历史塞入上下文。汇总数字只用于定位证据；仍须检查反例、来源、时间和范围。
 
+## 同题对照复盘
+
+方法参考 [Harness²](https://github.com/google-research/harness2/tree/6868817518876de8fd170c6a8354daca273b6191) 的 Propose–Probe–Compose 和同域经验复用。运行以下命令前，进入当前客户端的 `skills-library/self-evolution/scripts` 或 `skills/self-evolution/scripts`。Qoder CN 的客户端目录为 `~/.qoder-cn`。两端并存时用 `--root <当前端的 evolution 目录>` 明确日志位置，默认沿用客户端选择规则。
+
+以下为格式示例。每个证据标识指向本地可复核的独立运行。标签以中英文或数字开头，至多 48 字符，另可用点、短横线和下划线，禁用连续点。避免放入原文、密钥、路径和日志。旧日志的主题、范围和任务号若不符合标签格式，对应字段用 `ref-` 加原字符串 UTF-8 SHA-256 的前 12 个小写十六进制字符。
+
+```json
+{
+  "version": 1, "scope": "repo", "cue": "routing",
+  "baseline": {"task":"t1","suite":"s1","evidence":"r0","checks":{"hit":"fail","control":"pass"}},
+  "candidates": [
+    {"id":"fix","kind":"domain","task":"t1","suite":"s1","evidence":"r1","checks":{"hit":"pass","control":"pass"}}
+  ]
+}
+```
+
+```powershell
+Get-Content -Raw -Encoding UTF8 trial.json | node ./evolution.js compare
+```
+
+- `compare` 只读 UTF-8 标准输入，最大 32 KiB。暂停时停止，拒绝内嵌 `history`、重复键、不同任务或套件、缺漏检查项、重复证据。仅手动离线核对外部样本时直接运行同目录 `node compare-probes.cjs`，它只使用输入数据。正常退出 0，输入错误退出 2。
+- 用 1 至 6 个 `general` 或 `domain` 候选，2 至 24 项检查，结果为 `pass`、`fail` 或 `unknown`。保持同一改动的 id 稳定。例中 `review-candidate` 建议复核 `fix`。若控制项退化，结果为 `keep-base`。
+- `probe-composition` 要求在同一输入中追加 `composition`。使用候选的字段，将 `kind` 换为 `from` 数组，精确列出 `composeFrom` 返回的成员，另给组合 id 和实测证据。组合保住全部收益且无回归才返回 `review-composition`。
+- 获准记录后，在下节的 `observation` 或 `correction` 中加入 `trial` 对象，填入对照输入。整条记录上限 16 KiB。真实本地验证要求 `verified=true`、`explicit=false`、`evidence.source=local-validation`，以及一致的主题、范围、任务号。用 `summary` 说明适用条件与取舍，在 `evidence.detail` 给出复核方式。工具重算 `selected`，人工仍须核对证据。对照记录不参与偏好晋升计数。
+- 后续 `compare` 只在范围、主题、套件和操作 id 一致时复用。近 30 天选中项按异任务去重，`priorTasks` 仅作提示。最多取 64 行，旧回归和用户撤回优先保留并阻止该操作。用户明确撤回某个选中项时，用同主题同范围的 `rejection`，指定 `explicit=true`、`evidence.source=user` 和 `retract` 为原记录 id。未指定目标的明确用户否定作用于整个主题和范围。实际文件撤销仍按回退流程办理。
+
 ## 记录证据
 
 例：以下是格式示例，只有真实发生同类用户要求时才能创建对应记录。

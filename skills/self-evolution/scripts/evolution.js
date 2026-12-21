@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
 const { randomUUID } = require('crypto');
+const { compareProbes, parseInput, runCli } = require('./compare-probes.cjs');
 
 const HOME = os.homedir();
 // 状态根落在本机实际存在的客户端侧（只装 CN 时不去新建 ~/.qoder）；scripts/client-root.js 缺失时退回旧口径
@@ -81,11 +82,11 @@ async function writeJSON(filePath, data) {
   await atomicWrite(filePath, Buffer.from(content, 'utf-8'));
 }
 
-async function readJSON(filePath) {
+async function readJSON(filePath, parse = JSON.parse) {
   const p = safePath(filePath);
   const raw = await fsp.readFile(p);
   const text = raw.toString('utf-8').replace(/^\uFEFF/, '');
-  return JSON.parse(text);
+  return parse(text);
 }
 
 async function inputJSON(filePath) {
@@ -95,7 +96,7 @@ async function inputJSON(filePath) {
     fail('Input exceeds 16 KiB; store concise evidence, not raw logs/content');
   }
   const text = raw.toString('utf-8').replace(/^\uFEFF/, '');
-  const value = JSON.parse(text);
+  const value = parseInput(text);
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     fail('Input must be a JSON object');
   }
@@ -148,7 +149,7 @@ function releaseLock(lockPath) {
 async function isEnabled(root) {
   const controlPath = path.join(root, 'control.json');
   if (!fs.existsSync(controlPath)) return true;
-  const value = await readJSON(controlPath);
+  const value = await readJSON(controlPath, parseInput);
   if (typeof value !== 'object' || typeof value.enabled !== 'boolean') {
     fail('Invalid control.json: enabled must be a JSON boolean; inspect before proceeding');
   }
@@ -161,14 +162,84 @@ async function listRecords(root) {
   const files = (await fsp.readdir(dir)).filter(f => f.endsWith('.json')).sort();
   const result = [];
   for (const f of files) {
-    result.push(await readJSON(path.join(dir, f)));
+    result.push(await readJSON(path.join(dir, f), parseInput));
   }
   return result;
 }
 
+// Old journal identifiers may contain private paths. Never copy them into a probe.
+function probeLabel(value) {
+  if (typeof value !== 'string' || !value.trim()) fail('Invalid journal identifier');
+  if (/^[a-zA-Z0-9\u3400-\u9fff][a-zA-Z0-9\u3400-\u9fff_.-]{0,47}$/u.test(value) &&
+      !value.includes('..') && !['constructor', 'prototype'].includes(value)) return value;
+  return 'ref-' + digest(value).slice(0, 12);
+}
+
+function evaluateTrial(trial) {
+  if (Object.hasOwn(trial, 'history')) throw new TypeError('journal-history-only');
+  return compareProbes(trial);
+}
+
+function verifyTrialRecord(record) {
+  const { trial, evidence } = record;
+  const result = evaluateTrial(trial);
+  if (record.verified !== true || evidence.source !== 'local-validation' || record.explicit !== false ||
+      !['observation', 'correction'].includes(record.type) ||
+      trial.scope !== probeLabel(record.scope) || trial.cue !== probeLabel(record.topic) ||
+      trial.baseline.task !== probeLabel(evidence.task_id)) {
+    fail('Trial requires matching verified local task, topic and scope');
+  }
+  return result;
+}
+
+function compareWithRecords(trial, records) {
+  const current = evaluateTrial(trial);
+  const { scope, cue, baseline: { task, suite } } = trial;
+  const proposals = new Set(current.probes.map(probe => probe.id));
+  if (current.combined) proposals.add(current.combined.id);
+  const blocks = new Map();
+  const support = new Map();
+  const nowMs = Date.now();
+  const recent = nowMs - 30 * 86400000;
+  const matching = records.filter(record => (record?.trial || record?.type === 'rejection') &&
+    record.topic && record.scope && probeLabel(record.topic) === cue && probeLabel(record.scope) === scope);
+  const retracted = new Set();
+  for (const record of matching) {
+    if (record.type !== 'rejection' || record.explicit !== true || record.evidence?.source !== 'user') continue;
+    if (record.retract) {
+      retracted.add(record.retract);
+      continue;
+    }
+    // Legacy explicit rejections had no operation ID. They cover the topic.
+    for (const id of proposals) {
+      blocks.set(id, { scope, cue, suite, id, task: probeLabel(record.evidence.task_id),
+        evidence: probeLabel(record.id), outcome: 'retracted' });
+    }
+  }
+  for (const record of matching) {
+    if (!record.trial || record.trial.baseline?.suite !== suite) continue;
+    const at = Date.parse(record.created_at);
+    if (!Number.isFinite(at) || at > nowMs) throw new TypeError('invalid-journal-date');
+    // Recompute the actual deltas. Never accept a supplied history or verdict.
+    const result = verifyTrialRecord(record);
+    for (const row of result.observations) {
+      if (!proposals.has(row.id)) continue;
+      if (row.outcome === 'regressed') blocks.set(row.id, row);
+      else if (record.selected === row.id) {
+        if (retracted.has(record.id)) blocks.set(row.id, { ...row, outcome: 'retracted' });
+        else if (at >= recent && row.task !== task) support.set(JSON.stringify([row.id, row.task]), row);
+      }
+    }
+  }
+  // Each of the at most seven operations gets its veto before the history cap.
+  const history = [...blocks.values(), ...support.values()].slice(0, 64);
+  return compareProbes({ ...trial, history });
+}
+
 async function doRecord(root, value, userRequested = false) {
-  checkFields(value, ['type', 'topic', 'scope', 'summary', 'evidence', 'explicit'], ['verified']);
-  if (!KINDS.has(value.type) || typeof value.explicit !== 'boolean' || typeof (value.verified || false) !== 'boolean') {
+  checkFields(value, ['type', 'topic', 'scope', 'summary', 'evidence', 'explicit'], ['verified', 'trial', 'retract']);
+  if (!KINDS.has(value.type) || typeof value.explicit !== 'boolean' ||
+      (value.verified !== undefined && typeof value.verified !== 'boolean')) {
     fail('Invalid type/explicit/verified');
   }
   for (const [key, max] of [['topic', 160], ['scope', 240], ['summary', 600]]) {
@@ -188,6 +259,18 @@ async function doRecord(root, value, userRequested = false) {
     fail('--user-requested record requires explicit=true and source=user');
   }
   const existing = await listRecords(root);
+  if (Object.hasOwn(value, 'trial')) {
+    verifyTrialRecord(value);
+    value.selected = compareWithRecords(value.trial, existing).selected;
+  }
+  if (Object.hasOwn(value, 'retract')) {
+    const target = existing.find(r => r.id === value.retract);
+    if (value.type !== 'rejection' || !value.explicit || typeof value.retract !== 'string' ||
+        !target?.selected || target.topic !== value.topic || target.scope !== value.scope ||
+        !verifyTrialRecord(target).observations.some(row => row.id === target.selected && row.outcome === 'supported')) {
+      fail('Retraction requires an explicit user rejection of a selected trial in this topic and scope');
+    }
+  }
   const dup = existing.find(r =>
     r.topic === value.topic && r.scope === value.scope && r.evidence.task_id === evidence.task_id
   );
@@ -200,7 +283,7 @@ async function doRecord(root, value, userRequested = false) {
     user_requested: userRequested,
   };
   await writeJSON(path.join(root, 'records', item.id + '.json'), item);
-  return { id: item.id, independent: !dup, duplicate_of: dup ? dup.id : null };
+  return { id: item.id, independent: !dup, duplicate_of: dup ? dup.id : null, selected: item.selected };
 }
 
 async function doStatus(root) {
@@ -208,7 +291,7 @@ async function doStatus(root) {
   items.sort((a, b) => (a.created_at || '').localeCompare(b.created_at || '') || (a.id || '').localeCompare(b.id || ''));
   const grouped = {};
   for (const item of items) {
-    const key = item.topic + '|||' + item.scope;
+    const key = JSON.stringify([item.topic, item.scope]);
     if (!grouped[key]) {
       grouped[key] = {
         topic: item.topic, scope: item.scope,
@@ -226,11 +309,15 @@ async function doStatus(root) {
     g.counts_by_type[item.type] = (g.counts_by_type[item.type] || 0) + 1;
     g.counts_by_source[item.evidence.source] = (g.counts_by_source[item.evidence.source] || 0) + 1;
     if (item.type === 'rejection') g.rejection_count++;
-    if (['observation', 'correction'].includes(item.type) &&
+    if (!item.duplicate_of && !Object.hasOwn(item, 'trial') && ['observation', 'correction'].includes(item.type) &&
         (item.evidence.source === 'user' ||
-         (item.evidence.source === 'local-validation' && item.verified))) {
-      g.qualified_task_ids.add(item.evidence.task_id);
-      if (item.evidence.session_id) g.qualified_session_ids.add(item.evidence.session_id);
+         (item.evidence.source === 'local-validation' && item.verified === true))) {
+      const task = typeof item.evidence.task_id === 'string' && item.evidence.task_id.trim();
+      const session = typeof item.evidence.session_id === 'string' && item.evidence.session_id.trim();
+      if (task && !g.qualified_task_ids.has(task) && session) {
+        g.qualified_session_ids.add(session);
+      }
+      if (task) g.qualified_task_ids.add(task);
     }
     g.record_count++;
     g.last_at = item.created_at;
@@ -269,7 +356,7 @@ async function doStatus(root) {
     record_count: items.length,
     count_note: 'Descriptive evidence only; inspect contrary evidence before promotion. Missing session_id is unknown.',
     groups: groups.slice(0, 10),
-    last_records: items.slice(-10),
+    last_records: items.slice(-10).map(({ trial, ...summary }) => summary),
     changes: changes.slice(0, 10),
   };
 }
@@ -503,7 +590,21 @@ async function main() {
     else if (!command) { command = args[i]; }
     else { fail('Unknown argument: ' + args[i]); }
   }
-  if (!command) fail('Command required: status|pause|resume|record|checkpoint|commit|rollback');
+  if (!command) fail('Command required: compare|status|pause|resume|record|checkpoint|commit|rollback');
+
+  if (command === 'compare') {
+    if (args.length !== 1 && !(args.length === 3 && root && (args[0] === '--root' || args[1] === '--root'))) {
+      fail('Usage: evolution.js compare [--root directory] < trial.json');
+    }
+    safePath(root, false);
+    if (!(await isEnabled(root))) fail('Self-evolution paused');
+    await runCli(async trial => {
+      const result = compareWithRecords(trial, await listRecords(root));
+      if (!(await isEnabled(root))) throw new TypeError('self-evolution-paused');
+      return result;
+    });
+    return process.exitCode || 0;
+  }
 
   // Ensure directories exist
   for (const d of [root, path.join(root, 'records'), path.join(root, 'changes')]) {
@@ -552,7 +653,7 @@ async function main() {
   }
 }
 
-main().then(code => process.exit(code)).catch(e => {
+main().then(code => { process.exitCode = code; }).catch(e => {
   process.stderr.write(JSON.stringify({ error: e.message || String(e) }) + '\n');
   process.exit(2);
 });
