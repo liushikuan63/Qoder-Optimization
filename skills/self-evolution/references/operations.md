@@ -1,13 +1,15 @@
 # 本地证据日志与回退
 
-工具位置：`~/.qoder/skills/self-evolution/scripts/evolution.js`。默认数据目录：`~/.qoder/evolution`。仅依赖 Node.js 内置模块，不请求网络、不启动模型、不读取完整对话。
+从当前客户端目录（Qoder 为 `~/.qoder`，Qoder CN 为 `~/.qoder-cn`）的 `skills-library/self-evolution/scripts` 或 `skills/self-evolution/scripts` 启动 `evolution.js`。默认读写调用端的 `evolution/`，暂停、记录、撤回和复盘各自独立。两端共用技能目录时请从对应客户端的入口调用。
+
+`--root <日志目录>` 优先级最高，其次是 `QODER_HOME` 指定的客户端目录，再按已装入口识别客户端。自定义安装目录通过 `package-activation.json` 识别。从独立源码或解压包调用时沿用旧选端逻辑，只有 CN 则选择 CN，两端并存则选择 Qoder。脚本仅依赖 Node.js 内置模块，在本地处理证据。
 
 ## 查看与开关
 
 ```bash
-node ~/.qoder/skills/self-evolution/scripts/evolution.js status
-node ~/.qoder/skills/self-evolution/scripts/evolution.js pause
-node ~/.qoder/skills/self-evolution/scripts/evolution.js resume
+node evolution.js status
+node evolution.js pause
+node evolution.js resume
 ```
 
 状态为暂停时停止自动写入。只有当前用户明确要求纠正/撤销等维护，才在相应 `record`、`checkpoint`、`commit` 命令使用 `--user-requested`，并在输入或验证说明中引用该请求。这个参数表达调用原因，不提供新的授权。
@@ -16,7 +18,7 @@ node ~/.qoder/skills/self-evolution/scripts/evolution.js resume
 
 ## 同题对照复盘
 
-方法参考 [Harness²](https://github.com/google-research/harness2/tree/6868817518876de8fd170c6a8354daca273b6191) 的 Propose–Probe–Compose 和同域经验复用。运行以下命令前，进入当前客户端的 `skills-library/self-evolution/scripts` 或 `skills/self-evolution/scripts`。Qoder CN 的客户端目录为 `~/.qoder-cn`。两端并存时用 `--root <当前端的 evolution 目录>` 明确日志位置，默认沿用客户端选择规则。
+方法参考 [Harness²](https://github.com/google-research/harness2/tree/6868817518876de8fd170c6a8354daca273b6191) 的 Propose–Probe–Compose 和同域经验复用。运行以下命令前，进入当前端的脚本目录。
 
 以下为格式示例。每个证据标识指向本地可复核的独立运行。标签以中英文或数字开头，至多 48 字符，另可用点、短横线和下划线，禁用连续点。避免放入原文、密钥、路径和日志。旧日志的主题、范围和任务号若不符合标签格式，对应字段用 `ref-` 加原字符串 UTF-8 SHA-256 的前 12 个小写十六进制字符。
 
@@ -62,7 +64,7 @@ Get-Content -Raw -Encoding UTF8 trial.json | node ./evolution.js compare
 ```
 
 ```bash
-node ~/.qoder/skills/self-evolution/scripts/evolution.js record --input 'E:\path\work\evidence.json'
+node evolution.js record --input 'E:\path\work\evidence.json'
 ```
 
 `type`：`observation`、`correction`、`capability-gap`、`rejection`。
@@ -83,13 +85,13 @@ node ~/.qoder/skills/self-evolution/scripts/evolution.js record --input 'E:\path
 ```
 
 ```bash
-node ~/.qoder/skills/self-evolution/scripts/evolution.js checkpoint --input 'E:\path\work\change.json'
+node evolution.js checkpoint --input 'E:\path\work\change.json'
 ```
 
 保存返回的变更 ID；再次确认文件与快照一致，再编辑和实际验证。不要批量重写所有全局文件。
 
 ```bash
-node ~/.qoder/skills/self-evolution/scripts/evolution.js commit --id '实际ID' --validation '实际执行的检查及结果'
+node evolution.js commit --id '实际ID' --validation '实际执行的检查及结果'
 ```
 
 工具允许对 AGENTS.md、settings.json 和个人技能文件做本地快照；不允许 `.system`、插件缓存或其他任意目录。目录合法不等于具备修改授权，仍须遵循技能的行为边界。新文件先在任务工作目录验证，记录安装清单后创建；本工具的已有文件回退不负责卸载新增目录或撤销外部账户状态。
@@ -112,8 +114,8 @@ hook 由两部分组成：`~/.qoder/scripts/` 下的脚本 + `settings.json` 的
 ## 回退与冲突
 
 ```bash
-node ~/.qoder/skills/self-evolution/scripts/evolution.js rollback --id '实际ID'
-node ~/.qoder/skills/self-evolution/scripts/evolution.js rollback --id '实际ID' --apply
+node evolution.js rollback --id '实际ID'
+node evolution.js rollback --id '实际ID' --apply
 ```
 
 先预览。`--apply` 只在全部文件仍匹配记录的修改后哈希时恢复；先保存现状，再逐文件写入。暂停期间也允许用户要求的回退。

@@ -28,14 +28,14 @@ function fixture(t, side = '.qoder') {
     }
     return JSON.parse(result.stdout);
   }
-  function record(value, expected) {
+  function record(value, expected, command = cli) {
     const file = path.join(home, 'input.json');
     fs.writeFileSync(file, json(value));
-    return run([cli, 'record', '--input', file], undefined, expected);
+    return run([command, 'record', '--input', file], undefined, expected);
   }
   const compare = (trial, expected) => run([cli, 'compare'], trial, expected);
   const scan = () => run([scanner, '--json']).candidates.find(row => row.title === 'routing');
-  return { home, journal, run, record, compare, scan };
+  return { home, journal, run, record, compare, scan, env };
 }
 
 function trial(task = 't1', control = 'pass') {
@@ -60,6 +60,49 @@ function feedback(task, session = 'a') {
     evidence: { task_id: task, session_id: session, source: 'user', detail: 'private-fixture' },
   };
 }
+
+test('installed evolution entrypoints isolate coexisting clients, including pause, retraction and explicit roots', t => {
+  const f = fixture(t);
+  function install(side, tier) {
+    const client = path.join(f.home, side);
+    const entry = path.join(client, tier, 'self-evolution/scripts/evolution.js');
+    fs.mkdirSync(path.dirname(entry), { recursive: true });
+    fs.mkdirSync(path.join(client, 'scripts'), { recursive: true });
+    fs.copyFileSync(path.resolve(__dirname, '../scripts/client-root.js'), path.join(client, 'scripts/client-root.js'));
+    fs.copyFileSync(cli, entry);
+    fs.copyFileSync(path.join(path.dirname(cli), 'compare-probes.cjs'), path.join(path.dirname(entry), 'compare-probes.cjs'));
+    return entry;
+  }
+  const global = install('.qoder', 'skills');
+  const cn = install('.qoder-cn', 'skills-library');
+  f.run([cn, 'pause']);
+  assert.equal(fs.existsSync(f.journal), false, 'CN pause wrote the global journal');
+  assert.equal(f.run([global, 'status']).enabled, true);
+  f.run([cn, 'compare'], trial(), 2);
+  assert.equal(f.run([global, 'compare'], trial()).selected, 'fix');
+  f.run([cn, 'resume']);
+  const first = f.record(observed(trial()), 0, cn);
+  assert.equal(f.run([cn, 'compare'], trial('t2')).probes[0].priorTasks, 1);
+  assert.equal(f.run([global, 'compare'], trial('t2')).probes[0].priorTasks, 0);
+  f.record({ ...feedback('t3'), type: 'rejection', explicit: true, retract: first.id }, 0, cn);
+  assert.equal(f.run([cn, 'compare'], trial('t4')).decision, 'keep-base');
+  assert.equal(f.run([global, 'compare'], trial('t4')).selected, 'fix');
+  assert.equal(f.run([cn, 'compare', '--root', f.journal], trial('t4')).selected, 'fix');
+  const shared = path.join(f.home, '.qoder-cn', 'skills');
+  fs.symlinkSync(path.join(f.home, '.qoder', 'skills'), shared, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal(f.run([path.join(shared, 'self-evolution/scripts/evolution.js'), 'status']).record_count, 2);
+  const custom = install('custom-root', 'skills-library');
+  fs.writeFileSync(path.join(f.home, 'custom-root', 'package-activation.json'), '{"schema":1,"ready":true}');
+  f.run([custom, 'pause']);
+  assert.equal(f.run([custom, 'status']).enabled, false);
+  assert.equal(f.run([global, 'status']).enabled, true);
+  assert.equal(f.run([cn, 'status']).enabled, true);
+  assert.equal(f.run([cli, 'status']).record_count, 0, 'source invocation defaults to the global side');
+  f.env.QODER_HOME = path.join(f.home, '.qoder-cn');
+  assert.equal(f.run([cli, 'status']).record_count, 2);
+  assert.equal(f.run([global, 'status']).record_count, 2);
+  assert.equal(f.run([global, 'status', '--root', f.journal]).record_count, 0);
+});
 
 test('comparison is read-only even on first use, malformed input and pause', t => {
   const f = fixture(t, '.qoder-cn');

@@ -11,7 +11,7 @@ const { dependenciesFor } = require('./package-dependencies.cjs');
 const { readCatalog } = require('./pkg-catalog.cjs');
 const { isPublicFile } = require('./pack-share-extras.cjs');
 const { readResident } = require('./tier-skills.cjs');
-const { HOOKS, CORE_SKILLS, COMPLETE_IDS, RULES, managedRule, completeSettings, localHookTimeout } = require('./workflow-profile.cjs');
+const { HOOKS, CORE_SKILLS, COMPLETE_IDS, RULES, managedRule, completeSettings, sameNodeCommand, localHookTimeout } = require('./workflow-profile.cjs');
 const capabilityRoots = require('./capability-roots.cjs');
 const { activeProviders } = require('./plugin-providers.cjs');
 
@@ -198,11 +198,11 @@ function settingsFor(bytes, target, workflowMode) {
     if (hook.timeout !== 10) preservedTimeout = hook.timeout;
     if (Array.isArray(hook.args)) {
       const args = hook.args;
-      if (found.length !== 1 || group.matcher !== undefined || hook.type !== 'command' || !localHookTimeout(hook.timeout, 10) || hook.env || hook.shell || !sameLocation(hook.command, process.execPath)
+      if (found.length !== 1 || group.matcher !== undefined || hook.type !== 'command' || !localHookTimeout(hook.timeout, 10) || hook.env || hook.shell || !sameNodeCommand(hook.command)
         || args.length !== 5 || !sameLocation(args[0], target) || args[1] !== '--client-root' || !path.isAbsolute(args[2]) || !sameLocation(args[2], client) || args[3] !== '--workflow-mode' || !['route', 'model'].includes(args[4])) throw new Error('已有 rules-reminder exec 接线冲突，保留配置供核对');
       const nextArgs = [target, '--client-root', client, '--workflow-mode', workflowMode || args[4]];
-      state = hook.command === process.execPath && JSON.stringify(args) === JSON.stringify(nextArgs) ? 'KEEP' : 'UPDATE';
-      hook.command = process.execPath; hook.args = nextArgs;
+      state = JSON.stringify(args) === JSON.stringify(nextArgs) ? 'KEEP' : 'UPDATE';
+      hook.args = nextArgs;
       return { bytes: Buffer.from(JSON.stringify(settings, null, 2) + '\n'), state, ...(preservedTimeout !== undefined ? { preservedTimeout } : {}) };
     }
     const match = String(hook.command || '').match(/^\s*(?:"([^"\r\n]+)"|([^\s"'`|&;<>$()]+))\s+(?:"([^"\r\n]+)"|([^\s"'`|&;<>$()]+))(?:\s+--client-root\s+(?:"([^"\r\n]+)"|([^\s"'`|&;<>$()]+)))?(?:\s+--workflow-mode\s+(route|model))?\s*$/);

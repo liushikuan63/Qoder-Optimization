@@ -162,6 +162,17 @@ function invocation(client, spec, effectiveTimeout = spec[2]) {
   const args = [path.join(client, 'scripts/run-package-hook.cjs'), payload];
   return { executable: process.execPath, args };
 }
+// Windows preserves the caller's spelling of node.exe in process.execPath.
+// Accept a casing change only for the same regular file at the same location.
+// A different path through a junction can resolve to today's binary and later move.
+function sameNodeCommand(command) {
+  const expected = process.execPath;
+  if (typeof command !== 'string' || !path.isAbsolute(command)) return false;
+  if (command !== expected && (process.platform !== 'win32' || command.toLowerCase() !== expected.toLowerCase())) return false;
+  try {
+    return fs.lstatSync(command).isFile() && (command === expected || fs.realpathSync.native(command) === fs.realpathSync.native(expected));
+  } catch { return false; }
+}
 function completeSettings(bytes, client) {
   const settings = JSON.parse(bytes.toString('utf8'));
   if (settings.disableAllHooks === true || settings.hooksConfig?.enabled === false) throw new Error('宿主 hook 已禁用，保留选择；完整工作流未激活');
@@ -193,7 +204,7 @@ function completeSettings(bytes, client) {
       if (dispatchers.includes(value?.script)) throw incompatibleDispatcher(event, value.script);
       spec = HOOKS.find(item => item[0] === event && item[1] === value?.script);
       const fields = value && Object.keys(value).sort().join(',');
-      if (!spec || !['args,client,event,script', 'args,client,event,script,timeout'].includes(fields) || value.event !== event || JSON.stringify(value.args) !== JSON.stringify(spec[4] || []) || !sameFile(value.client, client) || !sameFile(hook.command, process.execPath) || !sameFile(hook.args[0], path.join(client, 'scripts/run-package-hook.cjs'))) throw new Error('完整工作流 launcher 接线冲突，保留供审阅：' + event);
+      if (!spec || !['args,client,event,script', 'args,client,event,script,timeout'].includes(fields) || value.event !== event || JSON.stringify(value.args) !== JSON.stringify(spec[4] || []) || !sameFile(value.client, client) || !sameNodeCommand(hook.command) || !sameFile(hook.args[0], path.join(client, 'scripts/run-package-hook.cjs'))) throw new Error('完整工作流 launcher 接线冲突，保留供审阅：' + event);
       // Four-field payloads are migration inputs only. An explicit new budget
       // must already be safe and equal the outer runner's timeout, never repaired.
       if (fields === 'args,client,event,script,timeout' && (!localHookTimeout(value.timeout, spec[2]) || value.timeout !== hook.timeout)) throw new Error('完整工作流 launcher 接线冲突，保留供审阅：' + event);
@@ -204,10 +215,10 @@ function completeSettings(bytes, client) {
       spec = named.length === 1 && HOOKS.find(item => item[0] === event && item[1] === named[0]);
       if (!spec) throw new Error('完整工作流 hook 冲突，保留供审阅：' + event + '/' + named.join(','));
       const target = path.join(client, 'scripts', spec[1]), args = spec[4] || [];
-      const native = sameFile(hook.command, process.execPath) && Array.isArray(hook.args) && hook.args.length === args.length + 1 && sameFile(hook.args[0], target) && JSON.stringify(hook.args.slice(1)) === JSON.stringify(args);
+      const native = sameNodeCommand(hook.command) && Array.isArray(hook.args) && hook.args.length === args.length + 1 && sameFile(hook.args[0], target) && JSON.stringify(hook.args.slice(1)) === JSON.stringify(args);
       const legacy = String(hook.command || '').match(/^\s*(?:"([^"]+)"|'([^']+)'|([^\s]+))\s+(?:"([^"]+)"|'([^']+)'|([^\s]+))(?:\s+(--hook))?\s*$/);
       const legacyNode = legacy && (legacy[1] || legacy[2] || legacy[3]);
-      const validLegacy = hook.args === undefined && legacy && (/^node(?:\.exe)?$/i.test(legacyNode) || sameFile(legacyNode, process.execPath)) && sameFile(legacy[4] || legacy[5] || legacy[6], target) && Boolean(legacy[7]) === Boolean(args.length);
+      const validLegacy = hook.args === undefined && legacy && (/^node(?:\.exe)?$/i.test(legacyNode) || sameNodeCommand(legacyNode)) && sameFile(legacy[4] || legacy[5] || legacy[6], target) && Boolean(legacy[7]) === Boolean(args.length);
       valid = native || validLegacy;
     }
     const [expectedEvent, script, timeout, matcher] = spec, key = expectedEvent + '/' + script;
@@ -244,8 +255,12 @@ function completeSettings(bytes, client) {
     // the only older floor upgrades, not permission to retain an unsafe timeout.
     const effectiveTimeout = found && localHookTimeout(found.timeout, timeout) ? found.timeout : timeout;
     const call = invocation(client, spec, effectiveTimeout);
-    if (found) { found.command = call.executable; found.args = call.args; found.timeout = effectiveTimeout; }
-    else {
+    if (found) {
+      // Native commands were checked above. Only legacy shell hooks need conversion.
+      if (found.args === undefined) found.command = call.executable;
+      found.args = call.args;
+      found.timeout = effectiveTimeout;
+    } else {
       const hook = { type: 'command', command: call.executable, args: call.args, timeout: effectiveTimeout }, group = { ...(matcher ? { matcher } : {}), hooks: [hook] };
       (settings.hooks[event] ||= []).push(group);
       owned.set(key, { group, hook });
@@ -288,11 +303,11 @@ function health(client) {
     for (const [event, groups] of Object.entries(settings.hooks || {})) for (const group of groups) for (const hook of group.hooks) if (String(hook.command || '').includes('rules-reminder.js') || (Array.isArray(hook.args) && String(hook.args[0]).includes('rules-reminder.js'))) candidates.push({ event, group, hook });
     const rule = candidates[0], args = rule?.hook.args;
     const realEqual = (a, b) => { try { return fs.realpathSync.native(a) === fs.realpathSync.native(b); } catch { return false; } };
-    if (candidates.length !== 1 || rule.event !== 'UserPromptSubmit' || rule.group.matcher !== undefined || rule.hook.type !== 'command' || !localHookTimeout(rule.hook.timeout, 10) || rule.hook.env || rule.hook.shell || !realEqual(rule.hook.command, process.execPath) || !Array.isArray(args) || args.length !== 5 || !realEqual(args[0], path.join(client, 'scripts/rules-reminder.js')) || args[1] !== '--client-root' || !realEqual(args[2], client) || args[3] !== '--workflow-mode' || !['route', 'model'].includes(args[4])) issues.push('RULES_HOOK_INCOMPLETE');
+    if (candidates.length !== 1 || rule.event !== 'UserPromptSubmit' || rule.group.matcher !== undefined || rule.hook.type !== 'command' || !localHookTimeout(rule.hook.timeout, 10) || rule.hook.env || rule.hook.shell || !sameNodeCommand(rule.hook.command) || !Array.isArray(args) || args.length !== 5 || !realEqual(args[0], path.join(client, 'scripts/rules-reminder.js')) || args[1] !== '--client-root' || !realEqual(args[2], client) || args[3] !== '--workflow-mode' || !['route', 'model'].includes(args[4])) issues.push('RULES_HOOK_INCOMPLETE');
     if (completeSettings(bytes, client).state !== 'KEEP') issues.push('HOOKS_INCOMPLETE');
   }
   catch { issues.push('HOOKS_CONFLICT'); }
   return { schema: 1, profile: 'complete', status: issues.length ? 'INCOMPLETE' : 'READY', issues };
 }
-module.exports = { HOOKS, CORE_SKILLS, COMPLETE_IDS, RULES, START, END, managedRule, invocation, completeSettings, health, localHookTimeout, MAX_HOOK_TIMEOUT };
+module.exports = { HOOKS, CORE_SKILLS, COMPLETE_IDS, RULES, START, END, managedRule, invocation, sameNodeCommand, completeSettings, health, localHookTimeout, MAX_HOOK_TIMEOUT };
 if (require.main === module) { try { const result = health(process.argv[2] || require('./client-root.js').clientRoot()); console.log(JSON.stringify(result || { status: 'PROFILE_NOT_INSTALLED' })); process.exitCode = result?.status === 'READY' ? 0 : 1; } catch (error) { console.error('PROFILE_HEALTH_ERROR: ' + error.message); process.exitCode = 2; } }

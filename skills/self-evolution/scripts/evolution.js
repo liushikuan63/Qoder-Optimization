@@ -9,8 +9,17 @@ const { randomUUID } = require('crypto');
 const { compareProbes, parseInput, runCli } = require('./compare-probes.cjs');
 
 const HOME = os.homedir();
-// 状态根落在本机实际存在的客户端侧（只装 CN 时不去新建 ~/.qoder）；scripts/client-root.js 缺失时退回旧口径
 const CLIENT_ROOT = (() => {
+  if (process.env.QODER_HOME) return path.resolve(process.env.QODER_HOME);
+  // Node resolves __dirname through shared skill-library junctions. argv[1]
+  // retains the invoking client's path even when both clients are installed.
+  const entry = path.resolve(process.argv[1]);
+  const client = path.resolve(path.dirname(entry), '..', '..', '..');
+  const relative = path.relative(client, entry).split(path.sep).join('/');
+  if (/^skills(?:-library)?\/self-evolution\/scripts\/evolution\.js$/i.test(relative)) {
+    if (/^\.qoder(?:-cn)?$/i.test(path.basename(client)) || fs.existsSync(path.join(client, 'package-activation.json'))) return client;
+  }
+  // Standalone source and package copies retain the previous client selection.
   try { return require(path.join(__dirname, '..', '..', '..', 'scripts', 'client-root.js')).clientRoot(); } catch (e) { return path.join(HOME, '.qoder'); }
 })();
 const DEFAULT_ROOT = path.join(CLIENT_ROOT, 'evolution');

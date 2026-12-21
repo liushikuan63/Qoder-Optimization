@@ -84,6 +84,48 @@ test('clean complete installation owns 18 exec hooks, deduplicated routable core
   const stop = f.hooks().filter(item => item.event === 'Stop').map(item => JSON.parse(Buffer.from(item.hook.args[1], 'base64url').toString()).script);
   assert.deepEqual(stop, ['evolution-capture.cjs', 'stop-gate.js']);
 });
+test('Windows keeps the same Node command across extension casing, without accepting executable aliases', { skip: process.platform !== 'win32' }, t => {
+  const f = fixture(t);
+  f.install();
+  const file = path.join(f.client, 'settings.json');
+  const settings = JSON.parse(fs.readFileSync(file));
+  const otherCase = process.execPath.replace(/\.exe$/i, ext => ext === '.EXE' ? '.exe' : '.EXE');
+  assert.notEqual(otherCase, process.execPath);
+  assert.equal(fs.realpathSync.native(otherCase), fs.realpathSync.native(process.execPath));
+  for (const groups of Object.values(settings.hooks)) {
+    for (const group of groups) for (const hook of group.hooks) hook.command = otherCase;
+  }
+  const original = Buffer.from(JSON.stringify(settings, null, 2) + '\n');
+  fs.writeFileSync(file, original);
+  for (const node of [otherCase, process.execPath]) {
+    const status = spawnSync(node, [path.join(f.client, 'scripts/workflow-profile.cjs'), f.client], {
+      cwd: f.home, env: f.env, encoding: 'utf8', timeout: 20000, windowsHide: true,
+    });
+    assert.equal(status.status, 0, status.stdout + status.stderr);
+    assert.equal(JSON.parse(status.stdout).status, 'READY');
+  }
+  assert.equal(profile.completeSettings(original, f.client).state, 'KEEP');
+  assert.equal(f.install().ready, true);
+  assert.deepEqual(fs.readFileSync(file), original);
+
+  const alias = path.join(f.home, 'node-alias');
+  fs.symlinkSync(path.dirname(process.execPath), alias, 'junction');
+  const aliasExe = path.join(alias, path.basename(process.execPath));
+  assert.equal(fs.realpathSync.native(aliasExe), fs.realpathSync.native(process.execPath));
+  for (const script of ['rules-reminder.js', 'run-package-hook.cjs']) {
+    const moved = structuredClone(settings);
+    const hook = moved.hooks.UserPromptSubmit.flatMap(group => group.hooks).find(item => item.args[0].endsWith(script));
+    hook.command = aliasExe;
+    fs.writeFileSync(file, JSON.stringify(moved));
+    assert.equal(profile.health(f.client).status, 'INCOMPLETE');
+    if (script === 'rules-reminder.js') {
+      assert.throws(() => installer.settingsFor(fs.readFileSync(file), hook.args[0]), /接线冲突/);
+    } else {
+      assert.throws(() => profile.completeSettings(fs.readFileSync(file), f.client), /接线冲突/);
+    }
+  }
+});
+
 test('clean complete installation supplies bounded clarify/grill policy and usable kickoff fields', t => {
   const f = fixture(t), result = f.install();
   assert.equal(result.ready, true);
