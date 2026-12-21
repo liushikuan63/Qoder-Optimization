@@ -180,6 +180,41 @@ test('installed self-evolution discovery uses the invoking client for direct CLI
   assert.equal(fs.existsSync(path.join(f.intl, 'tmp')), false);
 });
 
+test('self-evolution refusals also suppress local discovery without a registered catalog', t => {
+  const f = discoveryFixture(t);
+  const hook = path.join(f.scripts, 'rules-reminder.js');
+  const event = { hook_event_name: 'UserPromptSubmit', session_id: 'cn-decline', cwd: f.home };
+  for (const prompt of ['不要使用自进化', 'Do not use self-evolution，做同题对照复盘']) {
+    const reminder = f.run([hook], { ...event, prompt });
+    assert.doesNotMatch(reminder.hookSpecificOutput.additionalContext, /- self-evolution（|已明确指定 self-evolution/, prompt);
+  }
+  const next = f.run([hook], { ...event, prompt: '现在请做同题对照复盘' });
+  assert.match(next.hookSpecificOutput.additionalContext, /self-evolution（AUTO_LOAD）/);
+});
+
+test('self-evolution refusals skip Stop capture and old suggestions for the current turn only', t => {
+  const f = sharedScripts(t);
+  const gate = path.join(f.scripts, 'stop-gate.js');
+  const transcript = path.join(f.home, 'turn.jsonl');
+  const event = { hook_event_name: 'Stop', session_id: 'decline-01', transcript_path: transcript, cwd: f.home };
+  const pending = path.join(f.cn, 'tmp/evolution-capture/pending-decline-01.json');
+  fs.mkdirSync(path.dirname(pending), { recursive: true });
+  const previous = JSON.stringify({ at: new Date(), items: [{ topic: 'routing', carriers: ['skill'] }] });
+  fs.writeFileSync(pending, previous);
+  function runStop(content) {
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n');
+    f.raw([f.capture], event);
+    return f.raw([gate], event);
+  }
+  for (const prompt of ['不要使用自进化', 'Do not use self-evolution']) {
+    assert.equal(runStop(prompt + '，以后一律用简体中文回复'), '');
+    assert.equal(f.run([f.capture, '--report', '--json']).records, 0);
+    assert.equal(fs.readFileSync(pending, 'utf8'), previous);
+  }
+  assert.match(runStop('以后一律用简体中文回复'), /R19-evolution-suggestion-not-asked/);
+  assert.ok(f.run([f.capture, '--report', '--json']).records > 0);
+});
+
 test('installed candidate report and preflight use the invoking side of a shared scripts directory', t => {
   const f = sharedScripts(t);
   const report = path.join(f.scripts, 'evolution-candidates.cjs');

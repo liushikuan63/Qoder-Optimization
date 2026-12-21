@@ -8,6 +8,7 @@ const { readCatalog, localPresence } = require('./pkg-catalog.cjs');
 const { collectSkills } = require('./build-skills-index.cjs');
 const { clientRoot: resolveClientRoot } = require('./client-root.js');
 const { isReadOnlyRequest } = require('./kickoff-core.cjs');
+const { declinesEvolution } = require('./evolution-signal-core.js');
 
 const ACTIONS = ['UPDATE', 'REVIEW_UPDATE', 'ASK_INSTALL', 'ASK_USE', 'AUTO_USE', 'AUTO_LOAD', 'KEEP', 'SKIP'];
 // 使用类动作先占位，维护类（更新/审查差异）只在名额有余时补充，不能把任务建议挤掉。
@@ -110,6 +111,7 @@ function loadPreferences(client, supplied) {
 }
 
 function intentFor(prompt, entry) {
+  if (entry.id === 'skill:self-evolution' && declinesEvolution(prompt)) return 'decline';
   const aliases = Array.isArray(entry.aliases) ? entry.aliases.filter(alias => typeof alias === 'string' && alias.length > 0 && alias.length <= 128) : [];
   const names = [...new Set([entry.id, entry.name, ...aliases])];
   let intent = null;
@@ -131,7 +133,7 @@ function intentFor(prompt, entry) {
 
 function taskRouteText(prompt) {
   return String(prompt).replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ')
-    .replace(/(?:不要|无需|不用|别|不必|不需要)\s*(?:做|进行|启动)?\s*同题对照复盘/g, ' ')
+    .replace(/(?:不要|无需|不用|别|不必|不需要|勿)\s*(?:做|进行|启动|使用|用|启用|运行|执行)?\s*同题对照复盘/g, ' ')
     .replace(/“[^”\n]*”|‘[^’\n]*’|「[^」\n]*」|『[^』\n]*』/g, ' ').replace(/"[^"\n]*"|'[^'\n]*'/g, ' ');
 }
 function discussionOnly(prompt) {

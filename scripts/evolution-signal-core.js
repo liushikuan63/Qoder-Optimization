@@ -77,6 +77,21 @@ function isMetaOrQuote(text) {
   return META.test(text) || RULE_QUOTE.test(text);
 }
 
+// 中文名只用于召回和识别拒绝。建议、自动采集和待办弹窗共用本轮拒绝判据。
+const REQUEST_PREFIX = /^(?:(?:请你|请|帮我|现在|本轮|这轮|本次任务|本次|这次|暂时|先|以后|今后|一律|都)\s*|please\s+)+/i;
+const DECLINE = /^(?:不(?:要|用|必|需要|得|再)?|别|无需|勿|禁止|暂不|do not|don['’]t|never|avoid|skip)\s*(?:再\s*)?/i;
+const EVOLUTION_TARGET = /^(?:使用|用|调用|启用|开启|加载|安装|进行|运行|触发|做|use|using|enable|run|load|install|invoke)?\s*(?:the\s+)?(?:技能\s*|skill\s+)?[`"'“‘「『]?\s*(?:自进化|(?:skill:)?self[- ]evolution(?![\w-]))/i;
+
+function declinesEvolution(text) {
+  if (typeof text !== 'string' || !/自进化|self[- ]evolution/i.test(text)) return false;
+  const clauses = text.replace(/```[\s\S]*?```/g, ' ').split(/[。！!；;\n，,]|\.\s+|\b(?:and|but|then)\s+|(?:并且?|但|同时|然后)/i);
+  return clauses.some(clause => {
+    const request = normalize(clause).replace(REQUEST_PREFIX, '');
+    const decline = DECLINE.exec(request);
+    return decline && EVOLUTION_TARGET.test(request.slice(decline[0].length));
+  });
+}
+
 function firstMatch(regex, text) {
   const m = text.match(regex);
   return m ? m[0] : '';
@@ -98,6 +113,7 @@ function classifyPreference(text, options) {
 
 // 提醒层入口：正文与旧 evolutionNote 逐字节一致（模式隔离，不掺入过程问题族）。
 function preferenceNote(text) {
+  if (declinesEvolution(text)) return '';
   return classifyPreference(text).matched ? PREFERENCE_NOTE : '';
 }
 
@@ -202,7 +218,7 @@ module.exports = {
   LONG_TERM, LONG_TERM_BROAD, EXPLICIT, REPEAT, META, RULE_QUOTE,
   TOOL_GAP, REPEATED_FAILURE, READ_ONLY, HANDOFF_ONLY, NO_MEMORY,
   PREFERENCE_NOTE, KINDS, CARRIER_ROUTE, EVOLUTION_ASK,
-  normalize, isMetaOrQuote, classifyPreference, preferenceNote,
+  normalize, isMetaOrQuote, declinesEvolution, classifyPreference, preferenceNote,
   classifyProblem, classifyAssistantNote, captureScope, suggestCarriers, topicFor,
   isEvolutionAsk, popupWorthy,
   INJECTED_PREFIX, textOfContent, cleanUserText, queuedUserTextOf,

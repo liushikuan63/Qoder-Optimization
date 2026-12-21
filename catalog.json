@@ -2742,6 +2742,7 @@
     "script:build-skills-index.cjs",
     "script:capability-roots.cjs",
     "script:client-root.js",
+    "script:evolution-signal-core.js",
     "script:kickoff-core.cjs",
     "script:parallel-plan.cjs",
     "script:pkg-catalog.cjs",

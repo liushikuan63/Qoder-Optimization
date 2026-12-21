@@ -113,6 +113,7 @@ const samples = [
 ];
 const negatives = [
   '不用做同题对照复盘',
+  '请勿使用同题对照复盘',
   '翻译“同题对照复盘”',
   '解释一下这个函数的作用',
   '如何验证前端页面',
@@ -177,6 +178,30 @@ test('当前包未登记的旧安装分诊技能也忽略孤立安全完成词',
   const items = f.plan('帮我写 ETL 数据迁移脚本并安全完成回滚验证').items
     .filter(item => item.name === 'benign-request-triage' && USE_ACTIONS.has(item.action));
   assert.deepEqual(items, []);
+});
+
+test('self-evolution refusals suppress only the declined skill in the advisor and prompt hook', t => {
+  const f = fixture(t);
+  const refusals = [
+    '不要使用自进化', '这次别用“自进化”', '本轮不使用自进化技能', '请不要使用 self-evolution',
+    '请你以后都不要启用自进化', '先验证改动但不要调用自进化', '先验证改动. Please do not use self-evolution',
+    'Please do not use self-evolution', "Don't use the self-evolution skill", 'Never use 自进化',
+    '不要使用自进化，但请帮我验证改动', '帮我验证改动，不用自进化',
+    '不要使用自进化，记住以后回复都用中文', '不要使用自进化，做同题对照复盘',
+  ];
+  for (const [i, prompt] of refusals.entries()) {
+    const enabled = f.plan(prompt).items.filter(item => item.action !== 'SKIP');
+    assert.ok(!enabled.some(item => item.name === 'self-evolution'), prompt);
+    const context = f.hook(prompt, 'decline-' + i);
+    assert.doesNotMatch(context, /- self-evolution（|已明确指定 self-evolution|【自进化采集 ·/, prompt);
+    if (prompt.includes('验证改动')) assert.match(context, /verify-before-claim（ASK_USE）/, prompt);
+  }
+  for (const prompt of ['用自进化做同题对照复盘', '不要使用 verify-before-claim，做同题对照复盘', '翻译“不要使用自进化”，并做同题对照复盘']) {
+    const review = f.plan(prompt).items.find(item => item.name === 'self-evolution');
+    assert.equal(review?.action, 'ASK_USE', prompt);
+    assert.equal(review.authorized, false, prompt);
+    assert.match(f.hook(prompt), /self-evolution（ASK_USE）/, prompt);
+  }
 });
 
 test('讨论、拒绝与无关请求保持静默（负对照）', t => {

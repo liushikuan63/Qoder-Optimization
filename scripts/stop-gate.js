@@ -1439,6 +1439,7 @@ const RULES = [
     test: (t, ctx) => {
       if (ctx.scope.readOnly || ctx.scope.handoffOnly || ctx.scope.noMemory) return false;
       if (!evolutionSignal) return false;
+      if (evolutionSignal.declinesEvolution(ctx.lastUserText)) return false;
       if (!pendingSuggestion(ctx)) return false;
       return !askedAbout(ctx, evolutionSignal.EVOLUTION_ASK);
     },

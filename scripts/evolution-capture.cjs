@@ -608,6 +608,10 @@ function main() {
     return 0;
   }
 
+  if (signal.declinesEvolution(turn.userText)) {
+    heartbeat('SKIP_DECLINED session=' + shortSession);
+    return 0;
+  }
   const scope = signal.captureScope(turn.userText);
   if (scope.readOnly || scope.handoffOnly || scope.noMemory) {
     const reason = scope.readOnly ? 'READ_ONLY' : scope.handoffOnly ? 'HANDOFF_ONLY' : 'NO_MEMORY';
