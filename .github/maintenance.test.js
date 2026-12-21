@@ -1080,8 +1080,14 @@ test('backflow keeps shell failure and visual evidence consumption gates', () =>
   assert.ok(ui.includes('## 零、审美前置门'));
   assert.ok(ui.includes('## 一·五、改动回归矩阵'));
   const evolution = fs.readFileSync(path.join(source, 'skills/self-evolution/SKILL.md'), 'utf8');
-  assert.ok(evolution.includes('~/.qoder/scripts/evolution-capture.cjs'));
+  assert.ok(evolution.includes('Qoder 的 `~/.qoder`'));
+  assert.ok(evolution.includes('Qoder CN 的 `~/.qoder-cn`'));
+  assert.ok(evolution.includes('`scripts/evolution-capture.cjs` 挂在 Stop'));
   assert.ok(evolution.includes('必须接在 `stop-gate.js` **之前**'));
+  const { HOOKS } = require('../scripts/workflow-profile.cjs');
+  const stopScripts = HOOKS.filter(([event]) => event === 'Stop').map(([, script]) => script);
+  const capture = stopScripts.indexOf('evolution-capture.cjs');
+  assert.ok(capture >= 0 && capture < stopScripts.indexOf('stop-gate.js'));
 });
 
 test('public hook guide covers the actual complete profile and install IDs', () => {
