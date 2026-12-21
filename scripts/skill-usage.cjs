@@ -186,9 +186,9 @@ function cmdSuggest(options, nowMs) {
   if (!result.promote.length && !result.demote.length) { console.log('NO_SUGGESTIONS 现有使用记录未达到晋升/降级阈值。'); return; }
   for (const item of result.promote) console.log(`PROMOTE ${item.skill} (library -> core) 30d=${item.d30} 90d=${item.d90} last=${item.last}`);
   for (const item of result.demote) console.log(`DEMOTE  ${item.skill} (core -> library) idle=${item.idleDays}d last=${item.last}`);
-  console.log('\nNEXT_ACTION: ASK_TIER_CHANGE — 必须用 AskUserQuestion 向用户确认后，再运行：');
-  if (result.promote.length) console.log('  node ~/.qoder/scripts/tier-skills.cjs --promote ' + result.promote.map(x => x.skill).join(',') + ' --apply');
-  if (result.demote.length) console.log('  node ~/.qoder/scripts/tier-skills.cjs --demote ' + result.demote.map(x => x.skill).join(',') + ' --apply');
+  console.log('\nNEXT_ACTION: ASK_TIER_CHANGE — 必须用 AskUserQuestion 向用户确认后，从当前客户端根目录运行：');
+  if (result.promote.length) console.log('  node scripts/tier-skills.cjs --promote ' + result.promote.map(x => x.skill).join(',') + ' --apply');
+  if (result.demote.length) console.log('  node scripts/tier-skills.cjs --demote ' + result.demote.map(x => x.skill).join(',') + ' --apply');
 }
 
 function cmdPrune(options, nowMs) {
@@ -226,7 +226,7 @@ function main(argv) {
     ].join('\n'));
     return 0;
   }
-  options.client = options.client || clientRoot();
+  options.client = options.client || clientRoot(undefined, process.argv[1]);
   const nowMs = options.nowMs === undefined ? Date.now() : options.nowMs;
   if (options.command === 'log') {
     const added = appendUsage(usageFile(options.client), options.skill, options.source, nowMs);

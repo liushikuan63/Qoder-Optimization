@@ -482,7 +482,7 @@ function scanInbox(root, days, warnings, carrierText) {
 }
 
 function buildReport(options) {
-  const root = clientRoot();
+  const root = clientRoot(undefined, process.argv[1]);
   const warnings = [];
   const feedback = scanFeedback(root);
   const carrier = loadCarrierText(root);

@@ -26,7 +26,7 @@ const { clientRoot } = require('./client-root.js');
 const signal = require('./evolution-signal-core.js');
 const { redact, findSensitive } = require('./parallel-context-redact.cjs');
 
-const CLIENT_ROOT = clientRoot();
+const CLIENT_ROOT = clientRoot(undefined, process.argv[1]);
 const EVOLUTION_DIR = path.join(CLIENT_ROOT, 'evolution');
 const INBOX = path.join(EVOLUTION_DIR, 'inbox.jsonl');
 const LOCK = path.join(EVOLUTION_DIR, 'inbox.lock');

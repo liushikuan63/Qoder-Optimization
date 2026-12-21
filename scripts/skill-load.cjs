@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 'use strict';
 const path = require('path');
+// Bind both discovery and --record before the index and catalog cache their roots.
+const { clientRoot } = require('./client-root.js');
+const client = clientRoot(undefined, process.argv[1]);
+process.env.QODER_HOME = client;
 const { collectSkills } = require('./build-skills-index.cjs');
 const { resolveCatalog, readCatalog, searchEntries, formatEntry, localPresence, needsAsk, compareWithPackage } = require('./pkg-catalog.cjs');
 
@@ -51,8 +55,7 @@ if (hits.length) {
     // working, and native Skill tool invocations still need an explicit log.
     try {
       const { appendUsage, LOG_FILE } = require('./skill-usage.cjs');
-      const { clientRoot } = require('./client-root.js');
-      appendUsage(path.join(clientRoot(), LOG_FILE), hits[0].e.name, 'skill-load');
+      appendUsage(path.join(client, LOG_FILE), hits[0].e.name, 'skill-load');
     } catch (error) { console.error('USAGE_LOG_WARN: ' + error.message); }
   }
   hits.forEach(({ e, s }, i) => {

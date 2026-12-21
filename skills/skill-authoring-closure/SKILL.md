@@ -123,7 +123,7 @@ node ~/.qoder/scripts/skill-collisions.cjs     # 期望 触发重叠对=0
 ## 10. 回写与记录
 
 - 记忆：只写「哪个技能承载哪类流程」这类指针，不复制技能正文。
-- 证据：`node ~/.qoder/skills/self-evolution/scripts/evolution.js record --input <证据.json>`，摘要写清合并了哪些候选、落在哪个技能。
+- 证据：从当前客户端根目录运行 `node skills-library/self-evolution/scripts/evolution.js record --input <证据.json>`（常驻安装用 `skills`），摘要写清合并了哪些候选、落在哪个技能。
 
 ## 11. 处理完必须标记完成并汇报
 
@@ -187,7 +187,7 @@ node "$S" --db "$DB" --names "建议A,建议B" --reason "..." --apply           
 
 ## 定期处理建议
 
-需要周期性扫描「自进化建议」面板时，用定时任务而不是手动轮询。每轮固定顺序：枚举新建议 → 取全文 → 同域合并 → 落库与验收（第 3–8 步）→ **标记 evolved + 汇报**（第 11 步）。用状态文件 `~/.qoder/evolution/suggestion-scan-state.json` 记录已处理的建议名，避免重复生成；状态文件与 DB 的 `evolved` 要保持一致。产品侧的面板入口见 `references/qoder-evolution-panel.md`。
+需要周期性扫描「自进化建议」面板时，用定时任务而不是手动轮询。每轮固定顺序：枚举新建议 → 取全文 → 同域合并 → 落库与验收（第 3–8 步）→ **标记 evolved + 汇报**（第 11 步）。用当前端的状态文件 `evolution/suggestion-scan-state.json` 记录已处理的建议名，避免重复生成；状态文件与 DB 的 `evolved` 要保持一致。产品侧的面板入口见 `references/qoder-evolution-panel.md`。
 
 ## 同域合并（原独立技能 → references）
 

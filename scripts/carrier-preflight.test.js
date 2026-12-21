@@ -29,7 +29,7 @@ function setup() {
 function run(sb, args) {
   const r = spawnSync(process.execPath, [SCRIPT, ...args, '--json'], {
     encoding: 'utf8',
-    env: { ...process.env, HOME: sb, USERPROFILE: sb },
+    env: { ...process.env, HOME: sb, USERPROFILE: sb, QODER_HOME: path.join(sb, '.qoder') },
     timeout: 20000,
   });
   let json = null;

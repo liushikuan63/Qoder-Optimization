@@ -31,10 +31,11 @@ if ((workflowFlag >= 0 && clientArgs.lastIndexOf('--workflow-mode') !== workflow
 }
 const crypto = require('crypto');
 const { clientRoot } = require('./client-root.js');
+const CLIENT_ROOT = clientRoot(undefined, process.argv[1]);
+process.env.QODER_HOME = CLIENT_ROOT;
 const { goalCandidateNote } = require('./goal-candidate-core.js');
 const { classifyVerificationTrigger, buildTriggerNote } = require('./verification-trigger-core.js');
 const evolutionSignal = require('./evolution-signal-core.js');
-const CLIENT_ROOT = clientRoot();
 require('./hook-crash-guard.js').install('rules-reminder'); // 崩溃可见化：仍 fail-open，但写进 hooks-crash.log 供周检
 // 复核协议是可选增强：模块缺失或检测异常时只丢这段提示，不影响静态提醒与请求回注。
 let recheck = null;

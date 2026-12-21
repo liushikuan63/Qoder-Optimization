@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { clientRoot } = require('./client-root.js');
-const CLIENT_ROOT = clientRoot();
+const CLIENT_ROOT = clientRoot(undefined, process.argv[1]);
 const os = require('os');
 let roots; try { roots = require('./capability-roots.cjs'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
 const Q = CLIENT_ROOT;

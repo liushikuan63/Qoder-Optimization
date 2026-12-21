@@ -28,7 +28,7 @@ function fixture(t) {
   fs.mkdirSync(q, { recursive: true });
   const run = (name, args = []) => spawnSync(process.execPath, [path.join(__dirname, name), ...args], {
     encoding: 'utf8', timeout: 15000, cwd: home,
-    env: { ...process.env, HOME: home, USERPROFILE: home, QODER_SHARE_CATALOG: '' },
+    env: { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: q, QODER_SHARE_CATALOG: '' },
   });
   return { q, pkg, write, skill, catalog, register, index, run };
 }

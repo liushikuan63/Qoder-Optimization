@@ -32,7 +32,7 @@ function setup() {
 function run(ctx, args) {
   const r = spawnSync(process.execPath, [SCRIPT, ...args, '--catalog', ctx.catalogPath], {
     encoding: 'utf8',
-    env: { ...process.env, HOME: ctx.home, USERPROFILE: ctx.home },
+    env: { ...process.env, HOME: ctx.home, USERPROFILE: ctx.home, QODER_HOME: path.join(ctx.home, '.qoder') },
     timeout: 20000,
   });
   return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };

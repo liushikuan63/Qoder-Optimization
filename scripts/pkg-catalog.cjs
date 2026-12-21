@@ -14,7 +14,7 @@ const { clientRoot } = require('./client-root.js');
 const { dependenciesFor } = require('./package-dependencies.cjs');
 const { isPublicFile, scriptDirectoryFiles } = require('./pack-share-extras.cjs');
 const { norm, CAT_LABEL, hay, scoreEntry } = require('./pkg-catalog-score.cjs');
-const CLIENT_ROOT = clientRoot();
+const CLIENT_ROOT = clientRoot(undefined, process.argv[1]);
 const { spawnSync } = require('child_process');
 const { createHash } = require('crypto');
 

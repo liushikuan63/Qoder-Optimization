@@ -8,7 +8,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { clientRoot } = require('./client-root.js');
-const CLIENT_ROOT = clientRoot();
+const CLIENT_ROOT = clientRoot(undefined, process.argv[1]);
+// Keep nested helpers (including kickoff) on the same client as this hook.
+process.env.QODER_HOME = CLIENT_ROOT;
 const crypto = require('crypto');
 const { stripQuoted } = require('./stop-gate-text.js');
 
@@ -1018,6 +1020,9 @@ function pendingSuggestion(ctx) {
   const session = String(ctx.sessionId || 'unknown').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 8);
   const value = json(path.join(CAPTURE_STATE_DIR, `pending-${session}.json`));
   if (!value || !Array.isArray(value.items) || !value.items.length) return null;
+  // A suggestion from before a pause may still be within its 24-hour TTL.
+  const control = path.join(CLIENT_ROOT, 'evolution', 'control.json');
+  if (fs.existsSync(control) && json(control)?.enabled !== true) return null;
   const at = Date.parse(value.at);
   if (!Number.isFinite(at) || Date.now() - at > PENDING_TTL_MS) return null;
   return value;
@@ -1045,7 +1050,7 @@ function suggestionReason(ctx) {
     + '\n现在用 AskUserQuestion 弹一张卡（问题正文含「自进化」字样），每条候选给真实备选：'
     + '「采纳并落到推荐载体（推荐）」/「改写后采纳」/「本轮跳过」，并写清收益与代价。'
     + '用户选采纳才动载体：先 carrier-preflight，再备份、最小差异修改、验证、evolution.js record；'
-    + '选跳过就运行 `node ~/.qoder/scripts/evolution-capture.cjs --decline <topic>` 登记，同主题不再重复弹。'
+    + '选跳过就从当前客户端根目录运行 `node scripts/evolution-capture.cjs --decline <topic>` 登记，同主题不再重复弹。'
     + '候选只是待核对材料（verified 一律 false），不是授权；只读 / 仅交接 / 禁记忆轮不要求弹窗。';
 }
 

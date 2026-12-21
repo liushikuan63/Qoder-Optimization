@@ -27,7 +27,7 @@ description: 将用户明确的长期偏好、重复纠正、验证过的复用�
 2. Qoder 记忆用于线索；当前文件与用户要求用于复验。只有允许的记忆类型且获得相应授权时，按标准记忆流程更新，不为凑记录写入。
 3. 检查目标文件的最新内容和其他会话改动。先查现有规则、技能与可用工具，选择最窄的有效落点；新增规则 / 技能 / MCP / 记忆 / hook / agent 前先跑全局预检脚本 `carrier-preflight`，把报告与方案交用户确认。
 
-当前端的 `evolution/control.json` 暂停开关只控制本技能的自动记录与调整，不改变记忆设置。默认从 `~/.qoder` 或 `~/.qoder-cn` 下实际调用的技能入口识别客户端，`--root` 和 `QODER_HOME` 可显式指定日志或客户端目录。状态文件缺失采用启用默认；状态损坏则停止写入并报告，不能默默重置。
+当前端的 `evolution/control.json` 暂停开关只控制本技能的自动记录与调整，不改变记忆设置。从 Qoder 的 `~/.qoder` 或 Qoder CN 的 `~/.qoder-cn` 根目录执行下文的相对路径命令。即使两端共享脚本目录，也按实际调用入口选端。`--root` 和 `QODER_HOME` 可显式指定日志或客户端目录。状态文件缺失采用启用默认；状态损坏则停止写入并报告，不能默默重置。
 
 ## 同题对照复盘
 
@@ -73,7 +73,7 @@ description: 将用户明确的长期偏好、重复纠正、验证过的复用�
 一般一次任务最多实施一项相关改进；批量维护按当前明确授权执行。安装、升级和分享包打包不自动附加到普通任务。
 
 1. 记录或更新最小证据，说明当前规则的问题、拟改行为、适用范围。若暂停则跳过自动记录/调整；用户查看、恢复、纠正、回退命令仍可执行。
-2. **改前先核对 `checkpoint` 的实际管理范围**：它按白名单管理常驻目录，未必覆盖 `skills-library/` 等按需库。白名单内文件用 `checkpoint` 保存原文、改后 `commit --validation ...` 记录哈希与真实验证结果；**不在白名单**的文件改用 `backup-file.js` 备份，并在证据里记改前/改后 sha256 与新增文件清单。写入前复读哈希和目标区块，冲突就重新合并；新建技能先在当前任务的工作目录中完成，并记录"新增"清单。**禁止改完再补造改前快照**。审计快照的存储根（`~/.qoder/evolution/`、`changes/`）与现役暂停开关（`control.json`）是两回事，不要拿审计记录判断停用状态。
+2. **改前先核对 `checkpoint` 的实际管理范围**：它按白名单管理常驻目录，未必覆盖 `skills-library/` 等按需库。白名单内文件用 `checkpoint` 保存原文、改后 `commit --validation ...` 记录哈希与真实验证结果；**不在白名单**的文件改用 `backup-file.js` 备份，并在证据里记改前/改后 sha256 与新增文件清单。写入前复读哈希和目标区块，冲突就重新合并；新建技能先在当前任务的工作目录中完成，并记录"新增"清单。**禁止改完再补造改前快照**。审计快照的存储根（`evolution/`、`changes/`）与现役暂停开关（`control.json`）是两回事，不要拿审计记录判断停用状态。
 3. 用最小差异修改，保留其他会话内容。验证规则无矛盾；技能通过前置校验及合理正反例；可执行脚本实际运行；MCP 做初始化和最小只读调用。证据不足时停留在候选，不称作已生效。
 4. 已有文件变更用 `commit --validation ...` 保存修改后内容、哈希和真实验证结果。`commit` 只是审计快照，不表示验证成功；失败时如实标记失败再回退，不伪造通过。
 5. 有实际采用的改进时，在正常交付结尾用一句话说明"已沉淀什么及作用范围"。候选、重复证据、没有变化时不发额外维护消息。
@@ -82,14 +82,14 @@ description: 将用户明确的长期偏好、重复纠正、验证过的复用�
 
 ## 每轮确定性采集（Stop hook）
 
-提醒只解决「想得起来」，采集解决「被掐断也留得下」。`~/.qoder/scripts/evolution-capture.cjs` 挂在 Stop，且必须接在 `stop-gate.js` **之前**（采集先写本轮候选，门禁 R19 才能在清理门禁 R14/R15 之前弹出建议；顺序约束见 `hooks/README-hooks.md`），把本轮的问题与用户习惯写成候选：
+提醒只解决「想得起来」，采集解决「被掐断也留得下」。`scripts/evolution-capture.cjs` 挂在 Stop，且必须接在 `stop-gate.js` **之前**（采集先写本轮候选，门禁 R19 才能在清理门禁 R14/R15 之前弹出建议；顺序约束见 `hooks/README-hooks.md`），把本轮的问题与用户习惯写成候选：
 
-- 落点只有 `~/.qoder/evolution/inbox.jsonl`（超过 4MB 轮转为 `inbox.archive-*.jsonl`）与心跳 `tmp/evolution-capture/heartbeat.log`。**绝不写规则、技能、hook、MCP、记忆或 settings.json**，永远 `exit 0`（fail-open），不挡收尾。
+- 落点只有 `evolution/inbox.jsonl`（超过 4MB 轮转为 `inbox.archive-*.jsonl`）与心跳 `tmp/evolution-capture/heartbeat.log`。**绝不写规则、技能、hook、MCP、记忆或 settings.json**，永远 `exit 0`（fail-open），不挡收尾。
 - 判据来自共享信号核 `evolution-signal-core.js`，与每轮提醒同一真源；采集层用 `extended` 加宽召回，提醒层与门禁仍用历史判据（模式隔离，非触发轮注入逐字节不变）。
 - 采集范围：长期偏好 / 明确沉淀 / 重复纠正、用户指出的问题、工具失败里的能力缺口、同一错误重复失败、助手行首 `已否证：` / `验证结论：` 笔记。只存脱敏摘录（≤240 字符），不存完整对话；`system-reminder`、工具结果、元提及与规则引用不入库。
 - 每条候选带 `carriers`（建议载体）、`session`、`task`（工作目录名代理）、`verified: false`、`status: candidate`；同会话同任务同主题去重，单轮上限 8 条。
 - 只读、仅交接、禁止记忆的轮次不写候选；`evolution/control.json` 的 `enabled=false` 即暂停，字段非布尔则停写并报告，不重置。
-- 只读查看：`node ~/.qoder/scripts/evolution-capture.cjs --report`；试跑不落盘：`--dry-run --transcript <path>`。
+- 只读查看：`node scripts/evolution-capture.cjs --report`；试跑不落盘：`--dry-run --transcript <path>`。
 
 **候选不是载体。** Stop 门禁 `R18-sedimentation-claim-without-evidence` 会拦下「已沉淀为规则/已落成技能」这类完成态主张却没有本轮成功写入证据的收尾；如实说「已记录候选，待授权晋升」即可放行。
 
@@ -102,7 +102,7 @@ description: 将用户明确的长期偏好、重复纠正、验证过的复用�
 - Stop 门禁 `R19-evolution-suggestion-not-asked`：存在未过期 pending 且本轮没问过建议卡 → 拦下收尾，reason 里列出主题、证据次数、推荐载体与摘录。只读、仅交接、禁记忆、已暂停的轮次一律放行。
 - 弹窗用 `AskUserQuestion`，卡面必须出现「自进化/沉淀/候选/载体/采纳/学到的」之一（门禁按这些词识别，清理卡与开工卡不算）；三个真实选项＝**采纳并落到推荐载体（推荐）** / 改写后采纳 / 本轮跳过。
 - **采纳才动载体**，且仍需当轮授权与证据门槛：先 `carrier-preflight` 查重、按备份纪律留回滚点、最小差异修改、实际验证，再用 `evolution.js record` 留证据。弹窗本身不是授权，用户没选就不写任何规则/技能/MCP/hook/记忆。
-- **跳过要登记**：`node ~/.qoder/scripts/evolution-capture.cjs --decline <主题>`（可一次给多个）。拒绝表 `evolution/suggestions-declined.json` 只过滤后续弹窗，**inbox 证据保留**，周期报告仍能看到。
+- **在当前端登记跳过**：`node scripts/evolution-capture.cjs --decline <主题>`（可一次给多个）。拒绝表 `evolution/suggestions-declined.json` 只过滤后续弹窗，**inbox 证据保留**，周期报告仍能看到。
 - 兜底与可观测：R19 在 30 分钟滑动窗口内最多拦 2 次，超限写 `R19-...-SUPPRESSED` 台账后**可见放行**（不静默摘守卫）；hook 全链 fail-open，不替代平台权限。
 - 只读查看：`--report`（含 `pending` 会话数与 `declined` 主题数）、`--dry-run --transcript <path>`（输出 `wouldPopup`，零写入）。
 
@@ -110,16 +110,16 @@ description: 将用户明确的长期偏好、重复纠正、验证过的复用�
 
 定期（建议每月）运行本地候选扫描，把「观察很多、晋升靠人想」补成可核对清单：
 
-这是可选维护分支；若 `~/.qoder/scripts/evolution-candidates.cjs` 尚未安装，先询问是否加装 `script:evolution-candidates.cjs`，未选择就跳过。核心安装提供必需的 `carrier-preflight.cjs`；非默认客户端调用时传 `--client-root <实际客户端目录>`，不得误读另一客户端。
+周期扫描用完整版的可选脚本 `evolution-candidates.cjs`。规则版可直接使用 `evolution.js compare`。完整版中若尚未安装扫描脚本，先询问是否加装 `script:evolution-candidates.cjs`，未选择就跳过。预检使用同一端的 `carrier-preflight.cjs`，可用 `--client-root <实际客户端目录>` 显式指定。
 
 ```bash
-node ~/.qoder/scripts/evolution-candidates.cjs --days 30 --write
+node scripts/evolution-candidates.cjs --days 30 --write
 ```
 
 - 数据源四个：`memory/*.md` 的 feedback、`tmp/stop-gate/violations.log`、`evolution/records/*.json`、`evolution/inbox.jsonl`（含轮转归档）。任一源缺失只降级该源并写 warnings。
 - 四类输出：`promote-global`（未覆盖且有跨会话/高频证据）、`promote-local`（单会话或部分覆盖，按项目/技术栈/技能沉淀）、`observe`（证据不足）、`covered`（已有载体）。
 - inbox 候选的晋升判据：长期要求/纠正需**同时**跨 ≥2 会话与 ≥2 工作目录才建议全局；能力缺口需 ≥2 会话或 ≥2 目录；单轮内重复失败只算 `observe`；助手经验跨会话也只建议局部。每条都带「目录名不等于独立任务」的核对提醒，建议落点按 `carriers` 路由到记忆 / rules / AGENTS / 技能 / hook / MCP / 脚本，并提示先跑 `carrier-preflight`。
-- 报告在 `~/.qoder/evolution/candidates/YYYY-MM-DD.{md,json}`。覆盖检测是关键词初筛，处理前逐条核对用户原话、现有载体与反例——不要因为出现在 promote 里就直接采纳。
+- 报告在 `evolution/candidates/YYYY-MM-DD.{md,json}`。覆盖检测是关键词初筛，处理前逐条核对用户原话、现有载体与反例——不要因为出现在 promote 里就直接采纳。
 - 报告不是授权：不自动改规则、技能、hook、MCP、权限。处理按本文证据门槛与「更新落点与边界」执行，每项验证后用 `record` 留证据；待批准或证据不足的保持 `observe`。
 - 无候选时明确说「无候选」，不新建技能、不写假记录。定时任务只生成报告、汇报候选并做采集链路存活取证（inbox 末几条、心跳、两侧 Stop 接线、暂停开关）；自动晋升需要另行授权。
 

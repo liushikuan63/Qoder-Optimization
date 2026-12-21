@@ -42,7 +42,7 @@ const ENV = {
   TEMP: path.join(SB, 'temp'), TMP: path.join(SB, 'temp'), TMPDIR: path.join(SB, 'temp'),
   LOCALAPPDATA: path.join(SB, 'la'),
 };
-delete ENV.QODER_HOME;
+ENV.QODER_HOME = CLIENT;
 
 const userLine = text => JSON.stringify({ type: 'user', message: { role: 'user', content: text } });
 const asstLine = text => JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });

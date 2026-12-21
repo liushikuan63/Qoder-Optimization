@@ -145,7 +145,7 @@ function main(argv) {
   }
   if ((restoreAll && restore.length) || ((restoreAll || restore.length) && (keep.length || only.length))) throw new Error('迁移与恢复参数不能混用');
   if (overrideCore && (!only.length || restoreAll || restore.length)) throw new Error('--override-core 只配合显式 --demote/--only 名单使用，且不能用于恢复');
-  const root = clientRoot();
+  const root = clientRoot(undefined, process.argv[1]);
   const resident = path.join(root, 'skills');
   let library = path.join(root, 'skills-library');
   // 绑定的迁移库常是跨卷 junction：解析到真实目标后按普通目录操作（跨卷走校验 copy）。

@@ -15,7 +15,7 @@ const argv = process.argv.slice(2);
 const arg = (name) => { const i = argv.indexOf('--' + name); return i >= 0 ? argv[i + 1] : ''; };
 const boundClient = arg('client-root');
 if (argv.includes('--client-root') && (!boundClient || !path.isAbsolute(boundClient) || argv.filter(item => item === '--client-root').length !== 1)) { console.error('--client-root 需要唯一绝对路径'); process.exit(2); }
-const ROOT = boundClient || require('./client-root.js').clientRoot(HOME);
+const ROOT = boundClient || require('./client-root.js').clientRoot(HOME, process.argv[1]);
 const TYPE = arg('type');
 const NAME = arg('name');
 const DESC = arg('description');

@@ -36,7 +36,7 @@ const records = () => readLines(INBOX).map(l => { try { return JSON.parse(l); } 
 const heartbeatText = () => { try { return fs.readFileSync(HEARTBEAT, 'utf8'); } catch { return ''; } };
 
 const CHILD_ENV = { ...process.env, HOME, USERPROFILE: HOME, EVOLUTION_CAPTURE_STATE_DIR: STATE, HOOK_CRASH_LOG: CRASH_LOG };
-delete CHILD_ENV.QODER_HOME;
+CHILD_ENV.QODER_HOME = CLIENT;
 
 function runHook(input, script = SCRIPT) {
   return spawnSync(process.execPath, [script], { input: JSON.stringify(input), encoding: 'utf8', timeout: 20000, env: CHILD_ENV });

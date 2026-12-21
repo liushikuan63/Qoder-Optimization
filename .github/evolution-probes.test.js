@@ -19,14 +19,18 @@ function fixture(t, side = '.qoder') {
   const env = { ...process.env, HOME: home, USERPROFILE: home };
   delete env.QODER_HOME;
   const json = value => typeof value === 'string' ? value : JSON.stringify(value);
-  function run(args, input, expected = 0) {
+  function raw(args, input, expected = 0) {
     const result = spawnSync(process.execPath, args, { env, cwd: home, encoding: 'utf8', input: json(input), timeout: 20000 });
     assert.equal(result.status, expected, String(result.error || result.stderr || result.stdout));
     if (expected) {
       assert.equal(result.stdout, '');
       return result.stderr;
     }
-    return JSON.parse(result.stdout);
+    return result.stdout;
+  }
+  function run(args, input, expected = 0) {
+    const text = raw(args, input, expected);
+    return expected ? text : JSON.parse(text);
   }
   function record(value, expected, command = cli) {
     const file = path.join(home, 'input.json');
@@ -35,7 +39,7 @@ function fixture(t, side = '.qoder') {
   }
   const compare = (trial, expected) => run([cli, 'compare'], trial, expected);
   const scan = () => run([scanner, '--json']).candidates.find(row => row.title === 'routing');
-  return { home, journal, run, record, compare, scan, env };
+  return { home, journal, raw, run, record, compare, scan, env };
 }
 
 function trial(task = 't1', control = 'pass') {
@@ -102,6 +106,144 @@ test('installed evolution entrypoints isolate coexisting clients, including paus
   assert.equal(f.run([cli, 'status']).record_count, 2);
   assert.equal(f.run([global, 'status']).record_count, 2);
   assert.equal(f.run([global, 'status', '--root', f.journal]).record_count, 0);
+});
+
+function sharedScripts(t) {
+  const f = fixture(t);
+  const intl = path.join(f.home, '.qoder');
+  const cn = path.join(f.home, '.qoder-cn');
+  const target = path.join(intl, 'scripts');
+  fs.mkdirSync(target);
+  fs.mkdirSync(cn);
+  const files = [
+    'client-root.js', 'evolution-candidates.cjs', 'evolution-capture.cjs', 'evolution-signal-core.js',
+    'hook-crash-guard.js', 'parallel-context-redact.cjs', 'carrier-preflight.cjs',
+    'stop-gate.js', 'stop-gate-text.js', 'kickoff-core.cjs', 'capability-roots.cjs', 'build-skills-index.cjs',
+  ];
+  for (const file of files) fs.copyFileSync(path.join(path.dirname(scanner), file), path.join(target, file));
+  const scripts = path.join(cn, 'scripts');
+  fs.symlinkSync(target, scripts, process.platform === 'win32' ? 'junction' : 'dir');
+  delete f.env.EVOLUTION_CAPTURE_STATE_DIR;
+  delete f.env.STOP_GATE_STATE_DIR;
+  f.env.HOOK_CRASH_LOG = path.join(f.home, 'hook-crashes.log');
+  return { ...f, intl, cn, capture: path.join(scripts, 'evolution-capture.cjs'), scripts };
+}
+
+function discoveryFixture(t) {
+  const f = sharedScripts(t);
+  delete f.env.QODER_SHARE_CATALOG;
+  for (const file of [
+    'capability-advisor.cjs', 'pkg-catalog.cjs', 'package-dependencies.cjs', 'archive-entries.cjs',
+    'pkg-catalog-score.cjs', 'pack-share-extras.cjs', 'skill-description.cjs', 'rules-reminder.js',
+    'goal-candidate-core.js', 'verification-trigger-core.js', 'skill-load.cjs', 'skill-usage.cjs', 'tier-skills.cjs',
+  ]) fs.copyFileSync(path.join(path.dirname(scanner), file), path.join(f.scripts, file));
+  const skill = path.join(f.cn, 'skills-library/self-evolution');
+  fs.mkdirSync(skill, { recursive: true });
+  fs.copyFileSync(path.resolve(path.dirname(cli), '../SKILL.md'), path.join(skill, 'SKILL.md'));
+  return f;
+}
+
+test('installed skill-load and usage reporting find and record only the invoking self-evolution skill', t => {
+  const f = discoveryFixture(t);
+  const load = path.join(f.scripts, 'skill-load.cjs');
+  const report = [path.join(f.scripts, 'skill-usage.cjs'), 'report', '--json'];
+  const output = f.raw([load, '--record', 'self-evolution']);
+  assert.ok(output.includes('.qoder-cn/skills-library/self-evolution/SKILL.md'));
+  assert.equal(f.run(report).skills[0].skill, 'self-evolution');
+  assert.equal(f.run([...report, '--client-root', f.intl]).skills.length, 0);
+  assert.equal(fs.existsSync(path.join(f.intl, 'skills-usage.jsonl')), false);
+});
+
+test('installed discovery and tier commands keep indexes and catalog registration on the invoking client', t => {
+  const f = discoveryFixture(t);
+  fs.writeFileSync(path.join(f.home, 'catalog.json'), '{"schema":1,"entries":[]}');
+  f.raw([path.join(f.scripts, 'pkg-catalog.cjs'), 'register', f.home]);
+  f.raw([path.join(f.scripts, 'build-skills-index.cjs')]);
+  for (const name of ['share-package.json', 'skills-index.json', 'SKILLS.md']) {
+    assert.equal(fs.existsSync(path.join(f.intl, name)), false, 'unexpected global ' + name);
+    assert.equal(fs.existsSync(path.join(f.cn, name)), true, 'missing CN ' + name);
+  }
+  const preview = f.raw([path.join(f.scripts, 'tier-skills.cjs'), '--promote', 'self-evolution']);
+  assert.match(preview, /self-evolution -> core/);
+  assert.equal(fs.existsSync(path.join(f.cn, 'skills/self-evolution')), false);
+});
+
+test('installed self-evolution discovery uses the invoking client for direct CLI and reminder calls', t => {
+  const f = discoveryFixture(t);
+  const prompt = '请使用 self-evolution 做同题对照复盘';
+  const advisor = [path.join(f.scripts, 'capability-advisor.cjs'), '--prompt', prompt, '--json'];
+  assert.equal(f.run(advisor).items[0]?.id, 'skill:self-evolution');
+  assert.equal(f.run([...advisor, '--client-root', f.intl]).items.length, 0);
+  const event = { hook_event_name: 'UserPromptSubmit', prompt, session_id: 'cn-entry', cwd: f.home };
+  const reminder = f.run([path.join(f.scripts, 'rules-reminder.js')], event);
+  assert.match(reminder.hookSpecificOutput.additionalContext, /当前任务能力建议/);
+  assert.equal(fs.existsSync(path.join(f.intl, 'tmp')), false);
+});
+
+test('installed candidate report and preflight use the invoking side of a shared scripts directory', t => {
+  const f = sharedScripts(t);
+  const report = path.join(f.scripts, 'evolution-candidates.cjs');
+  f.raw([report, '--write']);
+  assert.equal(fs.existsSync(f.journal), false, 'CN --write wrote the global report');
+  const dir = path.join(f.cn, 'evolution/candidates');
+  assert.equal(fs.readdirSync(dir).filter(name => name.endsWith('.json')).length, 1);
+  assert.equal(f.run([report, '--json']).root, f.cn);
+  fs.mkdirSync(path.join(f.cn, 'rules'));
+  fs.writeFileSync(path.join(f.cn, 'rules/cn-example.md'), 'fixture');
+  const check = [path.join(f.scripts, 'carrier-preflight.cjs'), '--type', 'rule', '--name', 'routing', '--json'];
+  assert.equal(f.run(check).counts.rule, 1);
+  assert.equal(f.run([...check, '--client-root', f.intl]).counts.rule, 0);
+  const custom = path.join(f.home, 'custom');
+  fs.mkdirSync(custom);
+  fs.writeFileSync(path.join(custom, 'package-activation.json'), '{"schema":1,"ready":true}');
+  fs.symlinkSync(f.scripts, path.join(custom, 'scripts'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal(f.run([path.join(custom, 'scripts/evolution-candidates.cjs'), '--json']).root, custom);
+  f.env.QODER_HOME = f.intl;
+  assert.equal(f.run([report, '--json']).root, f.intl);
+});
+
+test('installed capture honors the invoking pause and decline without writing the other client', t => {
+  const f = sharedScripts(t);
+  fs.mkdirSync(path.join(f.cn, 'evolution'));
+  fs.writeFileSync(path.join(f.cn, 'evolution/control.json'), '{"enabled":false}');
+  f.raw([f.capture], { hook_event_name: 'Stop', session_id: 'case-001' });
+  f.raw([f.capture, '--decline', 'routing']);
+  assert.equal(fs.existsSync(f.journal), false, 'CN --decline wrote the global journal');
+  assert.equal(fs.existsSync(path.join(f.intl, 'tmp')), false);
+  assert.match(fs.readFileSync(path.join(f.cn, 'tmp/evolution-capture/heartbeat.log'), 'utf8'), /SKIP_PAUSED/);
+  const status = f.run([f.capture, '--report', '--json']);
+  assert.equal(status.declined, 1);
+  assert.equal(status.capture.reason, 'PAUSED');
+  f.env.QODER_HOME = f.intl;
+  assert.equal(f.run([f.capture, '--report', '--json']).declined, 0);
+});
+
+test('installed Stop gate consumes only its own pending suggestion and gives a client-specific decline command', t => {
+  const f = sharedScripts(t);
+  const session = 'gate-001';
+  const dir = path.join(f.cn, 'tmp/evolution-capture');
+  fs.mkdirSync(dir, { recursive: true });
+  const pending = path.join(dir, 'pending-' + session + '.json');
+  fs.writeFileSync(pending, JSON.stringify({ at: new Date(), items: [{ topic: 'routing', carriers: ['skill'] }] }));
+  const payload = { hook_event_name: 'Stop', session_id: session, cwd: f.home, last_assistant_message: '已完成。' };
+  const gate = path.join(f.scripts, 'stop-gate.js');
+  const control = path.join(f.cn, 'evolution/control.json');
+  fs.mkdirSync(path.dirname(control));
+  for (const state of ['{"enabled":false}', 'broken', '{"enabled":"false"}']) {
+    fs.writeFileSync(control, state);
+    assert.equal(f.raw([gate], payload), '', 'paused or invalid control must suppress old pending suggestions');
+    assert.equal(fs.readFileSync(control, 'utf8'), state);
+  }
+  fs.writeFileSync(control, '{"enabled":true}');
+  const blocked = f.raw([gate], payload);
+  assert.match(blocked, /--decline/);
+  assert.doesNotMatch(blocked, /~\/\.qoder\//);
+  assert.equal(fs.existsSync(path.join(f.intl, 'tmp')), false);
+  assert.equal(f.raw([path.join(f.intl, 'scripts/stop-gate.js')], payload), '');
+  f.raw([f.capture, '--decline', 'routing']);
+  assert.equal(fs.existsSync(pending), false);
+  assert.equal(f.raw([gate], payload), '');
+  assert.equal(fs.existsSync(f.env.HOOK_CRASH_LOG), false);
 });
 
 test('comparison is read-only even on first use, malformed input and pause', t => {

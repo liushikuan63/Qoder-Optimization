@@ -5,7 +5,7 @@ description: "触发：技能路由、技能索引、skill-load、按需技能�
 
 # 技能路由（分层按需加载）
 
-技能分两层：`~/.qoder/skills/` 放元/高频入口，`~/.qoder/skills-library/` 放按需技能；数量以现场扫描为准，不在正文固定。只读检索元数据与包内内容摘要，命中后再读取对应工作流。
+从当前客户端根目录（Qoder 的 `~/.qoder` 或 Qoder CN 的 `~/.qoder-cn`）执行下文命令。技能分两层，`skills/` 放元/高频入口，`skills-library/` 放按需技能；数量以现场扫描为准，不在正文固定。只读检索元数据与包内内容摘要，命中后再读取对应工作流。
 
 ## 按需装载与新增标准
 
@@ -22,9 +22,9 @@ description: "触发：技能路由、技能索引、skill-load、按需技能�
 任务落到具体领域时（Java/Spring、数据库、前端/UI、部署、服务器、文档、小程序、PPT、测试……），**先查索引再动手**：
 
 ```bash
-node ~/.qoder/scripts/skill-load.cjs "i18n 国际化"
-node ~/.qoder/scripts/skill-load.cjs "postgresql 索引"
-node ~/.qoder/scripts/skill-load.cjs "技能分层"
+node scripts/skill-load.cjs "i18n 国际化"
+node scripts/skill-load.cjs "postgresql 索引"
+node scripts/skill-load.cjs "技能分层"
 ```
 
 输出形如：
@@ -69,10 +69,10 @@ node ~/.qoder/scripts/skill-load.cjs "技能分层"
 - 真源：两层实际 SKILL.md；`build-skills-index.cjs` 的扫描函数供检索与显式建索引共同使用。
 - 命令入口：`/skill-load` 与 `/pkg-find` 只是薄壳，检索、询问、安装更新与汇报的完整判据见 [route-commands.md](references/route-commands.md)。
 - 派生快照：`~/.qoder/skills-index.json`（机器：name / tier / path / description）与 `~/.qoder/SKILLS.md`（人读：一行一条，含层级、触发词/描述与相对路径）；主安装器、包技能安装与分层迁移在同一事务中更新两份视图，失败回滚并保留并发编辑。手动增删改技能后显式重建，检索本身不写盘。CN 对应 `~/.qoder-cn/SKILLS.md`。
-- 目录校验：`node ~/.qoder/scripts/build-skills-index.cjs --check`；过期退出 1 并输出 `CATALOG_STALE`，重建后退出 0。
+- 目录校验：`node scripts/build-skills-index.cjs --check`；过期退出 1 并输出 `CATALOG_STALE`，重建后退出 0。
 - 包候选：`pkg-catalog.cjs` 统一匹配与状态展示（未发现=可安装，内容不同=可更新，一致=已安装）；本地文件存在不证明已装载，插件/MCP 需通过平台工具核对。原始候选先按能力闭环筛选，符合时走 `/pkg-find` 的询问流程；`pkg-catalog.cjs drift` 可批量列出已安装但与包内不同的条目。
 - 分层原则：按 AGENTS 当前「技能分层」条款判定，不复制另一套门槛。
-- 验证：`node ~/.qoder/scripts/skill-load.test.js`；涵盖过期/缺失索引、SKILLS.md 生成与过期、同名冲突、候选状态、只读与正负查询。
+- 验证：`node scripts/skill-load.test.js`；涵盖过期/缺失索引、SKILLS.md 生成与过期、同名冲突、候选状态、只读与正负查询。
 
 ## 分层路由隔离回归
 
@@ -81,7 +81,7 @@ node ~/.qoder/scripts/skill-load.cjs "技能分层"
 1. 隔离 `HOME`、`USERPROFILE`、`TEMP`、`TMP`、`TMPDIR` 与包目录覆盖变量；夹具不能读写本机配置。缺失或陈旧索引下仍应查询现场，查询前后逐文件哈希与路径集合不变。
 2. 构造同词干、不同描述的技能：多词必须全部匹配；无关负对照退出 3 且不返回目标。跨层同名退出 2，不静默挑选，也不覆盖已有派生索引。
 3. 分别覆盖已存在脚本、未安装候选、插件/MCP 未核验、失效登记和损坏目录；只给预演入口，不自动安装，也不把「未核验」改称「未安装」。
-4. 用 `node ~/.qoder/scripts/skill-load.test.js` 跑路由回归，用 `node ~/.qoder/scripts/global-config-smoke.test.js` 验证检查器缺失、非零退出及超时计红。仅当前明确不适用的检查器可跳过，跳过不计通过。
+4. 用 `node scripts/skill-load.test.js` 跑路由回归，用 `node scripts/global-config-smoke.test.js` 验证检查器缺失、非零退出及超时计红。仅当前明确不适用的检查器可跳过，跳过不计通过。
 5. 原版失败对照与修订版使用同套夹具；断言输入、返回内容、退出码和零写入，而不是只报测试条数。包内搜索与 fallback 对同一多词输入须保持一致。
 
 ## 不做什么

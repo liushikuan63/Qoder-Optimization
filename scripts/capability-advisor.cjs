@@ -636,7 +636,7 @@ function parseArgs(argv) {
 function main(argv) {
   const json = argv.includes('--json');
   try {
-    const args = parseArgs(argv), client = args['client-root'] || resolveClientRoot();
+    const args = parseArgs(argv), client = args['client-root'] || resolveClientRoot(undefined, process.argv[1]);
     if (args['workflow-decision'] !== undefined || args.binding !== undefined) {
       if (!args['workflow-decision'] || !args.binding || Object.keys(args).some(key => !['workflow-decision', 'binding', 'json'].includes(key))) fail('USAGE', 'use --workflow-decision <json|-> --binding <current digest> [--json]');
       const result = evaluateWorkflowDecision(readWorkflowInput(args['workflow-decision']), args.binding);

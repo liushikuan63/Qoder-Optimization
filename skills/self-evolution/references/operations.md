@@ -1,6 +1,6 @@
 # 本地证据日志与回退
 
-从当前客户端目录（Qoder 为 `~/.qoder`，Qoder CN 为 `~/.qoder-cn`）的 `skills-library/self-evolution/scripts` 或 `skills/self-evolution/scripts` 启动 `evolution.js`。默认读写调用端的 `evolution/`，暂停、记录、撤回和复盘各自独立。两端共用技能目录时请从对应客户端的入口调用。
+从当前客户端目录（Qoder 为 `~/.qoder`，Qoder CN 为 `~/.qoder-cn`）的 `skills-library/self-evolution/scripts` 或 `skills/self-evolution/scripts` 启动 `evolution.js`。默认读写调用端的 `evolution/`，暂停、记录、撤回和复盘各自独立。两端共用技能目录时，从客户端根目录使用完整相对路径，如 `node skills-library/self-evolution/scripts/evolution.js status`，避免切进共享目录后丢失入口归属。
 
 `--root <日志目录>` 优先级最高，其次是 `QODER_HOME` 指定的客户端目录，再按已装入口识别客户端。自定义安装目录通过 `package-activation.json` 识别。从独立源码或解压包调用时沿用旧选端逻辑，只有 CN 则选择 CN，两端并存则选择 Qoder。脚本仅依赖 Node.js 内置模块，在本地处理证据。
 
@@ -126,17 +126,17 @@ node evolution.js rollback --id '实际ID' --apply
 
 验证失败、尚未 commit 的 checkpoint 不能假装是成功变更。`commit` 仅记录修改后快照，不代表验证成功；可如实登记失败结果后做受保护回退，或根据本次明确差异恢复/修正。
 
-## 双端同步
+## 双端隔离
 
-本机的 Qoder 与 Qoder CN 各自有独立的 `~/.qoder/evolution/` 和 `~/.qoder-cn/evolution/`。两侧规则/技能通过 `scripts/sync-global-config.sh` 保持同步，但经验记录（records/）各自独立积累。跨端同步经验记录时，用 `<本机辅助脚本>/sync-evolution.sh --copy-missing` 只补单边文件（与记忆同步同口径）。
+从 Qoder 的 `~/.qoder` 或 Qoder CN 的 `~/.qoder-cn` 根目录执行下列命令。能力发现、载体预检、Stop 采集与门禁、跳过登记和候选扫描按调用端读取状态。两端共用 `scripts` 目录时仍分别保留 `evolution/` 与 `tmp/`。显式的 `--client-root`（支持该参数的命令）或 `QODER_HOME` 优先。用 `--report --json` 的 `inbox` 和候选扫描 `--json` 的 `root` 核对实际目录。
 
-## 周期候选扫描（证据晋升）
+## 周期候选扫描（完整版选装）
 
 ```bash
-node ~/.qoder/scripts/evolution-candidates.cjs --days 30            # 只打印摘要
-node ~/.qoder/scripts/evolution-candidates.cjs --days 30 --json     # 完整 JSON
-node ~/.qoder/scripts/evolution-candidates.cjs --days 30 --write    # 写 candidates/YYYY-MM-DD.{md,json}
-node ~/.qoder/scripts/evolution-candidates.cjs --help
+node scripts/evolution-candidates.cjs --days 30            # 只打印摘要
+node scripts/evolution-candidates.cjs --days 30 --json     # 完整 JSON
+node scripts/evolution-candidates.cjs --days 30 --write    # 写 candidates/YYYY-MM-DD.{md,json}
+node scripts/evolution-candidates.cjs --help
 ```
 
 - 数据源四个：记忆 feedback（`metadata.type: feedback`）、Stop 门禁违规台账、`evolution/records/*.json`、`evolution/inbox.jsonl`（Stop hook `evolution-capture.cjs` 自动采集，含轮转归档 `inbox.archive-*.jsonl`）。任一源缺失只降级该源并写入 warnings，不中断。
@@ -154,10 +154,10 @@ node ~/.qoder/scripts/evolution-candidates.cjs --help
 采集是每轮 Stop 触发的确定性机制，必须有独立通道确认它还活着；月度报告任务已内置以下只读检查：
 
 ```bash
-tail -n 3 ~/.qoder/evolution/inbox.jsonl                        # 最近候选与 at 时间戳
-tail -n 5 ~/.qoder/tmp/evolution-capture/heartbeat.log          # 最近一次 Stop 触发
-node ~/.qoder/scripts/evolution-capture.cjs --report            # 只读汇总：byKind / 跨会话主题
-cat ~/.qoder/evolution/control.json                             # enabled=false 即用户已暂停（正常）
+tail -n 3 evolution/inbox.jsonl                        # 最近候选与 at 时间戳
+tail -n 5 tmp/evolution-capture/heartbeat.log          # 最近一次 Stop 触发
+node scripts/evolution-capture.cjs --report            # 只读汇总：byKind / 跨会话主题
+cat evolution/control.json                             # enabled=false 即用户已暂停（正常）
 ```
 
 - `sources.inbox.status=missing` 或 `records=0`：先核对两侧 `settings.json` 的 Stop 组是否同时含 `stop-gate.js` 与 `evolution-capture.cjs`、且 **capture 接在 gate 之前**（接反时 R19 看不到本轮候选，建议被拖到清理之后；周检会报"Stop 接线顺序颠倒"），再看心跳；只取证汇报，不静默补接线。
@@ -165,10 +165,10 @@ cat ~/.qoder/evolution/control.json                             # enabled=false 
 - 采集 hook 永远 `exit 0`（fail-open），不替代平台权限，也不会因为采集失败挡住收尾。
 - 心跳里的 `pending=N` 表示本轮生成了 N 条待弹建议；`ASKED … pending=cleared` 表示本轮已就建议弹窗、状态已消费。只有 `CAPTURE … pending=0` 而用户抱怨"没弹窗"时，先看是不是重复证据、经验族、已拒绝主题或单次能力缺口（都不够格）。
 - 心跳 `SKIP_READ_ONLY` 但本轮明明在实施：多半是**上下文压缩摘要**被当成了用户指令（摘要里引用了"只读预览"这类规则原文）。采集已按宿主的 `isCompactSummary` 标记排除摘要，并在尾窗取不到真实指令时按 `backtrackBytes`（默认 8MB）有界回溯；仍出现时先用 `--dry-run --transcript <真实转录>` 看 `scope`，再核对真实指令距文件末尾的字节数是否超了回溯上限。**不要靠放宽只读正则来"修"它**——真只读轮必须继续零采集。
-- 心跳 `SKIP_NO_TRANSCRIPT`：**transcript 文件真不存在**（路径错 / 会话还没落盘）。核对 `transcript_path` 与 `~/.qoder/projects/<项目目录>/<会话>.jsonl` 是否存在。
+- 心跳 `SKIP_NO_TRANSCRIPT`：**transcript 文件真不存在**（路径错 / 会话还没落盘）。核对 `transcript_path` 与 `projects/<项目目录>/<会话>.jsonl` 是否存在。
 - 心跳 `SKIP_NO_USER_TEXT … parsed=N tail=… back=…`：文件在，但尾窗与有界回溯范围内都没有真实用户指令（全是工具回执 / 注入件 / 压缩摘要 / 后台通知）。这是诚实跳过，不是故障；不臆造指令、不拿摘要顶替。读数用来分辨"窗口太小"还是"真没有指令"。
 - **运行中插话也算真实指令**：用户在 Agent 运行中插话的提示被宿主写成 `attachment.queued_command`（`commandMode:"prompt"`），**没有 `role=user` 条目**。识别器 `queuedUserTextOf` 在共享核 `evolution-signal-core.js` 里，采集与门禁都调它。排错要点：`commandMode:"task-notification"` 是后台通知不是指令（判据是 `commandMode`，不是 `<task-notification>` 前缀黑名单）；助手正文里引用的同形 JSON 不算（`message.role==='assistant'` 早退）。若怀疑漏读，用 `--dry-run --transcript <真实转录>` 看 `userTextLen` 是否 >0——**为 0 时后面所有 scope / 候选判据都是空转**。
-- **指令与证据的窗口不对称**：指令可由 `backtrackBytes`（默认 8MB）回溯取到，但**证据（助手正文 / 失败工具）只从 `tailBytes`（默认 1MB）尾窗累积**。超长单轮里早期证据滑出尾窗 → 诚实 `NO_SIGNAL`（实测同一份 12MB 转录：1MB→0 候选、4MB→2 候选，`userTextLen` 恒 49）。要覆盖长单轮就调大 `~/.qoder/evolution-capture.json` 的 `tailBytes`，别误判成识别缺陷。
+- **指令与证据的窗口不对称**：指令可由 `backtrackBytes`（默认 8MB）回溯取到，但**证据（助手正文 / 失败工具）只从 `tailBytes`（默认 1MB）尾窗累积**。超长单轮里早期证据滑出尾窗 → 诚实 `NO_SIGNAL`（实测同一份 12MB 转录：1MB→0 候选、4MB→2 候选，`userTextLen` 恒 49）。要覆盖长单轮就调大 `evolution-capture.json` 的 `tailBytes`，别误判成识别缺陷。
 - **宿主什么时候才派发 Stop**：正常交互轮会（实测当天 61 次真实 Stop，含一次完整调用采集并写心跳）；**目标连续续跑期间不产生回合边界事件**（实测 90 分钟零 Stop / 零 UserPromptSubmit，同期 PreToolUse 579 次）。所以"每轮收尾弹窗"在连续续跑里要等运行真正收尾才出现。取证口径：`stop-gate.js` 的 `diag()` 无条件写 `tmp/stop-gate/last-invocation.json`，它的 mtime 就是"最后一次被宿主调用"的硬证据；宿主日志里搜 `"hookEvent":"Stop"` 可数真实派发次数。
 - 尾窗与回溯块都**按行边界切字节**（0x0A 不会出现在多字节 UTF-8 序列内部）。按固定字节切再用字符串拼，缝落在汉字中间时两侧各得一个 U+FFFD，而 `JSON.parse` 仍成功 → 关键词静默失配：偏好漏采、只读误判，心跳看起来却正常。`evolution-capture.test.js` 的 ⑯ 组把缝精确造在关键词内部（夹具按**对齐后**的窗口起点解析求填充长度），并带"改回字符串拼必红""尾窗不对齐必红"两条变异对照。
 - 门禁侧同口径：`stop-gate.js` 的 `scanTranscript` 也排除 `isCompactSummary`（顶层与 `message` 两处标记都认）。否则摘要会把 `taskScope` 判成只读轮，R19 整轮静默失效——用户要求的收尾弹窗再也不弹。`stop-gate.test.js` 的 `compact-summary-accepted` 变异对照看住这条。
@@ -180,17 +180,17 @@ cat ~/.qoder/evolution/control.json                             # enabled=false 
 采集写候选，门禁负责"必须把建议交给用户拍板"。两者共用判据核 `evolution-signal-core.js`（`popupWorthy` / `isEvolutionAsk`），不各抄一份。
 
 ```bash
-node ~/.qoder/scripts/evolution-capture.cjs --report                  # 只读汇总：byKind / 跨会话主题 / pending 会话数 / declined 主题数
-node ~/.qoder/scripts/evolution-capture.cjs --report --json           # 同上，机器可读
-node ~/.qoder/scripts/evolution-capture.cjs --dry-run --transcript <path> [--session <id>] [--cwd <dir>]
-node ~/.qoder/scripts/evolution-capture.cjs --decline <主题> [--decline <另一个主题>]
+node scripts/evolution-capture.cjs --report                  # 只读汇总：byKind / 跨会话主题 / pending 会话数 / declined 主题数
+node scripts/evolution-capture.cjs --report --json           # 同上，机器可读
+node scripts/evolution-capture.cjs --dry-run --transcript <path> [--session <id>] [--cwd <dir>]
+node scripts/evolution-capture.cjs --decline <主题> [--decline <另一个主题>]
 ```
 
-- 待弹状态：`~/.qoder/tmp/evolution-capture/pending-<会话前8位>.json`，最多 6 条、**24 小时过期**（过期即不再拦）。合并时**本轮新候选优先**、旧项只填余位（旧项先入表会让满 6 条后新建议永久饿死，而 `at` 每轮刷新使 TTL 也清不掉旧项）；同主题以本轮的新片段/新证据为准。`--dry-run` 输出 `writes: 0`、`askedEvolution` 与 `wouldPopup`，**零写入**。
+- 待弹状态：`tmp/evolution-capture/pending-<会话前8位>.json`，最多 6 条、**24 小时过期**（过期即不再拦）。合并时**本轮新候选优先**、旧项只填余位（旧项先入表会让满 6 条后新建议永久饿死，而 `at` 每轮刷新使 TTL 也清不掉旧项）；同主题以本轮的新片段/新证据为准。`--dry-run` 输出 `writes: 0`、`askedEvolution` 与 `wouldPopup`，**零写入**。
 - 够格才弹：用户明确的长期偏好 / 明确沉淀 / 重复纠正一次即可；能力缺口、重复失败需 `occurrences ≥ 2` 或跨 ≥2 会话；助手 `已否证：`/`验证结论：` 经验族只进报告不弹窗；重复证据与已拒绝主题不再弹；**本轮已弹过建议卡就不再追加**（每轮最多问一次）。
-- 门禁 `R19-evolution-suggestion-not-asked`：有未过期 pending 且本轮没弹过建议卡 → `decision: block`，reason 列出主题、证据次数、推荐载体与摘录。只读 / 仅交接 / 禁记忆 / 已暂停的轮次放行。
+- 门禁 `R19-evolution-suggestion-not-asked`：有未过期 pending 且本轮没弹过建议卡 → `decision: block`，reason 列出主题、证据次数、推荐载体与摘录。只读 / 仅交接 / 禁记忆的轮次放行。暂停或开关损坏时，旧 pending 也暂停弹窗，原有记录保留。
 - 满足条件＝本轮调用过 `AskUserQuestion` 且卡面文本含「自进化 / 进化建议 / 沉淀 / 学到的」之一。**判据只用自进化专有词**：真实清理卡正文含「可清理候选 N 项」，早期判据里的「候选 / 载体 / 采纳」会把清理卡当成已问过建议 → R19 放行并清掉 pending，用户永远看不到建议（2026-11-12 第二轮对抗审查实测复现，负对照卡面已换成真实清理卡文本）。开工确认卡、临时文件清理卡**不算**。
 - 三个真实选项：采纳并落到推荐载体（推荐）/ 改写后采纳 / 本轮跳过。**采纳才动载体**，且仍走 `carrier-preflight` → 备份 → 最小差异 → 实际验证 → `evolution.js record`；弹窗不是授权。
-- 跳过登记：`--decline <主题>` 写 `~/.qoder/evolution/suggestions-declined.json`，并把这些主题从所有 pending 撤下（撤空即删文件）。输出 `declined=N removed_from_pending=M total=K`；缺主题参数退出 2。**只过滤弹窗，inbox 证据保留**，月报仍能看到；要恢复弹窗就手工删拒绝表里的对应主题。
-- 兜底：R19 在 30 分钟滑动窗口内最多拦 2 次（整会话所有规则合计上限 3 次），超限写 `R19-…-SUPPRESSED` 台账后**可见放行**，不静默摘守卫；台账在 `~/.qoder/tmp/stop-gate/violations.log`。
-- 自测：`node ~/.qoder/scripts/evolution-capture.test.js`、`node ~/.qoder/scripts/stop-gate.test.js`、`node ~/.qoder/scripts/evolution-loop.test.js`（真实两个 hook 串跑的闭环，含"改坏采集→门禁放行"的可失败对照）。
+- 跳过登记：`--decline <主题>` 写 `evolution/suggestions-declined.json`，并把这些主题从所有 pending 撤下（撤空即删文件）。输出 `declined=N removed_from_pending=M total=K`；缺主题参数退出 2。**只过滤弹窗，inbox 证据保留**，月报仍能看到；要恢复弹窗就手工删拒绝表里的对应主题。
+- 兜底：R19 在 30 分钟滑动窗口内最多拦 2 次（整会话所有规则合计上限 3 次），超限写 `R19-…-SUPPRESSED` 台账后**可见放行**，不静默摘守卫；台账在 `tmp/stop-gate/violations.log`。
+- 自测：`node scripts/evolution-capture.test.js`、`node scripts/stop-gate.test.js`、`node scripts/evolution-loop.test.js`（真实两个 hook 串跑的闭环，含"改坏采集→门禁放行"的可失败对照）。
