@@ -2,9 +2,9 @@
  "schema": 1,
  "package": {
   "name": "Qoder-Optimization",
-  "version": "0.4.6"
+  "version": "0.4.7"
  },
- "generated": "2026-12-21",
+ "generated": "2026-12-23",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
   "skill": 160,

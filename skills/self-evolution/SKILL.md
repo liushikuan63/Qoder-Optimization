@@ -39,6 +39,7 @@ description: 将用户明确的长期偏好、重复纠正、验证过的复用�
 2. 用 `evolution.js compare` 对照本客户端日志。先查同范围、同主题、同套件的历史回归和撤回，再查异任务支持。未知结果、缺失样本、失败控制项和重试都不能充当收益。
 3. 单项有收益且无回归才送审。若 `probe-composition`，消解重叠后对指定组合重新实测，另给证据标识。没有独立复测就保留基线。记录保留、调整、舍弃各项的依据及最窄适用范围。
 4. 对照建议不触发写入。确认真实证据与当前授权后才使用 `record`。后续反例或用户撤回优先，先复验原问题，再按已有流程预检、审批、备份、变更与回退。
+5. 配套 Harness² 只读分析子命令（由同目录 `scripts/harness-evolve.cjs` 驱动，零建目录、零锁文件、拒绝符号链接、按调用端隔离）：`reflect`（按组件归因反思，多组件未隔离改动自动降级 `confounded` 并以 `NO_ENTRY` 防投毒，含反泄漏检查，受暂停开关约束）、`blind-select`（基于 SHA-1 确定性盲选与中性不可判分回退）、`recursion`（并行 `agg` / 串行 `seq` 递归评估、预算账本去重与 `executionFailed` 隔离，受暂停开关约束）、`surface-audit`（标准输入审计或 `--client` 对调用端 `AGENTS.md`、`rules/*.md`、`skills/*/SKILL.md`、`settings.json` 做有界表面预算与反泄漏审计）、`library-index`（按 `--scope` / `--domain` / `--current-task` 投影已验证本地记录与用户撤回，生成前缀因果 `INDEX.md`）。详细参数见 [operations.md](references/operations.md#harness-只读分析子命令)。
 
 ## 证据门槛
 
@@ -75,7 +76,7 @@ description: 将用户明确的长期偏好、重复纠正、验证过的复用�
 一般一次任务最多实施一项相关改进；批量维护按当前明确授权执行。安装、升级和分享包打包不自动附加到普通任务。
 
 1. 记录或更新最小证据，说明当前规则的问题、拟改行为、适用范围。若暂停则跳过自动记录/调整；用户查看、恢复、纠正、回退命令仍可执行。
-2. **改前先核对 `checkpoint` 的实际管理范围**：它按白名单管理常驻目录，未必覆盖 `skills-library/` 等按需库。白名单内文件用 `checkpoint` 保存原文、改后 `commit --validation ...` 记录哈希与真实验证结果；**不在白名单**的文件改用 `backup-file.js` 备份，并在证据里记改前/改后 sha256 与新增文件清单。写入前复读哈希和目标区块，冲突就重新合并；新建技能先在当前任务的工作目录中完成，并记录"新增"清单。**禁止改完再补造改前快照**。审计快照的存储根（`evolution/`、`changes/`）与现役暂停开关（`control.json`）是两回事，不要拿审计记录判断停用状态。
+2. **改前先核对 `checkpoint` 的实际管理范围**：`checkpoint` / `commit` / `rollback` 白名单覆盖 `.qoder`、`.qoder-cn`（及含 `package-activation.json` 的自定义客户端根）下的 `AGENTS.md`、`settings.json`、`rules/*.md`、`skills/` 与 `skills-library/`，同时严格拒绝 `.system`、符号链接与路径越界。白名单内文件用 `checkpoint` 保存原文、改后 `commit --validation ...` 记录哈希与真实验证结果；**不在白名单**的文件（如顶层脚本目录）改用 `backup-file.js` 备份，并在证据里记改前/改后 sha256 与新增文件清单。写入前复读哈希和目标区块，冲突就重新合并；新建技能先在当前任务的工作目录中完成，并记录"新增"清单。**禁止改完再补造改前快照**。审计快照的存储根（`evolution/`、`changes/`）与现役暂停开关（`control.json`）是两回事，不要拿审计记录判断停用状态。
 3. 用最小差异修改，保留其他会话内容。验证规则无矛盾；技能通过前置校验及合理正反例；可执行脚本实际运行；MCP 做初始化和最小只读调用。证据不足时停留在候选，不称作已生效。
 4. 已有文件变更用 `commit --validation ...` 保存修改后内容、哈希和真实验证结果。`commit` 只是审计快照，不表示验证成功；失败时如实标记失败再回退，不伪造通过。
 5. 有实际采用的改进时，在正常交付结尾用一句话说明"已沉淀什么及作用范围"。候选、重复证据、没有变化时不发额外维护消息。
@@ -119,7 +120,8 @@ node scripts/evolution-candidates.cjs --days 30 --write
 ```
 
 - 数据源四个：`memory/*.md` 的 feedback、`tmp/stop-gate/violations.log`、`evolution/records/*.json`、`evolution/inbox.jsonl`（含轮转归档）。任一源缺失只降级该源并写 warnings。
-- 四类输出：`promote-global`（未覆盖且有跨会话/高频证据）、`promote-local`（单会话或部分覆盖，按项目/技术栈/技能沉淀）、`observe`（证据不足）、`covered`（已有载体）。
+- 四类输出：`promote-global`（未覆盖且有跨会话/高频证据）、`promote-local`（单会话或部分覆盖，按项目/技术栈/技能沉淀）、`observe`（证据不足）、`covered`（已有载体）。每条候选标注 Harness² 维度 `dimension`（`INV` 对应流程/hook/脚本/能力缺口/重复失败，`DOM` 对应领域技能/规则/偏好）与最廉价有效杠杆提示 `leverHint`（顺序：`skill > script > hook > always-on-rules`）。
+- 报告附带只读 `captureHealth` 健康区块（`--json` 与 Markdown 同出），零写入核查 `evolution/control.json` 布尔合法性与 `tmp/evolution-capture/heartbeat.log` 末行及修改时间，配置损坏只告警不重置。
 - inbox 候选的晋升判据：长期要求/纠正需**同时**跨 ≥2 会话与 ≥2 工作目录才建议全局；能力缺口需 ≥2 会话或 ≥2 目录；单轮内重复失败只算 `observe`；助手经验跨会话也只建议局部。每条都带「目录名不等于独立任务」的核对提醒，建议落点按 `carriers` 路由到记忆 / rules / AGENTS / 技能 / hook / MCP / 脚本，并提示先跑 `carrier-preflight`。
 - 报告在 `evolution/candidates/YYYY-MM-DD.{md,json}`。覆盖检测是关键词初筛，处理前逐条核对用户原话、现有载体与反例——不要因为出现在 promote 里就直接采纳。
 - 报告不是授权：不自动改规则、技能、hook、MCP、权限。处理按本文证据门槛与「更新落点与边界」执行，每项验证后用 `record` 留证据；待批准或证据不足的保持 `observe`。

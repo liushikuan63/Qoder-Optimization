@@ -8,6 +8,21 @@ const os = require('os');
 const { randomUUID } = require('crypto');
 const { compareProbes, parseInput, runCli } = require('./compare-probes.cjs');
 
+function loadHarnessEvolve() {
+  return require('./harness-evolve.cjs');
+}
+
+const QODER_SURFACE_SPEC = Object.freeze({
+  name: 'qoder-client',
+  alwaysOn: ['AGENTS.md'],
+  alwaysOnMax: 24000,
+  skillDir: 'skills',
+  skillNameRule: 'must_match',
+  hooksFile: 'settings.json',
+  hookEvents: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'PreCompact', 'PostCompact'],
+  extraAllowedPrefixes: ['rules'],
+});
+
 const HOME = os.homedir();
 const CLIENT_ROOT = (() => {
   if (process.env.QODER_HOME) return path.resolve(process.env.QODER_HOME);
@@ -370,20 +385,50 @@ async function doStatus(root) {
   };
 }
 
-function getManagedRoots() {
-  return [
-    path.join(HOME, '.qoder', 'AGENTS.md'),
-    path.join(HOME, '.qoder', 'settings.json'),
-    path.join(HOME, '.qoder-cn', 'AGENTS.md'),
-    path.join(HOME, '.qoder-cn', 'settings.json'),
+function isSamePath(a, b) {
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+function relativeInside(base, resolved) {
+  const rel = path.relative(base, resolved);
+  if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) return null;
+  return rel;
+}
+
+function getManagedClientDirs() {
+  const dirs = [
+    path.join(HOME, '.qoder'),
+    path.join(HOME, '.qoder-cn'),
   ];
+  if (CLIENT_ROOT) {
+    const resolvedClient = path.resolve(CLIENT_ROOT);
+    const base = path.basename(resolvedClient);
+    if (/^\.qoder(?:-cn)?$/i.test(base) || fs.existsSync(path.join(resolvedClient, 'package-activation.json'))) {
+      if (!dirs.some(d => isSamePath(path.resolve(d), resolvedClient))) {
+        dirs.push(resolvedClient);
+      }
+    }
+  }
+  return dirs.map(d => path.resolve(d));
+}
+
+function getManagedRoots() {
+  const out = [];
+  for (const dir of getManagedClientDirs()) {
+    out.push(path.join(dir, 'AGENTS.md'));
+    out.push(path.join(dir, 'settings.json'));
+  }
+  return out;
 }
 
 function getManagedBases() {
-  return [
-    path.join(HOME, '.qoder', 'skills'),
-    path.join(HOME, '.qoder-cn', 'skills'),
-  ];
+  const out = [];
+  for (const dir of getManagedClientDirs()) {
+    out.push({ dir: path.join(dir, 'skills'), mdOnly: false });
+    out.push({ dir: path.join(dir, 'skills-library'), mdOnly: false });
+    out.push({ dir: path.join(dir, 'rules'), mdOnly: true });
+  }
+  return out;
 }
 
 function isManaged(value, root) {
@@ -391,23 +436,26 @@ function isManaged(value, root) {
     fail('Managed paths must be absolute');
   }
   const resolved = safePath(value);
-  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+  if (!fs.existsSync(resolved) || !fs.lstatSync(resolved).isFile()) {
     fail('Only existing regular files can be checkpointed');
   }
-  const permitted = getManagedRoots().includes(resolved);
-  if (!permitted) {
-    for (const base of getManagedBases()) {
-      if (resolved.startsWith(base + path.sep)) {
-        const rel = resolved.slice(base.length + 1);
-        const parts = rel.split(path.sep);
-        if (!parts.some(p => p.toLowerCase() === '.system')) {
-          return resolved;
-        }
+  if (getManagedRoots().some(p => isSamePath(p, resolved))) {
+    return resolved;
+  }
+  for (const base of getManagedBases()) {
+    const rel = relativeInside(base.dir, resolved);
+    if (rel !== null) {
+      const parts = rel.split(path.sep);
+      if (parts.some(p => p.toLowerCase() === '.system')) {
+        continue;
       }
+      if (base.mdOnly && !/\.md$/i.test(path.basename(resolved))) {
+        continue;
+      }
+      return resolved;
     }
   }
-  if (permitted) return resolved;
-  fail('Outside managed AGENTS.md/settings.json/user skill files: ' + resolved);
+  fail('Outside managed AGENTS.md/settings.json/rules/*.md/skills/skills-library files: ' + resolved);
 }
 
 async function doCheckpoint(root, value, userRequested = false) {
@@ -579,27 +627,285 @@ async function doRollback(root, changeId, apply) {
   return { id: changeId, state: 'rolled-back', files: restored };
 }
 
+async function readStdinJson(maxBytes, parser) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    size += chunk.length;
+    if (size > maxBytes) fail('input-too-large');
+    chunks.push(chunk);
+  }
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+  } catch {
+    fail('invalid-utf8');
+  }
+  return parser(text);
+}
+
+async function readBoundedUtf8(filePath, maxBytes = 512 * 1024) {
+  const p = safePath(filePath, true);
+  const st = fs.lstatSync(p);
+  if (!st.isFile()) fail('Expected regular file: ' + p);
+  if (st.size > maxBytes) fail('File exceeds snapshot size limit: ' + p);
+  const raw = await fsp.readFile(p);
+  return raw.toString('utf-8').replace(/^\uFEFF/, '');
+}
+
+async function doClientSurfaceAudit(clientDir, harness) {
+  const resolvedClient = safePath(clientDir, false);
+  const tree = {};
+  const truncated = { rules: 0, skills: 0 };
+  const extraWarnings = [];
+
+  for (const name of ['AGENTS.md', 'settings.json']) {
+    const fp = safePath(path.join(resolvedClient, name), false);
+    if (fs.existsSync(fp)) {
+      if (!fs.lstatSync(fp).isFile()) fail('Expected regular file: ' + fp);
+      tree[name] = await readBoundedUtf8(fp);
+    }
+  }
+
+  const rulesDir = safePath(path.join(resolvedClient, 'rules'), false);
+  if (fs.existsSync(rulesDir)) {
+    if (!fs.lstatSync(rulesDir).isDirectory()) fail('Expected directory: ' + rulesDir);
+    const mdFiles = (await fsp.readdir(rulesDir)).filter(n => /\.md$/i.test(n)).sort();
+    if (mdFiles.length > 16) {
+      truncated.rules = mdFiles.length - 16;
+      extraWarnings.push(`rules snapshot truncated to 16 of ${mdFiles.length} files`);
+    }
+    for (const name of mdFiles.slice(0, 16)) {
+      const fp = safePath(path.join(rulesDir, name), true);
+      if (fs.lstatSync(fp).isFile()) {
+        tree['rules/' + name] = await readBoundedUtf8(fp);
+      }
+    }
+  }
+
+  const skillsDir = safePath(path.join(resolvedClient, 'skills'), false);
+  if (fs.existsSync(skillsDir)) {
+    if (!fs.lstatSync(skillsDir).isDirectory()) fail('Expected directory: ' + skillsDir);
+    const names = (await fsp.readdir(skillsDir)).filter(n => !n.startsWith('.')).sort();
+    const skillFiles = [];
+    for (const name of names) {
+      const subDir = safePath(path.join(skillsDir, name), true);
+      if (!fs.lstatSync(subDir).isDirectory()) continue;
+      const skillMd = safePath(path.join(subDir, 'SKILL.md'), false);
+      if (fs.existsSync(skillMd) && fs.lstatSync(skillMd).isFile()) {
+        skillFiles.push({ name, skillMd });
+      }
+    }
+    if (skillFiles.length > 40) {
+      truncated.skills = skillFiles.length - 40;
+      extraWarnings.push(`skills snapshot truncated to 40 of ${skillFiles.length} files`);
+    }
+    for (const { name, skillMd } of skillFiles.slice(0, 40)) {
+      tree['skills/' + name + '/SKILL.md'] = await readBoundedUtf8(skillMd);
+    }
+  }
+
+  const result = harness.auditSurface({ version: 1, surface: QODER_SURFACE_SPEC, tree });
+  return {
+    ...result,
+    warnings: [...result.warnings, ...extraWarnings],
+    clientRoot: resolvedClient,
+    snapshot: { files: Object.keys(tree).length, truncated },
+  };
+}
+
+function inferComponent(record, opId) {
+  const text = `${record.topic || ''} ${record.summary || ''}`.toLowerCase();
+  if (/hook|门禁|拦截|guard|gate/.test(text)) return 'hook-plugin';
+  if (/脚本|script|\.(?:cjs|mjs|js|py|ps1)\b/.test(text)) return 'script';
+  if (/子代理|subagent|sub_agent/.test(text)) return 'subagent';
+  if (/mcp|tool-guidance|工具/.test(text)) return 'tool-guidance';
+  if (/记忆|memory/.test(text)) return 'memory';
+  if (/安全红线|guardrail/.test(text)) return 'guardrails';
+  if (/agents\.md|always-on|常驻规则/.test(text)) return 'always-on-rules';
+  if (opId && record.trial && Array.isArray(record.trial.candidates)) {
+    const cand = record.trial.candidates.find(c => c && c.id === opId);
+    if (cand && cand.kind === 'general') return 'always-on-rules';
+  }
+  return 'skill';
+}
+
+async function doLibraryIndex(root, opts, harness) {
+  safePath(root, false);
+  const scopeFilter = opts.scope || 'all';
+  const domainFilter = opts.domain || 'all';
+  const currentTaskLabel = opts.currentTask ? probeLabel(opts.currentTask) : undefined;
+
+  const allRecords = await listRecords(root);
+  allRecords.sort((a, b) => (a.created_at || '').localeCompare(b.created_at || '') || (a.id || '').localeCompare(b.id || ''));
+
+  const scopeMatches = record => {
+    if (scopeFilter === 'all') return true;
+    return record.scope === scopeFilter || (record.scope && probeLabel(record.scope) === probeLabel(scopeFilter));
+  };
+  const domainMatches = record => {
+    if (domainFilter === 'all') return true;
+    return record.topic === domainFilter || (record.topic && probeLabel(record.topic) === probeLabel(domainFilter));
+  };
+
+  const matching = allRecords.filter(r => r && typeof r === 'object' && r.topic && r.scope && scopeMatches(r) && domainMatches(r));
+
+  const retractedByRecordId = new Map();
+  const retractedTopicScopes = new Map();
+  for (const r of matching) {
+    if (r.type !== 'rejection' || r.explicit !== true || r.evidence?.source !== 'user') continue;
+    if (typeof r.retract === 'string' && r.retract.trim()) {
+      retractedByRecordId.set(r.retract, r.id);
+    } else {
+      const key = JSON.stringify([probeLabel(r.topic), probeLabel(r.scope)]);
+      retractedTopicScopes.set(key, r.id);
+    }
+  }
+
+  let precedingTasks;
+  if (currentTaskLabel) {
+    const cutIdx = matching.findIndex(r => r.evidence?.task_id && probeLabel(r.evidence.task_id) === currentTaskLabel);
+    if (cutIdx >= 0) {
+      const prev = new Set();
+      for (let i = 0; i < cutIdx; i++) {
+        const tid = matching[i].evidence?.task_id;
+        if (typeof tid === 'string' && tid.trim()) {
+          const lbl = probeLabel(tid);
+          if (lbl !== currentTaskLabel) prev.add(lbl);
+        }
+      }
+      precedingTasks = [...prev];
+    }
+  }
+
+  const nowMs = Date.now();
+  const suspendedRaw = [];
+  const activeRaw = [];
+
+  for (const r of matching) {
+    if (r.type === 'rejection') continue;
+    if (r.verified !== true || r.evidence?.source !== 'local-validation' || !['observation', 'correction'].includes(r.type)) {
+      continue;
+    }
+    const at = Date.parse(r.created_at);
+    if (!Number.isFinite(at) || at > nowMs) continue;
+    const taskLabel = probeLabel(r.evidence.task_id);
+    const topicScopeKey = JSON.stringify([probeLabel(r.topic), probeLabel(r.scope)]);
+    const retractorId = retractedByRecordId.get(r.id) || retractedTopicScopes.get(topicScopeKey) || null;
+    const cueText = String(r.topic).trim().slice(0, 400);
+    const lessonText = String(r.summary).trim().slice(0, 500);
+
+    if (Object.hasOwn(r, 'trial')) {
+      const result = verifyTrialRecord(r);
+      const suiteLabel = probeLabel(r.trial.baseline.suite);
+      for (const obs of result.observations) {
+        if (obs.outcome !== 'regressed') continue;
+        const opKey = probeLabel(`${probeLabel(r.scope)}.${probeLabel(r.topic)}.${probeLabel(obs.id)}`);
+        suspendedRaw.push({
+          id: opKey,
+          task: taskLabel,
+          adoptedLabel: probeLabel(obs.id),
+          component: inferComponent(r, obs.id),
+          cue: cueText,
+          lesson: lessonText,
+          evidence: `local-validation trial suite=${suiteLabel} run=${probeLabel(obs.evidence)}`,
+          confidence: 'low',
+          outcome: 'regressed',
+        });
+      }
+      if (r.selected) {
+        const obs = result.observations.find(o => o.id === r.selected && o.outcome === 'supported');
+        if (obs) {
+          const opKey = probeLabel(`${probeLabel(r.scope)}.${probeLabel(r.topic)}.${probeLabel(r.selected)}`);
+          const entry = {
+            id: opKey,
+            task: taskLabel,
+            adoptedLabel: probeLabel(r.selected),
+            component: inferComponent(r, r.selected),
+            cue: cueText,
+            lesson: lessonText,
+            evidence: `local-validation trial suite=${suiteLabel} run=${probeLabel(obs.evidence)}`,
+            confidence: retractorId ? 'low' : 'high',
+            outcome: retractorId ? 'retracted' : 'supported',
+            ...(retractorId ? { retractedBy: probeLabel(retractorId) } : {}),
+          };
+          (retractorId ? suspendedRaw : activeRaw).push(entry);
+        }
+      }
+    } else {
+      if (r.duplicate_of) continue;
+      const entry = {
+        id: probeLabel(r.id),
+        task: taskLabel,
+        adoptedLabel: probeLabel(`${r.type}-${String(r.id || '').slice(0, 8)}`),
+        component: inferComponent(r, null),
+        cue: cueText,
+        lesson: lessonText,
+        evidence: `local-validation record=${probeLabel(r.id)} task=${taskLabel}`,
+        confidence: retractorId ? 'low' : 'medium',
+        outcome: retractorId ? 'retracted' : 'supported',
+        ...(retractorId ? { retractedBy: probeLabel(retractorId) } : {}),
+      };
+      (retractorId ? suspendedRaw : activeRaw).push(entry);
+    }
+  }
+
+  const entries = [...suspendedRaw, ...activeRaw].slice(0, 128);
+  const input = {
+    version: 1,
+    domain: probeLabel(domainFilter),
+    entries,
+    ...(currentTaskLabel ? { currentTask: currentTaskLabel } : {}),
+    ...(precedingTasks !== undefined ? { precedingTasks } : {}),
+  };
+  const result = harness.buildLibraryIndex(input);
+  return { ...result, root: path.resolve(root), scope: scopeFilter };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   let root = DEFAULT_ROOT;
+  let rootExplicit = false;
   let command = null;
   let inputFile = null;
   let changeId = null;
   let validation = null;
   let apply = false;
   let userRequested = false;
+  let clientMode = false;
+  let scopeFilter = null;
+  let domainFilter = null;
+  let currentTask = null;
+
+  const KNOWN_FLAGS = new Set([
+    '--root', '--input', '--id', '--validation', '--apply', '--user-requested',
+    '--client', '--scope', '--domain', '--current-task',
+  ]);
+
+  function takeValue(flag, idx) {
+    if (idx + 1 >= args.length || !args[idx + 1] || (flag !== '--validation' && KNOWN_FLAGS.has(args[idx + 1]))) {
+      fail(flag + ' requires a value');
+    }
+    return args[idx + 1];
+  }
 
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--root') { root = args[++i]; }
-    else if (args[i] === '--input') { inputFile = args[++i]; }
-    else if (args[i] === '--id') { changeId = args[++i]; }
-    else if (args[i] === '--validation') { validation = args[++i]; }
+    if (args[i] === '--root') { root = takeValue('--root', i++); rootExplicit = true; }
+    else if (args[i] === '--input') { inputFile = takeValue('--input', i++); }
+    else if (args[i] === '--id') { changeId = takeValue('--id', i++); }
+    else if (args[i] === '--validation') { validation = takeValue('--validation', i++); }
     else if (args[i] === '--apply') { apply = true; }
     else if (args[i] === '--user-requested') { userRequested = true; }
+    else if (args[i] === '--client') { clientMode = true; }
+    else if (args[i] === '--scope') { scopeFilter = takeValue('--scope', i++); }
+    else if (args[i] === '--domain') { domainFilter = takeValue('--domain', i++); }
+    else if (args[i] === '--current-task') { currentTask = takeValue('--current-task', i++); }
     else if (!command) { command = args[i]; }
     else { fail('Unknown argument: ' + args[i]); }
   }
-  if (!command) fail('Command required: compare|status|pause|resume|record|checkpoint|commit|rollback');
+  if (!command) {
+    fail('Command required: compare|reflect|blind-select|recursion|surface-audit|library-index|status|pause|resume|record|checkpoint|commit|rollback');
+  }
 
   if (command === 'compare') {
     if (args.length !== 1 && !(args.length === 3 && root && (args[0] === '--root' || args[1] === '--root'))) {
@@ -613,6 +919,63 @@ async function main() {
       return result;
     });
     return process.exitCode || 0;
+  }
+
+  if (command === 'reflect' || command === 'blind-select' || command === 'recursion') {
+    if (inputFile || changeId || validation || apply || userRequested || clientMode || scopeFilter || domainFilter || currentTask) {
+      fail(`Usage: evolution.js ${command} [--root directory] < input.json`);
+    }
+    safePath(root, false);
+    const requiresEnabled = command === 'reflect' || command === 'recursion';
+    if (requiresEnabled && !(await isEnabled(root))) fail('Self-evolution paused');
+    const harness = loadHarnessEvolve();
+    const payload = await readStdinJson(32768, harness.parseInput);
+    const result = command === 'reflect'
+      ? harness.reflectTrial(payload)
+      : command === 'blind-select'
+        ? harness.blindSelect(payload)
+        : harness.evaluateRecursion(payload);
+    if (requiresEnabled && !(await isEnabled(root))) fail('Self-evolution paused');
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+
+  if (command === 'surface-audit') {
+    if (inputFile || changeId || validation || apply || userRequested || scopeFilter || domainFilter || currentTask) {
+      fail('Usage: evolution.js surface-audit [--client] [--root directory]');
+    }
+    safePath(root, false);
+    const harness = loadHarnessEvolve();
+    let result;
+    if (clientMode) {
+      let clientDir = CLIENT_ROOT;
+      if (rootExplicit) {
+        const resolvedRoot = safePath(root, false);
+        clientDir = path.basename(resolvedRoot).toLowerCase() === 'evolution'
+          ? path.dirname(resolvedRoot)
+          : resolvedRoot;
+      }
+      result = await doClientSurfaceAudit(clientDir, harness);
+    } else {
+      const payload = await readStdinJson(65536, harness.parseInput);
+      result = harness.auditSurface(payload);
+    }
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+
+  if (command === 'library-index') {
+    if (inputFile || changeId || validation || apply || userRequested || clientMode) {
+      fail('Usage: evolution.js library-index [--root directory] [--scope s|all] [--domain d] [--current-task t]');
+    }
+    const harness = loadHarnessEvolve();
+    const result = await doLibraryIndex(root, { scope: scopeFilter || 'all', domain: domainFilter || 'all', currentTask }, harness);
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+
+  if (clientMode || scopeFilter || domainFilter || currentTask) {
+    fail('Read-only Harness2 flags are not valid for command: ' + command);
   }
 
   // Ensure directories exist

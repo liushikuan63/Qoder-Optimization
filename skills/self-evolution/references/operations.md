@@ -42,6 +42,25 @@ Get-Content -Raw -Encoding UTF8 trial.json | node ./evolution.js compare
 - 获准记录后，在下节的 `observation` 或 `correction` 中加入 `trial` 对象，填入对照输入。整条记录上限 16 KiB。真实本地验证要求 `verified=true`、`explicit=false`、`evidence.source=local-validation`，以及一致的主题、范围、任务号。用 `summary` 说明适用条件与取舍，在 `evidence.detail` 给出复核方式。工具重算 `selected`，人工仍须核对证据。对照记录不参与偏好晋升计数。
 - 后续 `compare` 只在范围、主题、套件和操作 id 一致时复用。近 30 天选中项按异任务去重，`priorTasks` 仅作提示。最多取 64 行，旧回归和用户撤回优先保留并阻止该操作。用户明确撤回某个选中项时，用同主题同范围的 `rejection`，指定 `explicit=true`、`evidence.source=user` 和 `retract` 为原记录 id。未指定目标的明确用户否定作用于整个主题和范围。实际文件撤销仍按回退流程办理。
 
+## Harness² 只读分析子命令
+
+以下 5 个子命令均由同目录 `scripts/harness-evolve.cjs` 提供纯只读计算：**绝不创建 `evolution/` 目录或 `.lock` 锁文件**，经 `safePath` 严格拒绝符号链接，并遵循 `--root`、`QODER_HOME` 与调用端隔离规则。输入错误、路径为符号链接或受暂停约束时退出码为 2 且标准输出为空。
+
+```bash
+node evolution.js reflect [--root <dir>] < reflect.json
+node evolution.js blind-select [--root <dir>] < candidates.json
+node evolution.js recursion [--root <dir>] < recursion.json
+node evolution.js surface-audit [--client] [--root <dir>]
+node evolution.js library-index [--root <dir>] [--scope <s|all>] [--domain <d>] [--current-task <t>]
+```
+
+- `reflect`：读取标准输入 JSON（上限 32 KiB），受 `control.json` 暂停开关约束。按组件归因反思；多组件且未隔离（`changedComponentsCount > 1` 且 `isolated !== true`）的 `helped`/`hurt` 行自动降级为 `confounded`，缺乏隔离证据、字段不全或触发反泄漏（评判分值标记、凭据、提示注入）时返回 `NO_ENTRY`，防止污染经验库。
+- `blind-select`：读取标准输入 JSON（上限 32 KiB），按 `SHA-1(task|k|mode)` 确定性生成匿名标签，自动过滤执行失败、未交付或控制项退化候选；无效选择回退至中性不可判分结果（`gradable: false`、`fallback: true`）。
+- `recursion`：读取标准输入 JSON（上限 32 KiB），受 `control.json` 暂停开关约束。支持并行（`agg`/`parallel`）与串行（`seq`/`sequential`）递归评估，强制检查预算账本（`ledger`）重复标识、隔离 `executionFailed` 阶段，并在串行漂移时给出 `restore-checkpoint` 建议。
+- `surface-audit`：无 `--client` 时读取标准输入 JSON（上限 64 KiB）执行 `auditSurface`。加 `--client` 时对调用端做有界只读快照——读取 `AGENTS.md`、`rules/*.md`（最多 16 个）、`skills/*/SKILL.md`（最多 40 个）与 `settings.json`，按 Qoder 表面规格（`alwaysOn: ['AGENTS.md']`、`alwaysOnMax: 24000`、`skillDir: 'skills'`、`hooksFile: 'settings.json'`，事件白名单 `SessionStart`/`UserPromptSubmit`/`PreToolUse`/`PostToolUse`/`Stop`/`PreCompact`/`PostCompact`）输出规模统计（`census`）、未触发技能（`untriggeredSkills`）、反泄漏发现（`leakage`）与警告。
+- `library-index`：只读扫描调用端 `records/*.json`，按 `--scope`（默认 `all`）、`--domain`（默认 `all`）与可选 `--current-task` 过滤，将已验证的本地对照/观察记录与显式用户撤回投影至 `buildLibraryIndex`；按时间线执行前缀因果 `retain`（排除当前及后续任务），用户撤回与历史回归一律挂起至 `suspendedEntries` 并生成确定性 `indexMarkdown`。
+- 离线单模块自测：`node scripts/harness-evolve.cjs --selftest`（零文件写入、零网络调用）。
+
 ## 记录证据
 
 例：以下是格式示例，只有真实发生同类用户要求时才能创建对应记录。
@@ -80,7 +99,7 @@ node evolution.js record --input 'E:\path\work\evidence.json'
 {
   "reason": "本次明确请求或已核实证据，以及拟解决的问题",
   "scope": "global",
-  "paths": ["C:\\Users\\Admin\\.qoder\\AGENTS.md"]
+  "paths": ["<home>\\.qoder\\AGENTS.md"]
 }
 ```
 
@@ -94,7 +113,7 @@ node evolution.js checkpoint --input 'E:\path\work\change.json'
 node evolution.js commit --id '实际ID' --validation '实际执行的检查及结果'
 ```
 
-工具允许对 AGENTS.md、settings.json 和个人技能文件做本地快照；不允许 `.system`、插件缓存或其他任意目录。目录合法不等于具备修改授权，仍须遵循技能的行为边界。新文件先在任务工作目录验证，记录安装清单后创建；本工具的已有文件回退不负责卸载新增目录或撤销外部账户状态。
+工具允许对 `.qoder`、`.qoder-cn`（以及存在 `package-activation.json` 的自定义客户端根目录）下的 `AGENTS.md`、`settings.json`、`rules/*.md`、`skills/` 和 `skills-library/` 做本地快照与受保护回退；严格拒绝 `.system`、符号链接、`rules/` 下非 `.md` 文件、插件缓存、路径越界或其他任意目录。目录合法不等于具备修改授权，仍须遵循技能的行为边界。新文件先在任务工作目录验证，记录安装清单后创建；本工具的已有文件回退不负责卸载新增目录或撤销外部账户状态。
 
 ### 改 hooks 时的额外要求
 
@@ -147,6 +166,8 @@ node scripts/evolution-candidates.cjs --help
 - records 的空值/数组、无效或未来时间、不合法主题会被忽略并计入 warnings；非字符串任务/会话身份不作为独立证据。
 - 退出码：0 正常（含无候选）；2 参数错误或输出目录不可写。
 - 报告不复制记忆正文，只含文件名、描述摘要和关键词计数；覆盖检测是关键词初筛，不是晋升结论。
+- 每条候选附带 Harness² 维度标注 `dimension`（`INV`＝流程/hook/脚本/能力缺口/重复失败；`DOM`＝领域技能/规则/偏好）与杠杆建议 `leverHint`（按成本从低到高优先：`skill > script > hook > always-on-rules`）。
+- `--json` 与 Markdown 报告均含只读 `captureHealth` 区块：检查调用端 `evolution/control.json` 的 `enabled` 布尔合法性与 `tmp/evolution-capture/heartbeat.log` 末行（经脱敏）及修改时间；零写入、不自动修复损坏配置。
 - 报告默认只读；`--write` 只写 `evolution/candidates/`，不写规则、技能、hook、MCP 或数据库。
 
 ### 采集链路存活取证（谁看住看门的人）

@@ -481,6 +481,143 @@ function scanInbox(root, days, warnings, carrierText) {
   return { status: 'ok', records: total, inWindow, items };
 }
 
+const LEVER_ORDER = 'skill > script > hook > always-on-rules';
+
+function annotateHarness2(candidate) {
+  const ev = candidate.evidence || {};
+  const carrier = String(candidate.suggested_carrier || '');
+  const title = String(candidate.title || '');
+  const desc = String(ev.description || '');
+  const signalKind = String(ev.signal || '');
+
+  let dimension = 'DOM';
+  if (candidate.source === 'violation') {
+    dimension = 'INV';
+  } else if (candidate.source === 'inbox') {
+    if (['capability-gap', 'repeated-failure', 'repeat-correction', 'discipline-gap'].includes(signalKind)) {
+      dimension = 'INV';
+    } else if (!['long-term-preference', 'explicit-sedimentation', 'disproven-prescription', 'verified-conclusion'].includes(signalKind)
+      && /(?:hook|门禁|拦截|guard|gate|脚本|script)/i.test(carrier)) {
+      dimension = 'INV';
+    }
+  } else if (candidate.source === 'record') {
+    if ((ev.types && (ev.types['capability-gap'] || 0) > 0)
+      || /(?:hook|门禁|拦截|guard|gate|脚本|script|procedure|workflow|verify|ci-evidence)/i.test(title)) {
+      dimension = 'INV';
+    }
+  } else if (candidate.source === 'feedback') {
+    if (/(?:hook|门禁|拦截|guard|gate|脚本|script)/i.test(`${carrier} ${title} ${desc}`)) {
+      dimension = 'INV';
+    }
+  }
+
+  let lever = 'skill';
+  if (candidate.source === 'violation' || signalKind === 'discipline-gap' || /(?:hook|门禁|拦截|guard|gate)/i.test(carrier)) {
+    lever = 'hook';
+  } else if (signalKind === 'capability-gap' || /(?:脚本|script)/i.test(carrier)) {
+    lever = 'script';
+  } else if (/AGENTS\.md/i.test(carrier) && candidate.kind === 'promote-global') {
+    lever = 'always-on-rules';
+  }
+
+  return {
+    ...candidate,
+    dimension,
+    leverHint: `${lever} (order: ${LEVER_ORDER})`,
+  };
+}
+
+function readTailText(filePath, maxBytes = 16384) {
+  let fd = null;
+  try {
+    const st = fs.lstatSync(filePath);
+    if (!st.isFile()) return null;
+    const size = st.size;
+    const start = Math.max(0, size - maxBytes);
+    const len = size - start;
+    if (len === 0) return { text: '', mtime: st.mtime.toISOString() };
+    fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, start);
+    return { text: buf.toString('utf8'), mtime: st.mtime.toISOString() };
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch {}
+    }
+  }
+}
+
+function inspectCaptureHealth(root, warnings) {
+  const { redact } = require('./parallel-context-redact.cjs');
+  const controlFile = path.join(root, 'evolution', 'control.json');
+  let control;
+  if (!fs.existsSync(controlFile)) {
+    control = { status: 'default-enabled', valid: true, enabled: true, exists: false };
+  } else {
+    try {
+      const st = fs.lstatSync(controlFile);
+      if (!st.isFile()) {
+        control = { status: 'invalid', valid: false, enabled: null, exists: true, error: 'control.json must be a regular file' };
+      } else {
+        const raw = fs.readFileSync(controlFile, 'utf8').replace(/^\uFEFF/, '');
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || typeof parsed.enabled !== 'boolean') {
+          control = { status: 'invalid', valid: false, enabled: null, exists: true, error: 'enabled must be a JSON boolean' };
+        } else {
+          control = {
+            status: parsed.enabled ? 'enabled' : 'paused',
+            valid: true,
+            enabled: parsed.enabled,
+            exists: true,
+          };
+        }
+      }
+    } catch {
+      control = { status: 'invalid', valid: false, enabled: null, exists: true, error: 'invalid JSON in control.json' };
+    }
+  }
+  if (!control.valid) {
+    warnings.push('evolution/control.json 非法（enabled 必须为 JSON 布尔值），采集与自动写入已停止；请核对后修复，不自动重置');
+  }
+
+  const hbFile = path.join(root, 'tmp', 'evolution-capture', 'heartbeat.log');
+  let heartbeat;
+  if (!fs.existsSync(hbFile)) {
+    heartbeat = { status: 'missing', exists: false, lastLine: null, mtime: null };
+  } else {
+    const tail = readTailText(hbFile);
+    if (!tail) {
+      heartbeat = { status: 'invalid', exists: true, lastLine: null, mtime: null };
+    } else {
+      const lines = tail.text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (!lines.length) {
+        heartbeat = { status: 'empty', exists: true, lastLine: null, mtime: tail.mtime };
+      } else {
+        heartbeat = {
+          status: 'ok',
+          exists: true,
+          lastLine: redact(lines[lines.length - 1]).slice(0, 200),
+          mtime: tail.mtime,
+        };
+      }
+    }
+  }
+
+  const status = !control.valid
+    ? 'control-invalid'
+    : (!control.enabled
+      ? 'paused'
+      : (heartbeat.status === 'ok' ? 'healthy' : 'heartbeat-missing'));
+  return {
+    ok: control.valid && (!control.enabled || heartbeat.status === 'ok'),
+    status,
+    control,
+    heartbeat,
+  };
+}
+
 function buildReport(options) {
   const root = clientRoot(undefined, process.argv[1]);
   const warnings = [];
@@ -489,6 +626,7 @@ function buildReport(options) {
   const records = scanRecords(root, options.days, warnings);
   const violations = scanViolations(root, options.days, warnings);
   const inbox = scanInbox(root, options.days, warnings, carrier.text);
+  const captureHealth = inspectCaptureHealth(root, warnings);
   if (feedback.status === 'missing') warnings.push('memory 目录或 feedback 文件缺失，记忆源跳过');
   if (!carrier.files.length) warnings.push('未找到 AGENTS/rules/skills 载体，覆盖检测结果不可用');
   warnings.push('feedback 无统一时间字段，--days 不作用于记忆源');
@@ -500,7 +638,7 @@ function buildReport(options) {
     ...violations.items,
     ...records.items,
     ...inbox.items,
-  ].sort((a, b) => (KIND_ORDER[a.kind] - KIND_ORDER[b.kind]) || (b.score - a.score));
+  ].map(annotateHarness2).sort((a, b) => (KIND_ORDER[a.kind] - KIND_ORDER[b.kind]) || (b.score - a.score));
 
   const counts = { 'promote-global': 0, 'promote-local': 0, observe: 0, rejected: 0, covered: 0 };
   for (const candidate of candidates) counts[candidate.kind] = (counts[candidate.kind] || 0) + 1;
@@ -516,6 +654,7 @@ function buildReport(options) {
       inbox: { status: inbox.status, records: inbox.records, inWindow: inbox.inWindow || 0, topics: inbox.items.length },
       carriers: { files: carrier.files.length },
     },
+    captureHealth,
     counts,
     candidates,
     warnings,
@@ -538,6 +677,17 @@ function renderMarkdown(report) {
     + 'inbox ' + (report.sources.inbox ? report.sources.inbox.records : 0) + ' 条 / 窗口内 ' + (report.sources.inbox ? report.sources.inbox.inWindow : 0) + '（' + (report.sources.inbox ? report.sources.inbox.status : 'missing') + '）；'
     + '载体 ' + report.sources.carriers.files + ' 个');
   lines.push('');
+  if (report.captureHealth) {
+    const ch = report.captureHealth;
+    lines.push('## 采集链路健康（captureHealth）');
+    lines.push('');
+    lines.push('- 状态：`' + ch.status + '`（ok=' + ch.ok + '）');
+    lines.push('- control.json：`' + ch.control.status + '`（valid=' + ch.control.valid + '，enabled=' + ch.control.enabled + (ch.control.error ? '，error=' + ch.control.error : '') + '）');
+    lines.push('- heartbeat.log：`' + ch.heartbeat.status + '`'
+      + (ch.heartbeat.mtime ? '，mtime=' + ch.heartbeat.mtime : '')
+      + (ch.heartbeat.lastLine ? '，末行=`' + escapeCell(ch.heartbeat.lastLine) + '`' : ''));
+    lines.push('');
+  }
   lines.push('## 计数');
   lines.push('');
   lines.push('| 分类 | 数量 |');
@@ -548,8 +698,8 @@ function renderMarkdown(report) {
   lines.push('');
   lines.push('只列非 covered 项；covered 已在现有载体中出现，仅计数。');
   lines.push('');
-  lines.push('| 分类 | 来源 | 主题 | 证据 | 建议落点 |');
-  lines.push('|---|---|---|---|---|');
+  lines.push('| 分类 | 维度 | 来源 | 主题 | 证据 | 建议落点 | 杠杆建议 |');
+  lines.push('|---|---|---|---|---|---|---|');
   const visible = report.candidates.filter((candidate) => candidate.kind !== 'covered');
   for (const candidate of visible) {
     const evidence = candidate.source === 'feedback'
@@ -560,10 +710,12 @@ function renderMarkdown(report) {
           ? '候选 ' + candidate.evidence.records + ' 条，会话 ' + candidate.evidence.sessions + '，目录 ' + candidate.evidence.tasks + '，覆盖 ' + Math.round((candidate.evidence.coverage || 0) * 100) + '%'
           : '记录 ' + candidate.evidence.records + ' 条，任务 ' + candidate.evidence.tasks
             + (candidate.evidence.trials ? '，对照 ' + candidate.evidence.trials + ' 条，需 compare 复验' : '');
-    lines.push('| ' + KIND_LABEL[candidate.kind] + ' | ' + candidate.source + ' | ' + escapeCell(candidate.title)
-      + ' | ' + escapeCell(evidence) + ' | ' + escapeCell(candidate.suggested_carrier) + ' |');
+    lines.push('| ' + KIND_LABEL[candidate.kind] + ' | ' + escapeCell(candidate.dimension || 'DOM')
+      + ' | ' + candidate.source + ' | ' + escapeCell(candidate.title)
+      + ' | ' + escapeCell(evidence) + ' | ' + escapeCell(candidate.suggested_carrier)
+      + ' | ' + escapeCell(candidate.leverHint || '') + ' |');
   }
-  if (!visible.length) lines.push('| - | - | 无候选 | - | - |');
+  if (!visible.length) lines.push('| - | - | - | 无候选 | - | - | - |');
   lines.push('');
   lines.push('## 警告');
   lines.push('');

@@ -6,6 +6,20 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-23
+
+### 中文摘要
+- 自进化能力集成 Harness² 只读分析内核（`harness-evolve.cjs`），`evolution.js` 新增 5 个纯只读子命令并补齐快照白名单，候选扫描补充维度与采集链路健康体检。
+- `skills/self-evolution/scripts/evolution.js` 新增 `reflect`、`blind-select`、`recursion`、`surface-audit`（支持 `--client` 有界快照审计）与 `library-index`（支持 `--scope` / `--domain` / `--current-task` 前缀因果索引与撤回挂起）；五项均不建 `evolution/` 目录或锁文件，经 `safePath` 拒绝符号链接，`reflect` 与 `recursion` 遵循暂停开关，保持双端隔离。
+- 扩展 `evolution.js` 的 `checkpoint` / `commit` / `rollback` 托管白名单，覆盖 `.qoder`、`.qoder-cn` 及含 `package-activation.json` 的自定义客户端根下的 `rules/*.md` 与 `skills-library/`（仍严格禁止 `.system`、符号链接与路径越界）。
+- `scripts/evolution-candidates.cjs` 为每条候选标注 Harness² 维度（`INV` / `DOM`）与杠杆提示 `leverHint`（`skill > script > hook > always-on-rules`），并在 `--json` 与 Markdown 报告输出只读 `captureHealth` 区块，核查 `control.json` 布尔合法性与 `heartbeat.log` 末行及时间。
+
+### English Summary
+- Integrate the read-only Harness² evolution core (`harness-evolve.cjs`) into `self-evolution`, adding 5 read-only `evolution.js` subcommands, extending the checkpoint whitelist, and adding candidate dimension and capture-health reporting.
+- Add `reflect`, `blind-select`, `recursion`, `surface-audit` (including `--client` bounded client-root snapshots against Qoder's surface spec), and `library-index` (with `--scope`, `--domain`, and `--current-task` prefix-causal retention and retraction suspension) to `skills/self-evolution/scripts/evolution.js` without creating journal directories or locks, rejecting symlinks via `safePath`, honoring pause state on `reflect`/`recursion`, and preserving dual-client isolation.
+- Extend `evolution.js` `checkpoint`/`commit`/`rollback` managed paths to cover `rules/*.md` and `skills-library/` for `.qoder`, `.qoder-cn`, and custom `package-activation.json` client roots while continuing to reject `.system`, symlinks, and path escapes.
+- Annotate `scripts/evolution-candidates.cjs` candidates with Harness² `dimension` (`INV`/`DOM`) and `leverHint` (`skill > script > hook > always-on-rules`), and include a read-only `captureHealth` block in JSON and Markdown reports checking `control.json` boolean validity and `heartbeat.log` last line and mtime.
+
 ## [0.4.6] - 2026-12-21
 
 ### 中文摘要
@@ -987,7 +1001,8 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.6...v0.4.7
 [0.4.4]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.1...v0.4.2
