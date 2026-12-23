@@ -39,7 +39,7 @@ description: 将用户明确的长期偏好、重复纠正、验证过的复用�
 2. 用 `evolution.js compare` 对照本客户端日志。先查同范围、同主题、同套件的历史回归和撤回，再查异任务支持。未知结果、缺失样本、失败控制项和重试都不能充当收益。
 3. 单项有收益且无回归才送审。若 `probe-composition`，消解重叠后对指定组合重新实测，另给证据标识。没有独立复测就保留基线。记录保留、调整、舍弃各项的依据及最窄适用范围。
 4. 对照建议不触发写入。确认真实证据与当前授权后才使用 `record`。后续反例或用户撤回优先，先复验原问题，再按已有流程预检、审批、备份、变更与回退。
-5. 配套 Harness² 只读分析子命令（由同目录 `scripts/harness-evolve.cjs` 驱动，零建目录、零锁文件、拒绝符号链接、按调用端隔离）：`reflect`（按组件归因反思，多组件未隔离改动自动降级 `confounded` 并以 `NO_ENTRY` 防投毒，含反泄漏检查，受暂停开关约束）、`blind-select`（基于 SHA-1 确定性盲选与中性不可判分回退）、`recursion`（并行 `agg` / 串行 `seq` 递归评估、预算账本去重与 `executionFailed` 隔离，受暂停开关约束）、`surface-audit`（标准输入审计或 `--client` 对调用端 `AGENTS.md`、`rules/*.md`、`skills/*/SKILL.md`、`settings.json` 做有界表面预算与反泄漏审计）、`library-index`（按 `--scope` / `--domain` / `--current-task` 投影已验证本地记录与用户撤回，生成前缀因果 `INDEX.md`）。详细参数见 [operations.md](references/operations.md#harness-只读分析子命令)。
+5. 配套 Harness² 只读分析子命令（由同目录 `scripts/harness-evolve.cjs` 驱动，零建目录、零锁文件、拒绝符号链接、按调用端隔离）：`reflect`（按组件归因反思，多组件未隔离改动自动降级 `confounded` 并以 `NO_ENTRY` 防投毒，含反泄漏检查，受暂停开关约束）、`blind-select`（基于 SHA-1 确定性盲选与中性不可判分回退）、`recursion`（并行 `agg` / 串行 `seq` 递归评估、预算账本去重与 `executionFailed` 隔离，受暂停开关约束）、`surface-audit`（标准输入审计或 `--client` 对调用端 `AGENTS.md`、`rules/*.md`、`skills/*/SKILL.md`、`settings.json` 做有界表面预算与反泄漏审计）、`library-index`（按 `--scope` / `--domain` / `--current-task` 投影已验证本地记录与用户撤回，生成前缀因果 `INDEX.md`）。详细参数见 [operations.md](references/operations.md#harness2-只读分析子命令)。
 
 ## 证据门槛
 

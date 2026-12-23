@@ -769,3 +769,244 @@ test('evolution-candidates.cjs annotates INV/DOM dimensions, leverHint and read-
   assert.ok(broken.warnings.some(w => /control\.json/.test(w)));
   assert.equal(fs.readFileSync(controlPath, 'utf8'), corruptedRaw, 'captureHealth must never mutate control.json');
 });
+
+test('adversarial regressions: strict client checkpoint isolation, case-dedup, activation spoof and top-level rules only', t => {
+  const f = fixture(t);
+  const { client: globalClient } = installSide(f.home, '.qoder', 'skills-library');
+  const { client: cnClient, entry: cnCli } = installSide(f.home, '.qoder-cn', 'skills-library');
+
+  const globalAgents = path.join(globalClient, 'AGENTS.md');
+  const globalRule = path.join(globalClient, 'rules', 'intl.md');
+  fs.mkdirSync(path.dirname(globalRule), { recursive: true });
+  fs.writeFileSync(globalAgents, '# Global AGENTS\n');
+  fs.writeFileSync(globalRule, '# Global Rule\n');
+
+  const cpInput = path.join(f.home, 'adv-cp.json');
+  // Cross-client denial: .qoder-cn MUST NOT checkpoint $HOME/.qoder files
+  for (const target of [globalAgents, globalRule]) {
+    fs.writeFileSync(cpInput, JSON.stringify({ scope: 'global', reason: 'cross-client attempt', paths: [target] }));
+    f.run([cnCli, 'checkpoint', '--input', cpInput], undefined, 2);
+  }
+
+  // QODER_HOME sandbox MUST NOT checkpoint $HOME/.qoder files
+  const sandbox = path.join(f.home, 'sandbox-client');
+  fs.mkdirSync(sandbox, { recursive: true });
+  fs.writeFileSync(path.join(sandbox, 'package-activation.json'), '{"schema":1,"ready":true}');
+  const sandboxEnv = { ...f.env, QODER_HOME: sandbox };
+  fs.writeFileSync(cpInput, JSON.stringify({ scope: 'global', reason: 'sandbox cross-client', paths: [globalAgents] }));
+  const sbCross = spawnSync(process.execPath, [cli, 'checkpoint', '--input', cpInput], { env: sandboxEnv, encoding: 'utf8', timeout: 20000 });
+  assert.equal(sbCross.status, 2);
+
+  // Directory spoof for package-activation.json MUST be rejected
+  const spoofClient = path.join(f.home, 'spoof-client');
+  const spoofRule = path.join(spoofClient, 'rules', 'a.md');
+  fs.mkdirSync(path.join(spoofClient, 'package-activation.json'), { recursive: true });
+  fs.mkdirSync(path.dirname(spoofRule), { recursive: true });
+  fs.writeFileSync(spoofRule, '# Spoof\n');
+  fs.writeFileSync(cpInput, JSON.stringify({ scope: 'global', reason: 'dir spoof', paths: [spoofRule] }));
+  const spoofRes = spawnSync(process.execPath, [cli, 'checkpoint', '--input', cpInput], {
+    env: { ...f.env, QODER_HOME: spoofClient }, encoding: 'utf8', timeout: 20000,
+  });
+  assert.equal(spoofRes.status, 2);
+
+  // Top-level rules/*.md only: reject nested rules/a/b.md and hidden rules/.md
+  const nestedRule = path.join(cnClient, 'rules', 'a', 'b.md');
+  const dotMdRule = path.join(cnClient, 'rules', '.md');
+  fs.mkdirSync(path.dirname(nestedRule), { recursive: true });
+  fs.writeFileSync(nestedRule, '# Nested\n');
+  fs.writeFileSync(dotMdRule, '# Hidden\n');
+  for (const forbidden of [nestedRule, dotMdRule]) {
+    fs.writeFileSync(cpInput, JSON.stringify({ scope: 'global', reason: 'bad rule path', paths: [forbidden] }));
+    f.run([cnCli, 'checkpoint', '--input', cpInput], undefined, 2);
+  }
+
+  // Case-duplicate paths on win32 MUST be rejected
+  if (process.platform === 'win32') {
+    const caseRule = path.join(cnClient, 'rules', 'case.md');
+    const upperRule = path.join(cnClient, 'rules', 'CASE.md');
+    fs.writeFileSync(caseRule, '# Case test\n');
+    fs.writeFileSync(cpInput, JSON.stringify({ scope: 'global', reason: 'case dup', paths: [caseRule, upperRule] }));
+    f.run([cnCli, 'checkpoint', '--input', cpInput], undefined, 2);
+  }
+});
+
+test('adversarial regressions: surface-audit --client real scripts, missing root, subdir.md quota and symlink fail-closed', t => {
+  const f = fixture(t);
+  const { client: cnClient, entry: cnCli } = installSide(f.home, '.qoder-cn', 'skills-library');
+
+  // Missing --root MUST fail closed
+  f.run([cnCli, 'surface-audit', '--client', '--root', path.join(f.home, 'does-not-exist')], undefined, 2);
+
+  // Real scripts + subdir.md/ inside rules/ must not consume 16-file quota or cause danglingScripts false positives
+  fs.writeFileSync(path.join(cnClient, 'AGENTS.md'), '# Agents\nUse demo-skill. Run node scripts/real-tool.cjs.\n');
+  fs.mkdirSync(path.join(cnClient, 'rules', 'subdir.md'), { recursive: true });
+  for (let i = 1; i <= 16; i++) {
+    fs.writeFileSync(path.join(cnClient, 'rules', `r${String(i).padStart(2, '0')}.md`), `# Rule ${i}\n`);
+  }
+  fs.mkdirSync(path.join(cnClient, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(cnClient, 'scripts', 'real-tool.cjs'), 'console.log("ok");\n');
+  fs.mkdirSync(path.join(cnClient, 'skills', 'demo-skill', 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(cnClient, 'skills', 'demo-skill', 'SKILL.md'),
+    '---\nname: demo-skill\ndescription: Demo.\n---\nRun node skills/demo-skill/scripts/local-tool.cjs\n');
+  fs.writeFileSync(path.join(cnClient, 'skills', 'demo-skill', 'scripts', 'local-tool.cjs'), 'console.log("ok");\n');
+
+  const okAudit = f.run([cnCli, 'surface-audit', '--client']);
+  assert.equal(okAudit.ok, true, JSON.stringify(okAudit.errors));
+  assert.deepEqual(okAudit.danglingScripts, []);
+  assert.equal(okAudit.snapshot.truncated.rules, 0);
+
+  // Truly missing script MUST still be flagged as dangling
+  fs.appendFileSync(path.join(cnClient, 'AGENTS.md'), '\nRun node scripts/truly-missing.cjs\n');
+  const danglingAudit = f.run([cnCli, 'surface-audit', '--client']);
+  assert.equal(danglingAudit.ok, false);
+  assert.ok(danglingAudit.danglingScripts.some(d => d.ref === 'scripts/truly-missing.cjs'));
+
+  // Empty symlink records/ dir and dangling control.json symlink MUST fail closed
+  const emptyTarget = path.join(f.home, 'empty-records-target');
+  fs.mkdirSync(emptyTarget, { recursive: true });
+  const evoDir = path.join(cnClient, 'evolution');
+  fs.mkdirSync(evoDir, { recursive: true });
+  fs.symlinkSync(emptyTarget, path.join(evoDir, 'records'), process.platform === 'win32' ? 'junction' : 'dir');
+  f.run([cnCli, 'library-index'], undefined, 2);
+  f.run([cnCli, 'compare'], trial('t1'), 2);
+  fs.rmSync(path.join(evoDir, 'records'), { recursive: true, force: true });
+
+  const deadTarget = path.join(f.home, 'dead-control-target');
+  fs.mkdirSync(deadTarget, { recursive: true });
+  const deadLink = path.join(evoDir, 'control.json');
+  fs.symlinkSync(deadTarget, deadLink, process.platform === 'win32' ? 'junction' : 'dir');
+  fs.rmSync(deadTarget, { recursive: true, force: true });
+  f.run([cnCli, 'reflect'], {
+    version: 1, scope: 'repo', cue: 'c', suite: 's', task: 't', adoptedLabel: 'a',
+    edits: [{ component: 'skill', candidates: ['a'], change: 'c', observed: 'o', verdict: 'helped' }],
+  }, 2);
+  f.run([cnCli, 'compare'], trial('t1'), 2);
+});
+
+test('adversarial regressions: library-index cross-domain cutoff, future retraction isolation, same-task leakage and sanitized stdin errors', t => {
+  const f = fixture(t);
+  const { client: cnClient, entry: cnCli } = installSide(f.home, '.qoder-cn', 'skills-library');
+
+  const r1 = f.record(observed(trial('t1')), 0, cnCli);
+  // Out-of-domain task t2 happens chronologically AFTER t1 and BEFORE t3/t4
+  const r2 = f.record({
+    type: 'observation', topic: 'other-domain', scope: 'other-scope', summary: 'cross-domain marker',
+    explicit: false, verified: true, evidence: { task_id: 't2', source: 'local-validation', detail: 'ok' },
+  }, 0, cnCli);
+  const t3Trial = trial('t3');
+  t3Trial.candidates[0].id = 'fix2';
+  const r3 = f.record(observed(t3Trial), 0, cnCli);
+  const r4 = f.record({ ...feedback('t4'), type: 'rejection', explicit: true, retract: r1.id }, 0, cnCli);
+
+  // Pin deterministic ascending timestamps so ordering does not depend on sub-millisecond clock resolution
+  const recDir = path.join(cnClient, 'evolution', 'records');
+  const times = [
+    [r1.id, '2026-12-01T00:00:00.000Z'],
+    [r2.id, '2026-12-02T00:00:00.000Z'],
+    [r3.id, '2026-12-03T00:00:00.000Z'],
+    [r4.id, '2026-12-04T00:00:00.000Z'],
+  ];
+  for (const [id, ts] of times) {
+    const file = path.join(recDir, id + '.json');
+    const obj = JSON.parse(fs.readFileSync(file, 'utf8'));
+    obj.created_at = ts;
+    fs.writeFileSync(file, JSON.stringify(obj));
+  }
+
+  // At t2 (out-of-domain), neither future same-domain t3 nor future retraction t4 may leak backward
+  const atT2 = f.run([cnCli, 'library-index', '--scope', 'repo', '--domain', 'routing', '--current-task', 't2']);
+  assert.equal(atT2.activeCount, 1);
+  assert.equal(atT2.suspendedCount, 0);
+  assert.equal(atT2.activeEntries[0].task, 't1');
+  assert.ok(atT2.excludedFutureTasks.includes('t3'));
+
+  // At present (no cutoff), r4 retracts r1 while r3 stays active
+  const atNow = f.run([cnCli, 'library-index', '--scope', 'repo', '--domain', 'routing']);
+  assert.equal(atNow.activeCount, 1);
+  assert.equal(atNow.suspendedCount, 1);
+  assert.equal(atNow.suspendedEntries[0].task, 't1');
+  assert.equal(atNow.activeEntries[0].task, 't3');
+
+  // Same-task multi-entry leakage MUST be caught (first entry leaked, second entry clean)
+  const harness = require(harnessCore);
+  assert.throws(() => harness.buildLibraryIndex({
+    version: 1, domain: 'routing',
+    entries: [
+      { task: 't-same', id: 'op1', adoptedLabel: 'c1', component: 'skill', cue: 'leak', lesson: 'saw "pass_rate": 0.99', evidence: 'ev1', confidence: 'high' },
+      { task: 't-same', id: 'op2', adoptedLabel: 'c2', component: 'skill', cue: 'clean', lesson: 'normal lesson', evidence: 'ev2', confidence: 'high' },
+    ],
+  }), /library-leakage-detected/);
+
+  // Malformed JSON stdin with secret text MUST return invalid-input without echoing secret
+  const secretToken = 'SUPER_SECRET_LEAK_TOKEN_999';
+  const badJson = `{"secret": "${secretToken}", broken`;
+  for (const sub of ['reflect', 'blind-select', 'recursion', 'surface-audit']) {
+    const stderr = f.run([cnCli, sub], badJson, 2);
+    assert.match(stderr, /invalid-input/);
+    assert.ok(!stderr.includes(secretToken), `${sub} echoed secret in SyntaxError stderr`);
+  }
+});
+
+test('adversarial regressions: evolution-candidates duplicate-key/empty/symlink captureHealth and cheapest lever hints', t => {
+  const f = fixture(t, '.qoder-cn');
+  const client = path.join(f.home, '.qoder-cn');
+  const nowIso = new Date(Date.now() - 3600000).toISOString();
+
+  fs.mkdirSync(path.join(client, 'evolution', 'records'), { recursive: true });
+  fs.mkdirSync(path.join(client, 'tmp', 'evolution-capture'), { recursive: true });
+  fs.writeFileSync(path.join(client, 'evolution', 'inbox.jsonl'),
+    JSON.stringify({ schema: 1, kind: 'repeated-failure', family: 'problem', topic: 'repeated-failure:flaky-step', carriers: ['skill', 'hook', 'memory'], source: 'stop-hook', excerpt: 'step failed twice', evidence: { occurrences: 2 }, at: nowIso, session: 's1', task: 'd1' }) + '\n');
+  fs.writeFileSync(path.join(client, 'evolution', 'records', 'gap.json'), JSON.stringify({
+    topic: 'missing-cli-helper', scope: 'global', type: 'capability-gap', created_at: nowIso, verified: false,
+    evidence: { task_id: 't1', session_id: 's1', source: 'user' },
+  }));
+
+  // Duplicate key control.json MUST be rejected as control-invalid without mutation
+  const controlPath = path.join(client, 'evolution', 'control.json');
+  const dupRaw = '{"enabled":false,"enabled":true}';
+  fs.writeFileSync(controlPath, dupRaw);
+  const dupRes = f.run([scanner, '--days', '30', '--json']);
+  assert.equal(dupRes.captureHealth.ok, false);
+  assert.equal(dupRes.captureHealth.status, 'control-invalid');
+  assert.equal(dupRes.captureHealth.control.valid, false);
+  assert.equal(fs.readFileSync(controlPath, 'utf8'), dupRaw);
+
+  // Cheapest lever hints: repeated-failure -> skill, record capability-gap -> script
+  const repCand = dupRes.candidates.find(c => c.id === 'inbox:repeated-failure:flaky-step');
+  const gapRec = dupRes.candidates.find(c => c.id === 'record:missing-cli-helper');
+  assert.equal(repCand.dimension, 'INV');
+  assert.match(repCand.leverHint, /^skill \(order: skill > script > hook > always-on-rules\)$/);
+  assert.equal(gapRec.dimension, 'INV');
+  assert.match(gapRec.leverHint, /^script \(order: skill > script > hook > always-on-rules\)$/);
+
+  // Empty heartbeat.log MUST report heartbeat-empty (distinct from missing)
+  fs.writeFileSync(controlPath, '{"enabled":true}\n');
+  const hbPath = path.join(client, 'tmp', 'evolution-capture', 'heartbeat.log');
+  fs.writeFileSync(hbPath, '');
+  const emptyHb = f.run([scanner, '--days', '30', '--json']);
+  assert.equal(emptyHb.captureHealth.ok, false);
+  assert.equal(emptyHb.captureHealth.status, 'heartbeat-empty');
+  assert.equal(emptyHb.captureHealth.heartbeat.status, 'empty');
+
+  // Symlink parent dir for heartbeat.log MUST report heartbeat-invalid
+  fs.rmSync(path.join(client, 'tmp', 'evolution-capture'), { recursive: true, force: true });
+  const fakeHbDir = path.join(f.home, 'fake-hb-dir');
+  fs.mkdirSync(fakeHbDir, { recursive: true });
+  fs.writeFileSync(path.join(fakeHbDir, 'heartbeat.log'), `${nowIso} CAPTURE written=1\n`);
+  fs.symlinkSync(fakeHbDir, path.join(client, 'tmp', 'evolution-capture'), process.platform === 'win32' ? 'junction' : 'dir');
+  const symHb = f.run([scanner, '--days', '30', '--json']);
+  assert.equal(symHb.captureHealth.ok, false);
+  assert.equal(symHb.captureHealth.status, 'heartbeat-invalid');
+  assert.equal(symHb.captureHealth.heartbeat.status, 'invalid');
+
+  // Dangling symlink control.json MUST report control-invalid
+  fs.rmSync(controlPath, { force: true });
+  const deadTarget = path.join(f.home, 'dead-ctrl');
+  fs.mkdirSync(deadTarget, { recursive: true });
+  fs.symlinkSync(deadTarget, controlPath, process.platform === 'win32' ? 'junction' : 'dir');
+  fs.rmSync(deadTarget, { recursive: true, force: true });
+  const symCtrl = f.run([scanner, '--days', '30', '--json']);
+  assert.equal(symCtrl.captureHealth.ok, false);
+  assert.equal(symCtrl.captureHealth.status, 'control-invalid');
+  assert.equal(symCtrl.captureHealth.control.valid, false);
+});

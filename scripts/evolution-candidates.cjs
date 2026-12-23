@@ -482,6 +482,42 @@ function scanInbox(root, days, warnings, carrierText) {
 }
 
 const LEVER_ORDER = 'skill > script > hook > always-on-rules';
+const FORBIDDEN_JSON_KEYS = new Set(['constructor', 'prototype', '__proto__']);
+
+function parseJsonNoDuplicateKeys(text) {
+  const value = JSON.parse(text);
+  const stack = [];
+  for (const [token] of String(text).matchAll(/"(?:\\.|[^"\\])*"\s*:?|[{}]/gu)) {
+    if (token === '{') stack.push(new Set());
+    else if (token === '}') stack.pop();
+    else if (token.endsWith(':')) {
+      const name = JSON.parse(token.slice(0, -1));
+      if (FORBIDDEN_JSON_KEYS.has(name)) throw new TypeError('forbidden-key');
+      const cur = stack[stack.length - 1];
+      if (!cur || cur.has(name)) throw new TypeError('duplicate-key');
+      cur.add(name);
+    }
+  }
+  return value;
+}
+
+function checkNoSymlinkPath(root, relParts) {
+  let cur = path.resolve(root);
+  const segments = [cur];
+  for (const part of relParts) {
+    cur = path.join(cur, part);
+    segments.push(cur);
+  }
+  for (const p of segments) {
+    try {
+      const st = fs.lstatSync(p);
+      if (st.isSymbolicLink()) return { ok: false, symlink: p };
+    } catch (e) {
+      if (e && e.code !== 'ENOENT') return { ok: false, error: e.code || String(e) };
+    }
+  }
+  return { ok: true };
+}
 
 function annotateHarness2(candidate) {
   const ev = candidate.evidence || {};
@@ -489,6 +525,7 @@ function annotateHarness2(candidate) {
   const title = String(candidate.title || '');
   const desc = String(ev.description || '');
   const signalKind = String(ev.signal || '');
+  const isRecordCapGap = candidate.source === 'record' && Boolean(ev.types && (ev.types['capability-gap'] || 0) > 0);
 
   let dimension = 'DOM';
   if (candidate.source === 'violation') {
@@ -501,8 +538,7 @@ function annotateHarness2(candidate) {
       dimension = 'INV';
     }
   } else if (candidate.source === 'record') {
-    if ((ev.types && (ev.types['capability-gap'] || 0) > 0)
-      || /(?:hook|门禁|拦截|guard|gate|脚本|script|procedure|workflow|verify|ci-evidence)/i.test(title)) {
+    if (isRecordCapGap || /(?:hook|门禁|拦截|guard|gate|脚本|script|procedure|workflow|verify|ci-evidence)/i.test(title)) {
       dimension = 'INV';
     }
   } else if (candidate.source === 'feedback') {
@@ -511,11 +547,20 @@ function annotateHarness2(candidate) {
     }
   }
 
+  // Cheapest effective lever order: skill > script > hook > always-on-rules.
   let lever = 'skill';
-  if (candidate.source === 'violation' || signalKind === 'discipline-gap' || /(?:hook|门禁|拦截|guard|gate)/i.test(carrier)) {
+  if (candidate.source === 'violation' || signalKind === 'discipline-gap') {
     lever = 'hook';
-  } else if (signalKind === 'capability-gap' || /(?:脚本|script)/i.test(carrier)) {
+  } else if (signalKind === 'repeated-failure') {
+    lever = /(?:技能|skill)/i.test(carrier) ? 'skill' : 'hook';
+  } else if (signalKind === 'capability-gap' || isRecordCapGap) {
     lever = 'script';
+  } else if (/(?:技能|skill)/i.test(carrier)) {
+    lever = 'skill';
+  } else if (/(?:脚本|script)/i.test(carrier)) {
+    lever = 'script';
+  } else if (/(?:hook|门禁|拦截|guard|gate)/i.test(carrier)) {
+    lever = 'hook';
   } else if (/AGENTS\.md/i.test(carrier) && candidate.kind === 'promote-global') {
     lever = 'always-on-rules';
   }
@@ -531,15 +576,15 @@ function readTailText(filePath, maxBytes = 16384) {
   let fd = null;
   try {
     const st = fs.lstatSync(filePath);
-    if (!st.isFile()) return null;
+    if (st.isSymbolicLink() || !st.isFile()) return null;
     const size = st.size;
     const start = Math.max(0, size - maxBytes);
     const len = size - start;
     if (len === 0) return { text: '', mtime: st.mtime.toISOString() };
     fd = fs.openSync(filePath, 'r');
     const buf = Buffer.alloc(len);
-    fs.readSync(fd, buf, 0, len, start);
-    return { text: buf.toString('utf8'), mtime: st.mtime.toISOString() };
+    const bytesRead = fs.readSync(fd, buf, 0, len, start);
+    return { text: buf.subarray(0, bytesRead).toString('utf8'), mtime: st.mtime.toISOString() };
   } catch {
     return null;
   } finally {
@@ -553,16 +598,20 @@ function inspectCaptureHealth(root, warnings) {
   const { redact } = require('./parallel-context-redact.cjs');
   const controlFile = path.join(root, 'evolution', 'control.json');
   let control;
-  if (!fs.existsSync(controlFile)) {
-    control = { status: 'default-enabled', valid: true, enabled: true, exists: false };
+  const controlLinkCheck = checkNoSymlinkPath(root, ['evolution', 'control.json']);
+  if (!controlLinkCheck.ok) {
+    control = { status: 'invalid', valid: false, enabled: null, exists: true, error: 'symlink path rejected' };
   } else {
-    try {
-      const st = fs.lstatSync(controlFile);
-      if (!st.isFile()) {
-        control = { status: 'invalid', valid: false, enabled: null, exists: true, error: 'control.json must be a regular file' };
-      } else {
+    let st = null;
+    try { st = fs.lstatSync(controlFile); } catch (e) { if (e && e.code !== 'ENOENT') st = false; }
+    if (st === null) {
+      control = { status: 'default-enabled', valid: true, enabled: true, exists: false };
+    } else if (st === false || st.isSymbolicLink() || !st.isFile()) {
+      control = { status: 'invalid', valid: false, enabled: null, exists: true, error: 'control.json must be a regular file' };
+    } else {
+      try {
         const raw = fs.readFileSync(controlFile, 'utf8').replace(/^\uFEFF/, '');
-        const parsed = JSON.parse(raw);
+        const parsed = parseJsonNoDuplicateKeys(raw);
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || typeof parsed.enabled !== 'boolean') {
           control = { status: 'invalid', valid: false, enabled: null, exists: true, error: 'enabled must be a JSON boolean' };
         } else {
@@ -573,43 +622,66 @@ function inspectCaptureHealth(root, warnings) {
             exists: true,
           };
         }
-      }
-    } catch {
-      control = { status: 'invalid', valid: false, enabled: null, exists: true, error: 'invalid JSON in control.json' };
-    }
-  }
-  if (!control.valid) {
-    warnings.push('evolution/control.json 非法（enabled 必须为 JSON 布尔值），采集与自动写入已停止；请核对后修复，不自动重置');
-  }
-
-  const hbFile = path.join(root, 'tmp', 'evolution-capture', 'heartbeat.log');
-  let heartbeat;
-  if (!fs.existsSync(hbFile)) {
-    heartbeat = { status: 'missing', exists: false, lastLine: null, mtime: null };
-  } else {
-    const tail = readTailText(hbFile);
-    if (!tail) {
-      heartbeat = { status: 'invalid', exists: true, lastLine: null, mtime: null };
-    } else {
-      const lines = tail.text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-      if (!lines.length) {
-        heartbeat = { status: 'empty', exists: true, lastLine: null, mtime: tail.mtime };
-      } else {
-        heartbeat = {
-          status: 'ok',
+      } catch (err) {
+        control = {
+          status: 'invalid',
+          valid: false,
+          enabled: null,
           exists: true,
-          lastLine: redact(lines[lines.length - 1]).slice(0, 200),
-          mtime: tail.mtime,
+          error: err instanceof TypeError && err.message === 'duplicate-key'
+            ? 'duplicate key in control.json'
+            : 'invalid JSON in control.json',
         };
       }
     }
   }
+  if (!control.valid) {
+    warnings.push('evolution/control.json 非法（enabled 必须为唯一 JSON 布尔值且非符号链接），采集与自动写入已停止；请核对后修复，不自动重置');
+  }
 
-  const status = !control.valid
-    ? 'control-invalid'
-    : (!control.enabled
-      ? 'paused'
-      : (heartbeat.status === 'ok' ? 'healthy' : 'heartbeat-missing'));
+  const hbFile = path.join(root, 'tmp', 'evolution-capture', 'heartbeat.log');
+  let heartbeat;
+  const hbLinkCheck = checkNoSymlinkPath(root, ['tmp', 'evolution-capture', 'heartbeat.log']);
+  if (!hbLinkCheck.ok) {
+    heartbeat = { status: 'invalid', exists: true, lastLine: null, mtime: null, error: 'symlink path rejected' };
+  } else {
+    let st = null;
+    try { st = fs.lstatSync(hbFile); } catch (e) { if (e && e.code !== 'ENOENT') st = false; }
+    if (st === null) {
+      heartbeat = { status: 'missing', exists: false, lastLine: null, mtime: null };
+    } else if (st === false || st.isSymbolicLink() || !st.isFile()) {
+      heartbeat = { status: 'invalid', exists: true, lastLine: null, mtime: null };
+    } else {
+      const tail = readTailText(hbFile);
+      if (!tail) {
+        heartbeat = { status: 'invalid', exists: true, lastLine: null, mtime: null };
+      } else {
+        const lines = tail.text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        if (!lines.length) {
+          heartbeat = { status: 'empty', exists: true, lastLine: null, mtime: tail.mtime };
+        } else {
+          heartbeat = {
+            status: 'ok',
+            exists: true,
+            lastLine: redact(lines[lines.length - 1]).slice(0, 200),
+            mtime: tail.mtime,
+          };
+        }
+      }
+    }
+  }
+  if (heartbeat.status === 'invalid') {
+    warnings.push('tmp/evolution-capture/heartbeat.log 非法或命中符号链接，已拒绝读取');
+  }
+
+  let status;
+  if (!control.valid) status = 'control-invalid';
+  else if (!control.enabled) status = 'paused';
+  else if (heartbeat.status === 'ok') status = 'healthy';
+  else if (heartbeat.status === 'empty') status = 'heartbeat-empty';
+  else if (heartbeat.status === 'invalid') status = 'heartbeat-invalid';
+  else status = 'heartbeat-missing';
+
   return {
     ok: control.valid && (!control.enabled || heartbeat.status === 'ok'),
     status,

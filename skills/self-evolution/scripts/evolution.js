@@ -23,6 +23,15 @@ const QODER_SURFACE_SPEC = Object.freeze({
   extraAllowedPrefixes: ['rules'],
 });
 
+function isOrdinaryFile(p) {
+  try {
+    const st = fs.lstatSync(p);
+    return !st.isSymbolicLink() && st.isFile();
+  } catch {
+    return false;
+  }
+}
+
 const HOME = os.homedir();
 const CLIENT_ROOT = (() => {
   if (process.env.QODER_HOME) return path.resolve(process.env.QODER_HOME);
@@ -32,7 +41,7 @@ const CLIENT_ROOT = (() => {
   const client = path.resolve(path.dirname(entry), '..', '..', '..');
   const relative = path.relative(client, entry).split(path.sep).join('/');
   if (/^skills(?:-library)?\/self-evolution\/scripts\/evolution\.js$/i.test(relative)) {
-    if (/^\.qoder(?:-cn)?$/i.test(path.basename(client)) || fs.existsSync(path.join(client, 'package-activation.json'))) return client;
+    if (/^\.qoder(?:-cn)?$/i.test(path.basename(client)) || isOrdinaryFile(path.join(client, 'package-activation.json'))) return client;
   }
   // Standalone source and package copies retain the previous client selection.
   try { return require(path.join(__dirname, '..', '..', '..', 'scripts', 'client-root.js')).clientRoot(); } catch (e) { return path.join(HOME, '.qoder'); }
@@ -120,7 +129,13 @@ async function inputJSON(filePath) {
     fail('Input exceeds 16 KiB; store concise evidence, not raw logs/content');
   }
   const text = raw.toString('utf-8').replace(/^\uFEFF/, '');
-  const value = parseInput(text);
+  let value;
+  try {
+    value = parseInput(text);
+  } catch (err) {
+    if (err instanceof SyntaxError) fail('invalid-input');
+    throw err;
+  }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     fail('Input must be a JSON object');
   }
@@ -171,17 +186,19 @@ function releaseLock(lockPath) {
 }
 
 async function isEnabled(root) {
-  const controlPath = path.join(root, 'control.json');
+  safePath(root, false);
+  const controlPath = safePath(path.join(root, 'control.json'), false);
   if (!fs.existsSync(controlPath)) return true;
   const value = await readJSON(controlPath, parseInput);
-  if (typeof value !== 'object' || typeof value.enabled !== 'boolean') {
+  if (typeof value !== 'object' || value === null || Array.isArray(value) || typeof value.enabled !== 'boolean') {
     fail('Invalid control.json: enabled must be a JSON boolean; inspect before proceeding');
   }
   return value.enabled;
 }
 
 async function listRecords(root) {
-  const dir = path.join(root, 'records');
+  safePath(root, false);
+  const dir = safePath(path.join(root, 'records'), false);
   if (!fs.existsSync(dir)) return [];
   const files = (await fsp.readdir(dir)).filter(f => f.endsWith('.json')).sort();
   const result = [];
@@ -396,20 +413,13 @@ function relativeInside(base, resolved) {
 }
 
 function getManagedClientDirs() {
-  const dirs = [
-    path.join(HOME, '.qoder'),
-    path.join(HOME, '.qoder-cn'),
-  ];
-  if (CLIENT_ROOT) {
-    const resolvedClient = path.resolve(CLIENT_ROOT);
-    const base = path.basename(resolvedClient);
-    if (/^\.qoder(?:-cn)?$/i.test(base) || fs.existsSync(path.join(resolvedClient, 'package-activation.json'))) {
-      if (!dirs.some(d => isSamePath(path.resolve(d), resolvedClient))) {
-        dirs.push(resolvedClient);
-      }
-    }
+  if (!CLIENT_ROOT) return [];
+  const resolvedClient = path.resolve(CLIENT_ROOT);
+  const base = path.basename(resolvedClient);
+  if (/^\.qoder(?:-cn)?$/i.test(base) || isOrdinaryFile(path.join(resolvedClient, 'package-activation.json'))) {
+    return [resolvedClient];
   }
-  return dirs.map(d => path.resolve(d));
+  return [];
 }
 
 function getManagedRoots() {
@@ -449,8 +459,10 @@ function isManaged(value, root) {
       if (parts.some(p => p.toLowerCase() === '.system')) {
         continue;
       }
-      if (base.mdOnly && !/\.md$/i.test(path.basename(resolved))) {
-        continue;
+      if (base.mdOnly) {
+        if (parts.length !== 1) continue;
+        const fileName = parts[0];
+        if (fileName.startsWith('.') || !/\.md$/i.test(fileName)) continue;
       }
       return resolved;
     }
@@ -466,7 +478,8 @@ async function doCheckpoint(root, value, userRequested = false) {
     fail('paths must contain 1..32 existing files');
   }
   const paths = value.paths.map(p => isManaged(p, root));
-  if (new Set(paths).size !== paths.length) {
+  const normKey = p => (process.platform === 'win32' ? p.toLowerCase() : p);
+  if (new Set(paths.map(normKey)).size !== paths.length) {
     fail('Duplicate checkpoint paths');
   }
   const contents = [];
@@ -641,7 +654,13 @@ async function readStdinJson(maxBytes, parser) {
   } catch {
     fail('invalid-utf8');
   }
-  return parser(text);
+  try {
+    return parser(text);
+  } catch (err) {
+    if (err instanceof SyntaxError) fail('invalid-input');
+    if (err instanceof TypeError && /^[a-z-]+$/.test(err.message)) fail(err.message);
+    fail('invalid-input');
+  }
 }
 
 async function readBoundedUtf8(filePath, maxBytes = 512 * 1024) {
@@ -655,6 +674,9 @@ async function readBoundedUtf8(filePath, maxBytes = 512 * 1024) {
 
 async function doClientSurfaceAudit(clientDir, harness) {
   const resolvedClient = safePath(clientDir, false);
+  if (!fs.existsSync(resolvedClient) || !fs.lstatSync(resolvedClient).isDirectory()) {
+    fail('Client root directory does not exist: ' + resolvedClient);
+  }
   const tree = {};
   const truncated = { rules: 0, skills: 0 };
   const extraWarnings = [];
@@ -670,19 +692,24 @@ async function doClientSurfaceAudit(clientDir, harness) {
   const rulesDir = safePath(path.join(resolvedClient, 'rules'), false);
   if (fs.existsSync(rulesDir)) {
     if (!fs.lstatSync(rulesDir).isDirectory()) fail('Expected directory: ' + rulesDir);
-    const mdFiles = (await fsp.readdir(rulesDir)).filter(n => /\.md$/i.test(n)).sort();
-    if (mdFiles.length > 16) {
-      truncated.rules = mdFiles.length - 16;
-      extraWarnings.push(`rules snapshot truncated to 16 of ${mdFiles.length} files`);
-    }
-    for (const name of mdFiles.slice(0, 16)) {
-      const fp = safePath(path.join(rulesDir, name), true);
-      if (fs.lstatSync(fp).isFile()) {
-        tree['rules/' + name] = await readBoundedUtf8(fp);
+    const mdNames = (await fsp.readdir(rulesDir)).filter(n => !n.startsWith('.') && /\.md$/i.test(n)).sort();
+    const ruleFiles = [];
+    for (const name of mdNames) {
+      const fp = safePath(path.join(rulesDir, name), false);
+      if (fs.existsSync(fp) && fs.lstatSync(fp).isFile()) {
+        ruleFiles.push({ name, fp });
       }
+    }
+    if (ruleFiles.length > 16) {
+      truncated.rules = ruleFiles.length - 16;
+      extraWarnings.push(`rules snapshot truncated to 16 of ${ruleFiles.length} files`);
+    }
+    for (const { name, fp } of ruleFiles.slice(0, 16)) {
+      tree['rules/' + name] = await readBoundedUtf8(fp);
     }
   }
 
+  const scannedSkills = [];
   const skillsDir = safePath(path.join(resolvedClient, 'skills'), false);
   if (fs.existsSync(skillsDir)) {
     if (!fs.lstatSync(skillsDir).isDirectory()) fail('Expected directory: ' + skillsDir);
@@ -701,11 +728,78 @@ async function doClientSurfaceAudit(clientDir, harness) {
       extraWarnings.push(`skills snapshot truncated to 40 of ${skillFiles.length} files`);
     }
     for (const { name, skillMd } of skillFiles.slice(0, 40)) {
+      scannedSkills.push(name);
       tree['skills/' + name + '/SKILL.md'] = await readBoundedUtf8(skillMd);
     }
   }
 
-  const result = harness.auditSurface({ version: 1, surface: QODER_SURFACE_SPEC, tree });
+  // Discover existing regular scripts under <client>/scripts/ and <client>/skills/<name>/scripts/
+  // so real installed Qoder scripts do not false-positive as danglingScripts.
+  const existingRel = new Set();
+  const discoveredEntries = [];
+  const SCRIPT_EXT_RE = /\.(?:py|cjs|mjs|js|ps1)$/i;
+
+  const topScriptsDir = safePath(path.join(resolvedClient, 'scripts'), false);
+  if (fs.existsSync(topScriptsDir)) {
+    if (!fs.lstatSync(topScriptsDir).isDirectory()) fail('Expected directory: ' + topScriptsDir);
+    const entries = (await fsp.readdir(topScriptsDir)).filter(n => !n.startsWith('.') && SCRIPT_EXT_RE.test(n)).sort().slice(0, 256);
+    for (const name of entries) {
+      const fp = safePath(path.join(topScriptsDir, name), false);
+      if (fs.existsSync(fp) && fs.lstatSync(fp).isFile()) {
+        const rel = 'scripts/' + name;
+        existingRel.add(rel);
+        discoveredEntries.push({ rel, base: name });
+      }
+    }
+  }
+
+  for (const skillName of scannedSkills) {
+    const skillScriptsDir = safePath(path.join(resolvedClient, 'skills', skillName, 'scripts'), false);
+    if (!fs.existsSync(skillScriptsDir)) continue;
+    if (!fs.lstatSync(skillScriptsDir).isDirectory()) fail('Expected directory: ' + skillScriptsDir);
+    const entries = (await fsp.readdir(skillScriptsDir)).filter(n => !n.startsWith('.') && SCRIPT_EXT_RE.test(n)).sort().slice(0, 64);
+    for (const file of entries) {
+      const fp = safePath(path.join(skillScriptsDir, file), false);
+      if (fs.existsSync(fp) && fs.lstatSync(fp).isFile()) {
+        const rel = `skills/${skillName}/scripts/${file}`;
+        existingRel.add(rel);
+        discoveredEntries.push({ rel, base: file });
+      }
+    }
+  }
+
+  const reservedSet = new Set();
+  const addReserved = item => {
+    if (typeof item === 'string' && item.length > 0 && item.length <= 200 && reservedSet.size < 64) {
+      reservedSet.add(item);
+    }
+  };
+  const scriptCallRx = /(?:python3?|node)\s+(?:\.\/)?((?:skills\/[a-z0-9_-]+\/)?scripts\/[A-Za-z0-9_.-]+\.(?:py|cjs|mjs|js))/g;
+  for (const [rel, content] of Object.entries(tree)) {
+    const skillMatch = /^skills\/([a-z0-9][a-z0-9_-]*)\/SKILL\.md$/.exec(rel);
+    if (!skillMatch && rel !== 'AGENTS.md') continue;
+    scriptCallRx.lastIndex = 0;
+    let m;
+    while ((m = scriptCallRx.exec(content)) !== null) {
+      const ref = m[1];
+      if (existingRel.has(ref)) {
+        addReserved(ref);
+      } else if (skillMatch && ref.startsWith('scripts/') && existingRel.has(`skills/${skillMatch[1]}/${ref}`)) {
+        addReserved(ref);
+      }
+    }
+  }
+  for (const item of discoveredEntries) {
+    addReserved(item.rel);
+    addReserved(item.base);
+  }
+
+  const surfaceSpec = {
+    ...QODER_SURFACE_SPEC,
+    ...(reservedSet.size > 0 ? { reservedScripts: [...reservedSet] } : {}),
+  };
+
+  const result = harness.auditSurface({ version: 1, surface: surfaceSpec, tree });
   return {
     ...result,
     warnings: [...result.warnings, ...extraWarnings],
@@ -748,7 +842,27 @@ async function doLibraryIndex(root, opts, harness) {
     return record.topic === domainFilter || (record.topic && probeLabel(record.topic) === probeLabel(domainFilter));
   };
 
-  const matching = allRecords.filter(r => r && typeof r === 'object' && r.topic && r.scope && scopeMatches(r) && domainMatches(r));
+  // True prefix-causal timeline cutoff on full chronological allRecords BEFORE
+  // scope/domain filtering and BEFORE collecting retractions, so neither future
+  // tasks after an out-of-domain currentTask nor future retractions leak backward.
+  let timelineRecords = allRecords;
+  const excludedByTimeline = new Set();
+  let hasTimelineCutoff = false;
+  if (currentTaskLabel) {
+    const cutIdx = allRecords.findIndex(r => r && r.evidence?.task_id && probeLabel(r.evidence.task_id) === currentTaskLabel);
+    if (cutIdx >= 0) {
+      hasTimelineCutoff = true;
+      timelineRecords = allRecords.slice(0, cutIdx);
+      for (let i = cutIdx; i < allRecords.length; i++) {
+        const r = allRecords[i];
+        if (r && typeof r === 'object' && r.topic && r.scope && scopeMatches(r) && domainMatches(r) && r.evidence?.task_id) {
+          excludedByTimeline.add(probeLabel(r.evidence.task_id));
+        }
+      }
+    }
+  }
+
+  const matching = timelineRecords.filter(r => r && typeof r === 'object' && r.topic && r.scope && scopeMatches(r) && domainMatches(r));
 
   const retractedByRecordId = new Map();
   const retractedTopicScopes = new Map();
@@ -759,22 +873,6 @@ async function doLibraryIndex(root, opts, harness) {
     } else {
       const key = JSON.stringify([probeLabel(r.topic), probeLabel(r.scope)]);
       retractedTopicScopes.set(key, r.id);
-    }
-  }
-
-  let precedingTasks;
-  if (currentTaskLabel) {
-    const cutIdx = matching.findIndex(r => r.evidence?.task_id && probeLabel(r.evidence.task_id) === currentTaskLabel);
-    if (cutIdx >= 0) {
-      const prev = new Set();
-      for (let i = 0; i < cutIdx; i++) {
-        const tid = matching[i].evidence?.task_id;
-        if (typeof tid === 'string' && tid.trim()) {
-          const lbl = probeLabel(tid);
-          if (lbl !== currentTaskLabel) prev.add(lbl);
-        }
-      }
-      precedingTasks = [...prev];
     }
   }
 
@@ -850,7 +948,21 @@ async function doLibraryIndex(root, opts, harness) {
     }
   }
 
-  const entries = [...suspendedRaw, ...activeRaw].slice(0, 128);
+  const maxEntries = 128;
+  const keptSuspended = suspendedRaw.slice(-maxEntries);
+  const activeBudget = Math.max(0, maxEntries - keptSuspended.length);
+  const keptActive = activeBudget > 0 ? activeRaw.slice(-activeBudget) : [];
+  const entries = [...keptSuspended, ...keptActive];
+
+  let precedingTasks;
+  if (hasTimelineCutoff) {
+    const prev = new Set();
+    for (const e of entries) {
+      if (e.task !== currentTaskLabel) prev.add(e.task);
+    }
+    precedingTasks = [...prev].slice(-256);
+  }
+
   const input = {
     version: 1,
     domain: probeLabel(domainFilter),
@@ -859,7 +971,8 @@ async function doLibraryIndex(root, opts, harness) {
     ...(precedingTasks !== undefined ? { precedingTasks } : {}),
   };
   const result = harness.buildLibraryIndex(input);
-  return { ...result, root: path.resolve(root), scope: scopeFilter };
+  const excludedFutureTasks = [...new Set([...result.excludedFutureTasks, ...excludedByTimeline])].sort();
+  return { ...result, excludedFutureTasks, root: path.resolve(root), scope: scopeFilter };
 }
 
 async function main() {
@@ -1015,6 +1128,10 @@ async function main() {
     console.log(JSON.stringify(result, null, 2));
     return 0;
   } catch (e) {
+    if (e instanceof SyntaxError) {
+      process.stderr.write(JSON.stringify({ error: 'invalid-input' }) + '\n');
+      return 2;
+    }
     if (e.exitCode === 2 || e.message) {
       process.stderr.write(JSON.stringify({ error: e.message }) + '\n');
       return 2;
@@ -1026,6 +1143,7 @@ async function main() {
 }
 
 main().then(code => { process.exitCode = code; }).catch(e => {
-  process.stderr.write(JSON.stringify({ error: e.message || String(e) }) + '\n');
+  const message = e instanceof SyntaxError ? 'invalid-input' : (e && e.message ? e.message : 'invalid-input');
+  process.stderr.write(JSON.stringify({ error: message }) + '\n');
   process.exit(2);
 });

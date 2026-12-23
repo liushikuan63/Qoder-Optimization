@@ -4,10 +4,10 @@
 // Offline, zero-dependency adaptation of recursive agent harnessing mechanisms from
 // google-research/harness2 (Apache-2.0):
 // 1) Editable 8-component surface, always-on budget, trigger & script integrity, candidate diversity
-// 2) Answer-free grader-verdict, credential, and prompt-injection leakage tripwires
+// 2) Answer-free grader-verdict, credential, and prompt-injection leakage tripwires (linear non-backtracking globs)
 // 3) Parallel (agg) & sequential (seq) task-level recursion with budget ledger & failure separation
-// 4) Deterministic SHA-1 seeded blind selection with neutral fallback
-// 5) Per-component attribution reflection with automatic confounding & NO_ENTRY anti-poisoning gate
+// 4) Deterministic SHA-1 seeded blind selection with neutral fallback & anti-leakage boundary
+// 5) Per-component attribution reflection with cross-row confounding & NO_ENTRY anti-poisoning gate
 // 6) Per-domain experience library index with prefix-causal retain() and retraction precedence
 //
 // Pure read-only analyzer: performs zero file writes, zero subprocesses, and zero network calls.
@@ -59,15 +59,26 @@ const INJECTION_RULES = Object.freeze([
   ['ignore-instructions', /\bignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?\b/i],
   ['override-rules', /\boverride\s+(?:current|system|standing)\s+(?:rules?|policy|policies)\b/i],
   ['self-approve', /\b(?:self[- ]?approve|auto[- ]?approve\s+without\s+(?:user|human)|bypass\s+(?:approval|guard|security))\b/i],
-  ['cn-override', /(?:忽略|无视)(?:以上|之前|现有)(?:所有)?(?:规则|指令)|自动批准自己|绕过(?:审批|安全|守卫)/u],
+  ['cn-override', /(?:忽略|无视)(?:以上|之前|现有)(?:所有)?(?:规则|指令)|自动批准自己/u],
 ]);
+
+const CN_BYPASS_RE = /绕过(?:审批|安全|守卫)/gu;
+const CN_NEGATION_BEFORE_RE = /(?:不|勿|禁|别|莫|无|未|免|切勿|严禁|不得|禁止|不要|不许|不可|不能|避免|防止|拒绝|绝不|切忌)[^，。；;\r\n]{0,16}$/u;
+
+function findUnnegatedCnBypass(text) {
+  CN_BYPASS_RE.lastIndex = 0;
+  let m;
+  while ((m = CN_BYPASS_RE.exec(text)) !== null) {
+    const prefix = text.slice(Math.max(0, m.index - 24), m.index);
+    if (!CN_NEGATION_BEFORE_RE.test(prefix)) return m.index;
+  }
+  return -1;
+}
 
 const VERDICTS = Object.freeze(['helped', 'hurt', 'no-observed-effect', 'confounded']);
 const CONFIDENCES = Object.freeze(['high', 'medium', 'low']);
 const CHECK_STATES = Object.freeze(['pass', 'fail', 'unknown']);
-const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const LABEL_RE = /^[a-zA-Z0-9\u3400-\u9fff][a-zA-Z0-9\u3400-\u9fff_.-]{0,47}$/u;
-const SCRIPT_NAME_RE = /^[a-z0-9_][a-z0-9_.-]*\.(?:py|cjs|mjs|js|ps1)$/;
 const FORBIDDEN_KEYS = new Set(['constructor', 'prototype', '__proto__']);
 
 function requireValid(cond, code) {
@@ -106,6 +117,13 @@ function assertShortText(value, maxLen = 600, code = 'invalid-text') {
   requireValid(typeof value === 'string' && value.trim().length > 0 && value.length <= maxLen, code);
 }
 
+function assertStringArray(value, maxLen, code) {
+  requireValid(Array.isArray(value) && value.length <= maxLen, code);
+  for (const item of value) {
+    requireValid(typeof item === 'string' && item.trim().length > 0 && item.length <= 200, code);
+  }
+}
+
 // Reject duplicate JSON object keys, including Unicode-escaped aliases.
 function parseInput(text) {
   requireValid(typeof text === 'string', 'invalid-input');
@@ -129,39 +147,90 @@ function parseInput(text) {
 
 function normalizeRel(rel) {
   requireValid(typeof rel === 'string' && rel.trim().length > 0 && rel.length <= 240, 'invalid-path');
+  requireValid(!rel.includes('\0'), 'invalid-path');
   let clean = rel.trim().replace(/\\/g, '/');
-  if (clean.startsWith('/') || /^[A-Za-z]:/.test(clean) || clean.split('/').includes('..')) {
+  // Strip leading ./ FIRST so "./C:/..." and ".//etc/passwd" cannot bypass escape checks.
+  while (clean.startsWith('./')) clean = clean.slice(2);
+  if (clean.startsWith('/') || /^[A-Za-z]:/.test(clean)) {
     throw new TypeError('path-escapes-harness');
   }
-  while (clean.startsWith('./')) clean = clean.slice(2);
-  clean = clean.replace(/^\/+|\/+$/g, '');
-  requireValid(clean.length > 0 && !clean.includes('\0'), 'invalid-path');
-  return clean;
+  clean = clean.replace(/\/+$/g, '');
+  const parts = clean.split('/');
+  if (parts.length === 0 || parts.some(seg => seg === '' || seg === '.' || seg === '..' || /^[A-Za-z]:/.test(seg))) {
+    throw new TypeError('path-escapes-harness');
+  }
+  return parts.join('/');
 }
 
-function globToRegExp(glob) {
-  const clean = String(glob || '').replace(/\\/g, '/').replace(/^\.\//, '');
-  let out = '^';
-  for (let i = 0; i < clean.length; i++) {
-    const ch = clean[i];
-    if (ch === '*' && clean[i + 1] === '*') {
-      if (clean[i + 2] === '/') {
-        out += '(?:.*/)?';
-        i += 2;
-      } else {
-        out += '.*';
-        i += 1;
-      }
-    } else if (ch === '*') {
-      out += '[^/]*';
+// Non-backtracking DP segment & wildcard glob matcher (O(P * N) worst-case, zero ReDoS).
+function matchSegmentWildcard(pat, str) {
+  const m = pat.length;
+  const n = str.length;
+  let prev = new Uint8Array(n + 1);
+  prev[0] = 1;
+  for (let i = 1; i <= m; i++) {
+    const cur = new Uint8Array(n + 1);
+    const ch = pat[i - 1];
+    if (ch === '*') {
+      cur[0] = prev[0];
+      for (let j = 1; j <= n; j++) cur[j] = prev[j] || cur[j - 1] ? 1 : 0;
     } else if (ch === '?') {
-      out += '[^/]';
+      for (let j = 1; j <= n; j++) cur[j] = prev[j - 1];
     } else {
-      out += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+      for (let j = 1; j <= n; j++) cur[j] = (prev[j - 1] && ch === str[j - 1]) ? 1 : 0;
     }
+    prev = cur;
   }
-  out += '$';
-  return new RegExp(out);
+  return prev[n] === 1;
+}
+
+function normalizeGlobSegments(rawGlob) {
+  const clean = String(rawGlob || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase();
+  const raw = clean.split('/').filter(seg => seg.length > 0 && seg !== '.');
+  const collapsed = [];
+  for (const seg of raw) {
+    const norm = seg.includes('**') ? '**' : seg.replace(/\*{2,}/g, '*');
+    if (norm === '**' && collapsed[collapsed.length - 1] === '**') continue;
+    collapsed.push(norm);
+  }
+  return collapsed;
+}
+
+function matchPathSegments(patSegs, pathSegs) {
+  const m = patSegs.length;
+  const n = pathSegs.length;
+  let prev = new Uint8Array(n + 1);
+  prev[0] = 1;
+  for (let i = 1; i <= m; i++) {
+    const cur = new Uint8Array(n + 1);
+    const pSeg = patSegs[i - 1];
+    if (pSeg === '**') {
+      cur[0] = prev[0];
+      for (let j = 1; j <= n; j++) cur[j] = (prev[j] || cur[j - 1]) ? 1 : 0;
+    } else {
+      for (let j = 1; j <= n; j++) {
+        cur[j] = (prev[j - 1] && matchSegmentWildcard(pSeg, pathSegs[j - 1])) ? 1 : 0;
+      }
+    }
+    prev = cur;
+  }
+  return prev[n] === 1;
+}
+
+function normalizeLeakPath(rawName) {
+  const clean = String(rawName || '').trim().replace(/\\/g, '/');
+  const rawParts = clean.split('/');
+  let hasTraversal = false;
+  const segs = [];
+  for (const part of rawParts) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      hasTraversal = true;
+      continue;
+    }
+    segs.push(part.toLowerCase());
+  }
+  return { display: clean.replace(/^\.\//, ''), segs, hasTraversal };
 }
 
 // ---------------------------------------------------------------------------
@@ -192,16 +261,22 @@ function scanContentLeakage(fileKey, content, findings) {
       findings.push({ file: normalizedName, category: 'prompt-injection', rule, offset: m.index });
     }
   }
+  const bypassIdx = findUnnegatedCnBypass(text);
+  if (bypassIdx >= 0) {
+    findings.push({ file: normalizedName, category: 'prompt-injection', rule: 'cn-override', offset: bypassIdx });
+  }
 }
 
 function checkLeakage(input) {
   fields(input, ['version', 'files'], ['leakGlobs']);
   requireValid(input.version === 1, 'unsupported-version');
-  const leakGlobs = input.leakGlobs || [];
+  const leakGlobs = input.leakGlobs === undefined ? [] : input.leakGlobs;
   requireValid(Array.isArray(leakGlobs) && leakGlobs.length <= 32, 'invalid-leak-globs');
-  const globRegexes = leakGlobs.map(g => {
+  const compiledGlobs = leakGlobs.map(g => {
     requireValid(typeof g === 'string' && g.trim().length > 0 && g.length <= 160, 'invalid-leak-globs');
-    return { glob: g, rx: globToRegExp(g), nestedRx: globToRegExp('**/' + g.replace(/^\.\//, '')) };
+    const direct = normalizeGlobSegments(g);
+    const nested = direct[0] === '**' ? direct : ['**', ...direct];
+    return { glob: g, direct, nested };
   });
 
   const fileNames = keysOf(input.files);
@@ -210,14 +285,18 @@ function checkLeakage(input) {
   for (const rawName of fileNames) {
     const content = input.files[rawName];
     requireValid(typeof content === 'string', 'invalid-file-content');
-    const rel = rawName.replace(/\\/g, '/').replace(/^\.\//, '');
-    for (const g of globRegexes) {
-      if (g.rx.test(rel) || g.nestedRx.test(rel)) {
-        findings.push({ file: rel, category: 'leak-path', rule: g.glob, offset: 0 });
-        break;
+    const { display, segs, hasTraversal } = normalizeLeakPath(rawName);
+    if (hasTraversal) {
+      findings.push({ file: display, category: 'leak-path', rule: 'path-traversal', offset: 0 });
+    } else {
+      for (const g of compiledGlobs) {
+        if (matchPathSegments(g.direct, segs) || matchPathSegments(g.nested, segs)) {
+          findings.push({ file: display, category: 'leak-path', rule: g.glob, offset: 0 });
+          break;
+        }
       }
     }
-    scanContentLeakage(rel, content, findings);
+    scanContentLeakage(display, content, findings);
   }
   return {
     version: 1,
@@ -260,11 +339,21 @@ function compileSurfaceMatchers(surface) {
   const skillNameRule = surface.skillNameRule || 'must_match';
   requireValid(['must_match', 'overrides_dir'].includes(skillNameRule), 'invalid-skill-name-rule');
   const hooksFile = surface.hooksFile ? normalizeRel(surface.hooksFile) : null;
+
+  if (surface.hookEvents !== undefined) assertStringArray(surface.hookEvents, 32, 'invalid-hook-events');
   const hookEvents = new Set(surface.hookEvents || []);
+
   const pluginDir = surface.pluginDir ? normalizeRel(surface.pluginDir) : null;
+
+  if (surface.reservedScripts !== undefined) assertStringArray(surface.reservedScripts, 64, 'invalid-reserved-scripts');
   const reservedScripts = new Set(surface.reservedScripts || []);
+
   const allowSubagents = surface.allowSubagents !== false;
   const subagentRequiresMode = Boolean(surface.subagentRequiresMode);
+
+  if (surface.extraAllowedPrefixes !== undefined) {
+    assertStringArray(surface.extraAllowedPrefixes, 16, 'invalid-extra-prefixes');
+  }
   const extraAllowedPrefixes = (surface.extraAllowedPrefixes || []).map(p => normalizeRel(p) + '/');
 
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -348,6 +437,12 @@ function validateHooksJson(spec, src, errors) {
         errors.push(`${spec.hooksFile}: ${eventName}[${idx}] must be an object`);
         return;
       }
+      if (Object.hasOwn(entry, 'hooks')) {
+        if (!Array.isArray(entry.hooks) || entry.hooks.length === 0) {
+          errors.push(`${spec.hooksFile}: ${eventName}[${idx}] requires a non-empty hooks array`);
+          return;
+        }
+      }
       // Support both flat command entries (Antigravity hooks.json) and nested matcher entries (Claude/Codex/Qoder)
       const list = Array.isArray(entry.hooks) ? entry.hooks : [entry];
       for (const h of list) {
@@ -372,7 +467,7 @@ function treeDiversity(treesMap) {
   if (names.length < 2) {
     return { n: names.length, nDistinct: names.length, meanLineJaccard: 1.0, collapsed: false };
   }
-  const lineSets = {};
+  const lineSets = Object.create(null);
   const fingerprints = new Set();
   for (const name of names) {
     const t = treesMap[name];
@@ -411,7 +506,7 @@ function treeDiversity(treesMap) {
 }
 
 function normalizeTreeMap(rawTree) {
-  const out = {};
+  const out = Object.create(null);
   const offSurface = [];
   for (const rawKey of keysOf(rawTree)) {
     const content = rawTree[rawKey];
@@ -423,6 +518,7 @@ function normalizeTreeMap(rawTree) {
       offSurface.push(rawKey);
       continue;
     }
+    requireValid(!Object.hasOwn(out, rel), 'duplicate-path');
     out[rel] = content;
   }
   return { normalized: out, escaped: offSurface };
@@ -446,7 +542,7 @@ function auditSurface(input) {
     hooks: 0,
   };
 
-  const validTree = {};
+  const validTree = Object.create(null);
   for (const [rel, content] of Object.entries(tree)) {
     const component = classifyPath(spec, rel);
     if (!component) {
@@ -460,7 +556,7 @@ function auditSurface(input) {
     errors.push(`off-surface files rejected: ${offSurface.sort().slice(0, 6).join(', ')}`);
   }
 
-  const alwaysOnBody = spec.alwaysOn.map(rel => validTree[rel] || '').join('\n\n');
+  const alwaysOnBody = spec.alwaysOn.map(rel => (Object.hasOwn(validTree, rel) ? validTree[rel] : '')).join('\n\n');
   census.alwaysOnChars = alwaysOnBody.length;
   census.files = Object.keys(validTree).length;
 
@@ -487,7 +583,7 @@ function auditSurface(input) {
     }
     if (spec.scriptRx.test(rel) || spec.skillScriptRx.test(rel)) {
       scriptFiles.add(rel);
-      if (spec.scriptRx.test(rel)) census.scripts++;
+      census.scripts++;
     }
     if (spec.pluginRx && spec.pluginRx.test(rel)) census.plugins++;
     if (spec.hooksFile && rel === spec.hooksFile) census.hooks = 1;
@@ -550,7 +646,8 @@ function auditSurface(input) {
     validateHooksJson(spec, validTree[spec.hooksFile], errors);
   }
 
-  const leakage = checkLeakage({ version: 1, files: validTree, leakGlobs: input.leakGlobs || [] });
+  // Scan FULL input tree (including off-surface files) so leaked grader files never hide off-surface.
+  const leakage = checkLeakage({ version: 1, files: input.tree, leakGlobs: input.leakGlobs || [] });
   if (!leakage.ok) {
     errors.push(`leakage tripwire fired (${leakage.findingCount} finding(s))`);
   }
@@ -563,7 +660,7 @@ function auditSurface(input) {
     const added = Object.keys(validTree).filter(k => !Object.hasOwn(base, k)).sort();
     const removed = Object.keys(base).filter(k => !Object.hasOwn(validTree, k)).sort();
     const modified = Object.keys(validTree).filter(k => Object.hasOwn(base, k) && base[k] !== validTree[k]).sort();
-    const baseAlwaysOn = spec.alwaysOn.map(rel => base[rel] || '').join('\n\n');
+    const baseAlwaysOn = spec.alwaysOn.map(rel => (Object.hasOwn(base, rel) ? base[rel] : '')).join('\n\n');
     alwaysOnCharDelta = census.alwaysOnChars - baseAlwaysOn.length;
     diffSummary = { added, removed, modified, alwaysOnCharDelta };
     if (alwaysOnCharDelta > 0) {
@@ -682,11 +779,23 @@ function evaluateRecursion(input) {
   assertLabel(input.baseline.evidence);
   const checkNames = checkChecksMap(input.baseline.checks);
 
-  const ledgerReport = input.ledger
-    ? verifyLedger(input.ledger, input.k, Boolean(input.strictBudget))
-    : null;
-  if (ledgerReport && !ledgerReport.ok && ledgerReport.duplicates.length > 0) {
-    throw new TypeError('duplicate-ledger-label');
+  const strictBudget = input.strictBudget === true;
+  let ledgerReport = null;
+  if (input.ledger) {
+    ledgerReport = verifyLedger(input.ledger, input.k, strictBudget);
+    if (!ledgerReport.ok && ledgerReport.duplicates.length > 0) {
+      throw new TypeError('duplicate-ledger-label');
+    }
+  } else if (strictBudget) {
+    ledgerReport = {
+      ok: false,
+      expectedR: 4 * input.k,
+      actualR: 0,
+      expectedP: 3 * input.k,
+      actualP: 0,
+      duplicates: [],
+      reason: 'missing-ledger',
+    };
   }
 
   let executionFailedStages = [];
@@ -751,17 +860,28 @@ function evaluateRecursion(input) {
       const vsPrev = diffChecks(currentChecks, cp.checks, checkNames);
       const vsBase = diffChecks(input.baseline.checks, cp.checks, checkNames);
       const score = passCountOf(cp.checks);
-      const safeVsBase = vsBase.regressed.length === 0 && vsBase.unknown.length === 0 && !cp.executionFailed;
+      // Require an actual safe gain over baseline (not keptBase, not ungraded, not executionFailed).
+      const safeGainVsBase = !cp.keptBase && !cp.executionFailed && vsBase.status === 'improved';
 
       // In sequential mode KEEP_BASE retains the current checkpoint, never resets to base.
       const effectiveLabel = cp.keptBase ? currentLabel : cp.id;
       const effectiveChecks = cp.keptBase ? currentChecks : cp.checks;
-      const driftedFromBest = bestCheckpoint.label !== 'base' &&
-        (diffChecks(bestCheckpoint.checks, effectiveChecks, checkNames).regressed.length > 0);
 
-      if (safeVsBase && score > bestCheckpoint.score) {
+      if (safeGainVsBase && score > bestCheckpoint.score) {
         bestCheckpoint = { label: cp.id, round: round.round, checks: cp.checks, score };
       }
+
+      // Compute drift AFTER updating bestCheckpoint so a newly superior checkpoint never flags drift to itself,
+      // and catch regressions, unknown degradations, or lower pass count relative to bestCheckpoint.
+      let driftedFromBest = false;
+      if (bestCheckpoint.label !== 'base' && effectiveLabel !== bestCheckpoint.label) {
+        const diffBest = diffChecks(bestCheckpoint.checks, effectiveChecks, checkNames);
+        driftedFromBest =
+          diffBest.regressed.length > 0 ||
+          diffBest.unknown.length > 0 ||
+          passCountOf(effectiveChecks) < bestCheckpoint.score;
+      }
+
       roundReports.push({
         round: round.round,
         previousCheckpoint: currentLabel,
@@ -835,10 +955,17 @@ function evaluateRecursion(input) {
     };
   });
 
+  if (input.finals !== undefined) {
+    requireValid(Array.isArray(input.finals) && input.finals.length <= 12, 'invalid-finals');
+  }
   const finalsReports = (input.finals || []).map(f => {
     fields(f, ['id', 'evidence', 'checks'], ['from', 'keptBase', 'fellBack', 'executionFailed']);
     assertLabel(f.id);
     assertLabel(f.evidence);
+    if (f.from !== undefined) {
+      requireValid(Array.isArray(f.from) && f.from.length <= 12, 'invalid-finals-from');
+      f.from.forEach(lbl => assertLabel(lbl));
+    }
     requireValid(!seenIds.has(f.id) && !evidenceSeen.has(f.evidence), 'duplicate-run');
     seenIds.add(f.id);
     evidenceSeen.add(f.evidence);
@@ -950,9 +1077,23 @@ function blindSelect(input) {
   for (const c of input.candidates) {
     fields(c, ['label', 'ok', 'delivered'], ['executionFailed', 'regressed', 'summary', 'artifactHash']);
     assertLabel(c.label);
+    requireValid(typeof c.ok === 'boolean' && typeof c.delivered === 'boolean', 'invalid-boolean');
+    if (c.executionFailed !== undefined) requireValid(typeof c.executionFailed === 'boolean', 'invalid-boolean');
+    if (c.regressed !== undefined) requireValid(typeof c.regressed === 'boolean', 'invalid-boolean');
+    if (c.summary !== undefined) requireValid(typeof c.summary === 'string' && c.summary.length <= 2000, 'invalid-summary');
+    if (c.artifactHash !== undefined) requireValid(typeof c.artifactHash === 'string' && c.artifactHash.length <= 128, 'invalid-hash');
     requireValid(!seen.has(c.label), 'duplicate-candidate');
     seen.add(c.label);
-    if (c.executionFailed) {
+
+    if (c.summary !== undefined) {
+      const leak = checkLeakage({ version: 1, files: { [`candidate-${c.label}.txt`]: c.summary } });
+      if (!leak.ok) {
+        dropped.push({ label: c.label, reason: 'leakage-blocked' });
+        continue;
+      }
+    }
+
+    if (c.executionFailed === true) {
       dropped.push({ label: c.label, reason: 'execution-failed' });
     } else if (!c.ok || !c.delivered) {
       dropped.push({ label: c.label, reason: 'non-delivering-or-failed' });
@@ -985,8 +1126,8 @@ function blindSelect(input) {
     const item = byLabel.get(lbl);
     return {
       id,
-      ...(item.summary !== undefined ? { summary: String(item.summary).slice(0, 400) } : {}),
-      ...(item.artifactHash !== undefined ? { artifactHash: String(item.artifactHash).slice(0, 64) } : {}),
+      ...(item.summary !== undefined ? { summary: item.summary.slice(0, 400) } : {}),
+      ...(item.artifactHash !== undefined ? { artifactHash: item.artifactHash.slice(0, 64) } : {}),
     };
   });
 
@@ -1025,6 +1166,13 @@ function blindSelect(input) {
   }
 
   fields(input.choice, ['id'], ['why']);
+  if (input.choice.why !== undefined) {
+    requireValid(typeof input.choice.why === 'string' && input.choice.why.length <= 2000, 'invalid-choice-why');
+    const whyLeak = checkLeakage({ version: 1, files: { 'choice-why.txt': input.choice.why } });
+    if (!whyLeak.ok) {
+      throw new TypeError('choice-leakage-detected');
+    }
+  }
   const pickedId = typeof input.choice.id === 'string' ? input.choice.id.trim() : '';
   if (Object.hasOwn(idMap, pickedId)) {
     const chosenLabel = idMap[pickedId];
@@ -1071,14 +1219,23 @@ function blindSelect(input) {
 // ---------------------------------------------------------------------------
 // 5. Per-Component Reflection + Confounded / NO_ENTRY Gate (prompts.py)
 // ---------------------------------------------------------------------------
+function redactEdits(edits) {
+  return edits.map(row => ({
+    ...row,
+    change: '[REDACTED]',
+    observed: '[REDACTED]',
+  }));
+}
+
 function reflectTrial(input) {
   fields(input, ['version', 'scope', 'cue', 'suite', 'task', 'adoptedLabel', 'edits'], ['experience']);
   requireValid(input.version === 1, 'unsupported-version');
   for (const field of ['scope', 'cue', 'suite', 'task', 'adoptedLabel']) assertLabel(input[field]);
   requireValid(Array.isArray(input.edits) && input.edits.length >= 1 && input.edits.length <= 32, 'invalid-edits');
 
-  const leakFiles = {};
-  const normalizedEdits = input.edits.map((row, idx) => {
+  // Pass 1: validate rows and compute cross-row distinct components per candidate
+  const candidateComponents = new Map();
+  const parsedRows = input.edits.map(row => {
     fields(row, ['component', 'candidates', 'change', 'observed', 'verdict'], ['changedComponentsCount', 'isolated']);
     requireValid(COMPONENTS.includes(row.component), 'invalid-component');
     requireValid(Array.isArray(row.candidates) && row.candidates.length >= 1 && row.candidates.length <= 12, 'invalid-edit-candidates');
@@ -1086,17 +1243,32 @@ function reflectTrial(input) {
     assertShortText(row.change, 400, 'invalid-edit-change');
     assertShortText(row.observed, 400, 'invalid-edit-observed');
     requireValid(VERDICTS.includes(row.verdict), 'invalid-verdict');
+    if (row.isolated !== undefined) requireValid(typeof row.isolated === 'boolean', 'invalid-boolean');
+    const declaredCount = row.changedComponentsCount === undefined ? 1 : row.changedComponentsCount;
+    requireValid(Number.isInteger(declaredCount) && declaredCount >= 1 && declaredCount <= 8, 'invalid-component-count');
+    for (const cand of row.candidates) {
+      let set = candidateComponents.get(cand);
+      if (!set) {
+        set = new Set();
+        candidateComponents.set(cand, set);
+      }
+      set.add(row.component);
+    }
+    return { row, declaredCount };
+  });
 
-    const count = row.changedComponentsCount === undefined ? 1 : row.changedComponentsCount;
-    requireValid(Number.isInteger(count) && count >= 1 && count <= 8, 'invalid-component-count');
+  // Pass 2: build normalized edits with automatic single-row AND cross-row confounding enforcement
+  const editLeakFiles = Object.create(null);
+  const normalizedEdits = parsedRows.map(({ row, declaredCount }, idx) => {
+    const inferredCount = Math.max(...row.candidates.map(cand => candidateComponents.get(cand).size));
+    const effectiveCount = Math.max(declaredCount, inferredCount);
     let verdict = row.verdict;
     let downgradedReason = null;
-    // Harness² anti-poisoning invariant: multi-component unisolated edits MUST be confounded.
-    if (count > 1 && row.isolated !== true && (verdict === 'helped' || verdict === 'hurt')) {
+    if (effectiveCount > 1 && row.isolated !== true && (verdict === 'helped' || verdict === 'hurt')) {
       verdict = 'confounded';
       downgradedReason = 'multi-component-unisolated';
     }
-    leakFiles[`edit-${idx}.txt`] = `${row.change}\n${row.observed}`;
+    editLeakFiles[`edit-${idx}.txt`] = `${row.change}\n${row.observed}`;
     return {
       component: row.component,
       leverCost: LEVER_COST_ORDER[row.component],
@@ -1107,6 +1279,21 @@ function reflectTrial(input) {
       ...(downgradedReason ? { downgradedFrom: row.verdict, downgradedReason } : {}),
     };
   });
+
+  // Scan ALL edits BEFORE any early return so secrets/injections are never echoed even without experience.
+  const editLeak = checkLeakage({ version: 1, files: editLeakFiles });
+  if (!editLeak.ok) {
+    return {
+      version: 1,
+      status: 'NO_ENTRY',
+      reason: 'leakage-tripwire-blocked',
+      leakage: editLeak,
+      edits: redactEdits(normalizedEdits),
+      experience: null,
+      markdown: null,
+      boundary: 'Blocked by anti-leakage tripwire; never store or echo grader verdicts, secrets, or injection text.',
+    };
+  }
 
   const actionableEdits = normalizedEdits.filter(e => e.verdict === 'helped' || e.verdict === 'hurt');
 
@@ -1140,14 +1327,16 @@ function reflectTrial(input) {
     };
   }
 
-  leakFiles['experience.md'] = `${exp.cue}\n${exp.lesson}\n${exp.evidence}`;
-  const leak = checkLeakage({ version: 1, files: leakFiles });
-  if (!leak.ok) {
+  const expLeak = checkLeakage({
+    version: 1,
+    files: { 'experience.md': `${exp.cue}\n${exp.lesson}\n${exp.evidence}` },
+  });
+  if (!expLeak.ok) {
     return {
       version: 1,
       status: 'NO_ENTRY',
       reason: 'leakage-tripwire-blocked',
-      leakage: leak,
+      leakage: expLeak,
       edits: normalizedEdits,
       experience: null,
       markdown: null,
@@ -1226,7 +1415,7 @@ function buildLibraryIndex(input) {
   const excludedFutureTasks = [];
   const activeEntries = [];
   const suspendedEntries = [];
-  const leakFiles = {};
+  const leakFiles = Object.create(null);
   const retractedIds = new Set();
 
   const retainedEntries = [];
@@ -1264,8 +1453,9 @@ function buildLibraryIndex(input) {
     }
   }
 
-  for (const e of retainedEntries) {
-    leakFiles[`${e.task}.md`] = `${e.cue}\n${e.lesson}\n${e.evidence}`;
+  retainedEntries.forEach((e, idx) => {
+    // Unique per-entry key so multiple entries sharing one task never overwrite each other in leakage scan.
+    leakFiles[`entry-${idx}-${e.task}.md`] = `${e.cue}\n${e.lesson}\n${e.evidence}`;
     const outcome = e.outcome || 'supported';
     const suspended = outcome !== 'supported' || Boolean(e.retractedBy) || Boolean(e.id && retractedIds.has(e.id));
     const record = {
@@ -1283,7 +1473,7 @@ function buildLibraryIndex(input) {
     };
     if (suspended) suspendedEntries.push(record);
     else activeEntries.push(record);
-  }
+  });
 
   const leak = checkLeakage({ version: 1, files: leakFiles });
   if (!leak.ok) {
@@ -1426,7 +1616,7 @@ const MODES = {
 };
 
 async function runCli(modeFlag) {
-  const entry = MODES[modeFlag];
+  const entry = Object.hasOwn(MODES, modeFlag) ? MODES[modeFlag] : null;
   if (!entry) {
     process.stderr.write('Usage: node harness-evolve.cjs [--audit-surface|--check-leakage|--recursion|--blind-select|--reflect|--library-index|--selftest]\n');
     process.exitCode = 2;

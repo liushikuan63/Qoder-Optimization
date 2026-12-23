@@ -42,7 +42,7 @@ Get-Content -Raw -Encoding UTF8 trial.json | node ./evolution.js compare
 - 获准记录后，在下节的 `observation` 或 `correction` 中加入 `trial` 对象，填入对照输入。整条记录上限 16 KiB。真实本地验证要求 `verified=true`、`explicit=false`、`evidence.source=local-validation`，以及一致的主题、范围、任务号。用 `summary` 说明适用条件与取舍，在 `evidence.detail` 给出复核方式。工具重算 `selected`，人工仍须核对证据。对照记录不参与偏好晋升计数。
 - 后续 `compare` 只在范围、主题、套件和操作 id 一致时复用。近 30 天选中项按异任务去重，`priorTasks` 仅作提示。最多取 64 行，旧回归和用户撤回优先保留并阻止该操作。用户明确撤回某个选中项时，用同主题同范围的 `rejection`，指定 `explicit=true`、`evidence.source=user` 和 `retract` 为原记录 id。未指定目标的明确用户否定作用于整个主题和范围。实际文件撤销仍按回退流程办理。
 
-## Harness² 只读分析子命令
+## Harness2 只读分析子命令
 
 以下 5 个子命令均由同目录 `scripts/harness-evolve.cjs` 提供纯只读计算：**绝不创建 `evolution/` 目录或 `.lock` 锁文件**，经 `safePath` 严格拒绝符号链接，并遵循 `--root`、`QODER_HOME` 与调用端隔离规则。输入错误、路径为符号链接或受暂停约束时退出码为 2 且标准输出为空。
 
