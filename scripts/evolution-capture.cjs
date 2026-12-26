@@ -59,13 +59,19 @@ function config() {
   return merged;
 }
 
-// 暂停开关：缺文件=启用；enabled 非布尔=损坏，停止采集且不重置（与 evolution.js isEnabled 同口径）。
+// 仅缺文件时默认启用。重复键、非法开关和链接均停止采集且不重置。
 function captureEnabled() {
-  if (!fs.existsSync(CONTROL)) return { ok: true };
-  let value;
-  try { value = JSON.parse(fs.readFileSync(CONTROL, 'utf8')); } catch { return { ok: false, reason: 'CONTROL_INVALID' }; }
-  if (!value || typeof value !== 'object' || typeof value.enabled !== 'boolean') return { ok: false, reason: 'CONTROL_INVALID' };
-  return value.enabled ? { ok: true } : { ok: false, reason: 'PAUSED' };
+  const invalid = { ok: false, reason: 'CONTROL_INVALID' };
+  try {
+    for (const dir of [CLIENT_ROOT, EVOLUTION_DIR]) {
+      if (!fs.lstatSync(dir).isDirectory()) return invalid;
+    }
+    if (!fs.lstatSync(CONTROL).isFile()) return invalid;
+    const { enabled } = signal.parseEvolutionControl(fs.readFileSync(CONTROL, 'utf8'));
+    return enabled ? { ok: true } : { ok: false, reason: 'PAUSED' };
+  } catch (error) {
+    return error.code === 'ENOENT' ? { ok: true } : invalid;
+  }
 }
 
 function heartbeat(line) {

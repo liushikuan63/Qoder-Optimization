@@ -482,24 +482,6 @@ function scanInbox(root, days, warnings, carrierText) {
 }
 
 const LEVER_ORDER = 'skill > script > hook > always-on-rules';
-const FORBIDDEN_JSON_KEYS = new Set(['constructor', 'prototype', '__proto__']);
-
-function parseJsonNoDuplicateKeys(text) {
-  const value = JSON.parse(text);
-  const stack = [];
-  for (const [token] of String(text).matchAll(/"(?:\\.|[^"\\])*"\s*:?|[{}]/gu)) {
-    if (token === '{') stack.push(new Set());
-    else if (token === '}') stack.pop();
-    else if (token.endsWith(':')) {
-      const name = JSON.parse(token.slice(0, -1));
-      if (FORBIDDEN_JSON_KEYS.has(name)) throw new TypeError('forbidden-key');
-      const cur = stack[stack.length - 1];
-      if (!cur || cur.has(name)) throw new TypeError('duplicate-key');
-      cur.add(name);
-    }
-  }
-  return value;
-}
 
 function checkNoSymlinkPath(root, relParts) {
   let cur = path.resolve(root);
@@ -610,27 +592,19 @@ function inspectCaptureHealth(root, warnings) {
       control = { status: 'invalid', valid: false, enabled: null, exists: true, error: 'control.json must be a regular file' };
     } else {
       try {
-        const raw = fs.readFileSync(controlFile, 'utf8').replace(/^\uFEFF/, '');
-        const parsed = parseJsonNoDuplicateKeys(raw);
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || typeof parsed.enabled !== 'boolean') {
-          control = { status: 'invalid', valid: false, enabled: null, exists: true, error: 'enabled must be a JSON boolean' };
-        } else {
-          control = {
-            status: parsed.enabled ? 'enabled' : 'paused',
-            valid: true,
-            enabled: parsed.enabled,
-            exists: true,
-          };
-        }
+        const { parseEvolutionControl } = require('./evolution-signal-core.js');
+        const { enabled } = parseEvolutionControl(fs.readFileSync(controlFile, 'utf8'));
+        control = { status: enabled ? 'enabled' : 'paused', valid: true, enabled, exists: true };
       } catch (err) {
+        let error = 'invalid JSON in control.json';
+        if (err.message === 'duplicate-key') error = 'duplicate key in control.json';
+        if (err.message === 'enabled must be a JSON boolean') error = err.message;
         control = {
           status: 'invalid',
           valid: false,
           enabled: null,
           exists: true,
-          error: err instanceof TypeError && err.message === 'duplicate-key'
-            ? 'duplicate key in control.json'
-            : 'invalid JSON in control.json',
+          error,
         };
       }
     }

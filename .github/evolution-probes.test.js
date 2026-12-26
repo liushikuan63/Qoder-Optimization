@@ -255,6 +255,30 @@ test('installed capture honors the invoking pause and decline without writing th
   assert.equal(f.run([f.capture, '--report', '--json']).declined, 0);
 });
 
+test('capture and candidate health agree on corrupt, paused and BOM-prefixed controls', t => {
+  const f = fixture(t);
+  const capture = path.resolve(__dirname, '../scripts/evolution-capture.cjs');
+  const control = path.join(f.journal, 'control.json');
+  const transcript = path.join(f.home, 'input.jsonl');
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: '以后都要先跑测试' } }) + '\n');
+  fs.mkdirSync(f.journal);
+  for (const [raw, status, reason] of [
+    ['{"enabled":false,"enabl\\u0065d":true}', 'invalid', 'CONTROL_INVALID'],
+    ['{"enabled":true,"metadata":{"key":0,"key":1}}', 'invalid', 'CONTROL_INVALID'],
+    ['{"enabled":true,"constructor":{}}', 'invalid', 'CONTROL_INVALID'],
+    ['{"enabled":"false"}', 'invalid', 'CONTROL_INVALID'],
+    ['\uFEFF{"enabled":false}', 'paused', 'PAUSED'],
+    ['\uFEFF{"enabled":true}', 'enabled', undefined],
+  ]) {
+    fs.writeFileSync(control, raw);
+    f.raw([capture], { hook_event_name: 'Stop', session_id: 'test', transcript_path: transcript });
+    assert.equal(f.run([scanner, '--json']).captureHealth.control.status, status);
+    assert.equal(f.run([capture, '--report', '--json']).capture.reason, reason);
+    assert.equal(fs.existsSync(path.join(f.journal, 'inbox.jsonl')), !reason);
+    assert.equal(fs.readFileSync(control, 'utf8'), raw);
+  }
+});
+
 test('installed Stop gate consumes only its own pending suggestion and gives a client-specific decline command', t => {
   const f = sharedScripts(t);
   const session = 'gate-001';

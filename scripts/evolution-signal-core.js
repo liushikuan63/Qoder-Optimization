@@ -168,6 +168,26 @@ function queuedUserTextOf(entry) {
   return cleanUserText(textOfContent(att.prompt));
 }
 
+// JSON.parse 只保留同名字段的最后一项。开关存在歧义时，采集、R19 与健康检查都应停止。
+const FORBIDDEN_JSON_KEYS = new Set(['constructor', 'prototype', '__proto__']);
+function parseEvolutionControl(text) {
+  const value = JSON.parse(text.replace(/^\uFEFF/, ''));
+  const stack = [];
+  for (const [token] of text.matchAll(/"(?:\\.|[^"\\])*"\s*:?|[{}]/gu)) {
+    if (token === '{') stack.push(new Set());
+    else if (token === '}') stack.pop();
+    else if (token.endsWith(':')) {
+      const name = JSON.parse(token.slice(0, -1));
+      if (FORBIDDEN_JSON_KEYS.has(name)) throw new TypeError('forbidden-key');
+      const keys = stack.at(-1);
+      if (keys.has(name)) throw new TypeError('duplicate-key');
+      keys.add(name);
+    }
+  }
+  if (!value || typeof value.enabled !== 'boolean') throw new TypeError('enabled must be a JSON boolean');
+  return value;
+}
+
 function captureScope(userText) {
   const text = typeof userText === 'string' ? userText : '';
   return {
@@ -220,6 +240,6 @@ module.exports = {
   PREFERENCE_NOTE, KINDS, CARRIER_ROUTE, EVOLUTION_ASK,
   normalize, isMetaOrQuote, declinesEvolution, classifyPreference, preferenceNote,
   classifyProblem, classifyAssistantNote, captureScope, suggestCarriers, topicFor,
-  isEvolutionAsk, popupWorthy,
+  isEvolutionAsk, popupWorthy, parseEvolutionControl,
   INJECTED_PREFIX, textOfContent, cleanUserText, queuedUserTextOf,
 };
