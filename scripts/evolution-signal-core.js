@@ -218,6 +218,23 @@ function parseInboxLine(line) {
   return record;
 }
 
+// 先查原短名。多个会话共享前 8 位时，由调用方传入完整会话的 SHA-256 用于第二个文件名。
+function pendingNames(session, sha256Hex) {
+  const prefix = String(session || 'unknown').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 8);
+  const base = 'pending-' + prefix;
+  return [base + '.json', base + '-' + sha256Hex.slice(0, 16) + '.json'];
+}
+
+const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
+function validPending(value, session, now) {
+  if (!Array.isArray(value?.items) || typeof value.at !== 'string') return null;
+  if (Object.hasOwn(value, 'session') && value.session !== session) return null;
+  const at = Date.parse(value.at);
+  if (!Number.isFinite(at) || at > now || now - at > PENDING_TTL_MS) return null;
+  const items = value.items.filter(item => typeof item?.topic === 'string' && item.topic.trim());
+  return items.length ? { ...value, items } : null;
+}
+
 // —— 收尾建议弹窗（2026-11-12 用户明确要求）：采集层写 pending，门禁 R19 强制弹 ——
 // 只认"问的是自进化建议"的弹窗：开工确认卡 / 清理卡也用 AskUserQuestion，不能拿它们冒充已问过建议。
 // 判据只用自进化专有词：真实清理卡正文含「可清理候选 N 项」，旧判据里的 /候选|载体|采纳/ 会把它当成
@@ -253,6 +270,7 @@ function topicFor(signal) {
 
 module.exports = {
   isInboxFile, parseInboxLine,
+  pendingNames, validPending, PENDING_TTL_MS,
   LONG_TERM, LONG_TERM_BROAD, EXPLICIT, REPEAT, META, RULE_QUOTE,
   TOOL_GAP, REPEATED_FAILURE, READ_ONLY, HANDOFF_ONLY, NO_MEMORY,
   PREFERENCE_NOTE, KINDS, CARRIER_ROUTE, EVOLUTION_ASK,
