@@ -165,6 +165,7 @@ test('rules discovery previews one whole package for missing and modified skills
   assert.equal(hook.status, 0, hook.stdout + hook.stderr);
   const hookContext = JSON.parse(hook.stdout).hookSpecificOutput.additionalContext;
   assert.match(hookContext, /NEXT_ACTION: ASK_INSTALL_OR_UPDATE.*规则版必须整套安装或更新/);
+  assert.match(hookContext, /本次匹配.*safe-text-editing/);
   assert.match(hookContext, /install-package[.]cjs.*--dry-run/);
   assert.doesNotMatch(hookContext, /\(ASK_INSTALL\)|是否安装 safe-text-editing/);
 
@@ -180,7 +181,10 @@ test('rules discovery previews one whole package for missing and modified skills
   assert.ok(ranked.items.every(item => item.action === 'KEEP' && item.authorized));
   assert.ok(ranked.summary.omitted > 0);
   assert.ok(ranked.summary.packageMaintenance.install > 0);
-  preview(advise(crowded));
+  const combined = advise(crowded);
+  preview(combined);
+  assert.match(combined.stdout, /本次匹配.*safe-text-editing/);
+  assert.equal(ranked.summary.requiresConfirmation, 1);
   const reminder = JSON.parse(submit(crowded).stdout).hookSpecificOutput.additionalContext;
   assert.equal(reminder.match(/install-package[.]cjs.*--dry-run/g)?.length, 1, reminder);
   assert.match(reminder, /已明确指定 verify-before-claim/);
@@ -194,7 +198,11 @@ test('rules discovery previews one whole package for missing and modified skills
   }
   const changed = advise('安装 skills-router');
   preview(changed);
+  assert.match(changed.stdout, /本次匹配.*skills-router/);
   assert.match(changed.stdout, /NEXT_ACTION: ASK_UPDATE/);
+  const mixed = advise('安装 skills-router；安装 safe-text-editing');
+  preview(mixed);
+  assert.match(mixed.stdout, /本次匹配.*safe-text-editing.*skills-router/);
   assert.doesNotMatch(advise('请使用 skills-router').stdout, /--dry-run/);
   assert.match(fs.readFileSync(file, 'utf8'), /Local change/);
   fs.copyFileSync(path.join(dir, 'skills', name, 'SKILL.md'), file);

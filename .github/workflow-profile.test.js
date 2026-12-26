@@ -58,7 +58,7 @@ function fixture(t) {
   };
   return { home, client, env, install, hooks, run };
 }
-test('clean complete installation owns 18 exec hooks, deduplicated routable core entries and portable rules', t => {
+test('clean complete installation owns the full set of exec hooks, deduplicated routable core entries and portable rules', t => {
   const f = fixture(t), result = f.install();
   assert.equal(result.ready, true);
   assert.equal(result.receipt.profile, 'complete');

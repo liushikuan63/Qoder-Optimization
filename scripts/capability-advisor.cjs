@@ -466,8 +466,12 @@ function planCapabilities(options = {}) {
       const install = maintenance.filter(item => item.output.action === 'ASK_INSTALL').length;
       const update = maintenance.length - install;
       const action = update ? 'ASK_UPDATE' : 'ASK_INSTALL_OR_UPDATE';
-      const prompt = formatRulesPackagePrompt(file, clientDir, action);
+      const names = maintenance.slice(0, 3).map(({ output }) => output.name.replace(/[\x00-\x1f`]/g, ' ').trim().slice(0, 100));
+      const matched = '本次匹配 ' + names.join('、') + (maintenance.length > names.length ? ' 等' : '');
+      const counts = '（缺失 ' + install + ' 条，更新或差异待核对 ' + update + ' 条）。';
+      const prompt = matched + counts + '\n' + formatRulesPackagePrompt(file, clientDir, action);
       summary.packageMaintenance = { install, update, action, prompt };
+      if (phase === 'task') summary.requiresConfirmation = items.filter(item => !item.packageOnly && item.requiresConfirmation).length + 1;
     }
   }
   return { schema: 1, items, summary };
@@ -694,9 +698,7 @@ function main(argv) {
       if (result.items.some(item => item.action === 'ASK_USE')) console.log('NEXT_ACTION: ASK_USE — 询问是否使用已安装的相关能力；未确认不自动执行。');
       if (result.items.some(item => item.action === 'AUTO_USE')) console.log('NEXT_ACTION: AUTO_USE — 自动加载已安装能力并执行判定；派发前仍须计划确认。');
       if (result.summary.packageMaintenance) {
-        const { install, update, prompt } = result.summary.packageMaintenance;
-        console.log('匹配项缺失 ' + install + ' 条，更新或差异待核对 ' + update + ' 条。');
-        console.log(prompt);
+        console.log(result.summary.packageMaintenance.prompt);
         return;
       }
       if (result.items.some(item => item.action === 'ASK_INSTALL')) console.log('NEXT_ACTION: ASK_INSTALL — 询问是否安装缺失的通用或已选能力；不自动安装。');
