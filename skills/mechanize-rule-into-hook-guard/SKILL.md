@@ -92,7 +92,7 @@ node ~/.qoder/scripts/carrier-preflight.cjs --type hook --name <守卫名>
 | 变异 | 必须看到 |
 |---|---|
 | 摘掉 Post 入口的「出声」 | 达阈值不再拦（证明拦截来自那一行） |
-| 去掉 env 隔离 | 真实台账出现改动（证明隔离断言不是恒真） |
+| 仅撤掉 `FAIL_STREAK_STATE_DIR` | 记录转写沙箱模拟客户端的默认台账，专用测试台账逐字节一致 |
 | 阈值调成不可能命中 | 放行（证明阈值不是摆设） |
 | 破坏手段签名去重 | 同一手段重跑也涨到拦（证明「重跑不计」由该函数保证） |
 | 摘掉中性短路 | **认证 + 连接层重叠签名**被本守卫计数（证明互斥） |
@@ -105,7 +105,7 @@ node ~/.qoder/scripts/carrier-preflight.cjs --type hook --name <守卫名>
 
 判据条数由计数器打印，不手写：本机 `node scripts/fail-streak-merge-mutation.test.js` → **8 个变异 + 1 项收尾残留检查 = 9 项全绿，EXIT=0**。
 
-**变异体写在被测脚本同目录**，跑完即删并断言无残留：落到 `os.tmpdir()` 会让 `__dirname` 解析不到 core，表现为成片假红，然后你会去查一个不存在的缺陷。
+在独立沙箱中设置 `HOME`、`USERPROFILE` 和 `QODER_HOME`，把入口与 core 一起复制到模拟客户端的 `scripts/` 下。在副本旁生成变异体以满足相对引用，跑完核对残留并清理沙箱。
 
 ### 7. 台账非空核查：证明守卫真跑了
 
