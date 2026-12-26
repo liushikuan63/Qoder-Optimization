@@ -14,6 +14,11 @@ check('多阶段实现+联调+部署+提交命中候选', candidate.candidate &&
 const note = goalCandidateNote(longTask);
 check('候选提醒要求AskUserQuestion确认Goal', note.includes('AskUserQuestion') && note.includes('创建目标并持续推进'));
 check('候选提醒主动询问Vibecoding文档', note.includes('Vibecoding 四层文档') && note.includes('创建或更新'));
+for (const prompt of [longTask, '请设为 Goal 模式并持续推进']) {
+  const text = goalCandidateNote(prompt, { askTool: false });
+  check('无弹窗时正文保留文档选择及目标授权边界 ' + prompt, text.includes('正文') && text.includes('CreateGoal')
+    && text.includes('Vibecoding 四层文档') && !/弹窗|AskUserQuestion/.test(text));
+}
 
 const explicit = classifyGoalCandidate('请设为Goal模式并持续推进到完成');
 check('显式Goal请求直接识别授权', explicit.candidate && explicit.explicitGoal);

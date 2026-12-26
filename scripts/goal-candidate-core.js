@@ -40,13 +40,16 @@ function classifyGoalCandidate(prompt, options = {}) {
   return { candidate, explicitGoal, matchedStages, readOnly };
 }
 
-function goalCandidateNote(prompt) {
+function goalCandidateNote(prompt, { askTool = true, hasCard = false } = {}) {
   const result = classifyGoalCandidate(prompt);
   if (!result.candidate) return '';
+  const channel = askTool ? '用 AskUserQuestion' : '在正文中';
+  const timing = hasCard ? '并入本轮开工确认卡，' : '';
   if (result.explicitGoal) {
-    return '\n【目标候选 · 已获显式授权】当前请求明确要求目标化执行；若尚无活动目标，立即调用 CreateGoal，objective 必须包含可失败完成判据。同时检查是否已有适用的 Vibecoding 四层文档；没有则用 AskUserQuestion 主动询问是否创建，有则询问是否按本轮需求更新，禁止重复新建平行文档。';
+    return '\n【目标候选 · 已获显式授权】当前请求明确要求目标化执行；若尚无活动目标，调用 CreateGoal，objective 必须包含可失败完成判据。检查已有 Vibecoding 四层文档，' + timing + channel + ' 询问是否创建或更新，禁止重复新建平行文档。';
   }
-  return '\n【目标候选 · 需弹窗确认】当前请求同时包含多阶段实施/验证/部署或提交，或属于审查+成文类长任务，符合长任务目标候选。CreateGoal 仍需用户显式授权：开工前用 AskUserQuestion 同轮询问两项——①“创建目标并持续推进（推荐）/仅使用任务清单”；②“创建或更新 Vibecoding 四层文档（推荐）/本轮不成文”。不得静默创建目标，也不得因目录有任务包推定实施授权；已有文档只更新，不重复新建。';
+  return '\n【目标候选 · 需' + (askTool ? '弹窗' : '正文') + '确认】多阶段实施交付或审查+成文任务。CreateGoal 仍需用户显式授权。'
+    + timing + channel + ' 同轮询问两项——①“创建目标并持续推进（推荐）/仅使用任务清单”；②“创建或更新 Vibecoding 四层文档（推荐）/本轮不成文”。已有选择或明确拒绝不重复问；目录有任务包不代表实施授权，已有文档只更新。';
 }
 
 module.exports = { classifyGoalCandidate, goalCandidateNote };

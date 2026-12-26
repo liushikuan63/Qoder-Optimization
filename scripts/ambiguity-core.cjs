@@ -48,49 +48,53 @@ function classifyAmbiguity(prompt) {
   return { level: null, signals: [], text };
 }
 
-function buildAmbiguityNote(result, context) {
+function clientDirectory() {
+  try { return require('./client-root.js').clientRoot(undefined, process.argv[1]); }
+  catch { return path.join(process.env.HOME || process.env.USERPROFILE || '.', '.qoder'); }
+}
+
+function decisionCommand(binding, root = clientDirectory()) {
+  const installed = path.join(root, 'scripts', 'ambiguity-core.cjs');
+  const script = fs.existsSync(installed) ? installed : __filename;
+  return { executable: process.execPath, args: [script, '--decision', '-', '--binding', binding, '--json'] };
+}
+
+function buildAmbiguityNote(result, context, { hasCard = true, askTool = true, clientRoot = clientDirectory() } = {}) {
   if (!result || !result.level) return '';
   const signal = result.signals[0] || '泛化请求';
   const explicitUnclear = result.signals.includes('显式指令不清');
-  const base = result.level === 'high'
-    ? (explicitUnclear
-      ? '\n【需求含混 · 规则初筛命中（高）】信号：显式指令不清。用户已明确表示指令/需求/意图/表述不清：存在多种可能，必须先提问，不得自行选择一种理解直接开工。'
-        + '\n- 用 AskUserQuestion 只问一个核心问题：给出 2–4 个真实备选（推荐项在前、写清各自的对象、范围、验收与代价），选项取「按理解 A 执行 / 按理解 B 执行 / 继续澄清 / 取消」中适用的 2–4 个；不得凭猜测直接开工，不用开放问答代替选项，不隐藏低置信备选。'
-        + '\n- 用户回答前只做只读调查：不写入、不改文件、不产出成品；回答后按其选择执行，并复述对象与验收依据。'
-        + '\n- 提示词纠正：可按 /clarify 给 1 条保留原意的纠正稿（补全对象、范围、验收与禁止项）作为备选之一；纠正稿只是建议，不构成执行授权，不得借改写扩大范围。'
-        + '\n- C 档且任务中大型/多阶段/要成文：可把一次性提问升级为 grill——1–3 轮、每轮 ≤4 问、每题 2–4 个真实备选，覆盖目标/不做/主路径/不变量/异常/验收后收敛；简单任务仍只问一个核心问题。'
-      : '\n【需求含混 · 规则初筛命中（高）】信号：' + signal + '。初筛只负责高召回，不是结论：请结合完整请求与会话上下文做模型判别。'
-        + '\n- clear：能指出具体对象、范围与验收依据 → 按开工确认卡确认后做；简单纯问答可直接答，其余任务按卡复述理解、步骤与并行（确认至多一次）；'
-        + '\n- assumption：对象明确但实现细节未定 → 说明可逆假设后按开工确认卡确认；'
-        + '\n- clarify：目标、对象或验收仍无法确定 → 只问一个核心问题，并用 AskUserQuestion 给 2–4 个真实备选（推荐项在前、写清各自代价与影响），不得凭猜测直接开工。'
-        + '\n- C 档且任务中大型/多阶段/要成文：可把一次性提问升级为 grill——1–3 轮、每轮 ≤4 问、每题 2–4 个真实备选，覆盖目标/不做/主路径/不变量/异常/验收后收敛；简单任务仍只问一个核心问题。'
-        + '\n- 提示词纠正：请求本身缺对象、范围或验收时，可先按 /clarify 给 1 条保留原意的纠正稿（补全对象、范围、验收与禁止项），用 AskUserQuestion 让用户在「按纠正稿执行 / 继续澄清 / 取消」中选择；纠正稿只是建议，不构成执行授权，不得借改写扩大范围。'
-        + '\n判为 clear 时须在回复中写明对象与验收依据；判为 clarify 时不得先猜着执行再补问；与答案无关且已获授权的部分可继续。')
-    : '\n【需求含混 · 规则初筛命中（中）】信号：' + signal + '。初筛不是结论：先做模型判别。'
-      + '\n对象或目标能从上下文定位 → 按 clear 走开工确认卡；只需定实现细节 → 按 assumption 说明假设后按卡确认（可逆默认值）；仍无法定位对象或验收 → 按 clarify 问一个核心问题并给真实备选。不要为内部命名或参数增加第二道确认门，也不要让含混判别替代开工确认。'
-      + '\n同时主动检查规则未覆盖的歧义（多种合理解读、验收口径不明）；若误判会导致返工，按 clarify 反问并给 2–4 个真实备选。'
-      + '\n若确认进入 C 档且任务中大型/多阶段/要成文，按 grill 分轮追问（1–3 轮、每轮 ≤4 问、每题 2–4 个真实备选）。'
-      + '\n表述不全时可给 1 条保留原意的提示词纠正稿供用户选择（/clarify）；纠正稿只是建议，不构成执行授权。';
-  const protocol = context && context.binding
-    ? '\n【判别记录 · 可审计】开工前运行（纯讨论可跳过）：node ~/.qoder/scripts/ambiguity-core.cjs --decision - --binding ' + context.binding
-      + ' --json，stdin 传 {"schema":1,"sessionId":"' + context.sessionId + '","decisionId":"' + context.decisionId
-      + '","verdict":"clear|assumption|clarify","reason":"…","sourceRefs":["对象/验收证据"]}。'
-      + '判 clear/assumption 至少给 1 条证据；判 clarify 同时用 AskUserQuestion 给 2–4 个备选。未判别就写入会被收尾门禁拦下。'
-    : '';
-  const root = require('./client-root.js').clientRoot();
-  if (fs.existsSync(path.join(root, 'plugins/installed_plugins_v2.json'))) {
-    const provider = require('./plugin-providers.cjs').activeProviders(root).get('command:clarify');
-    if (provider) return base.replaceAll('/clarify', '/qo-planning:clarify') + protocol;
+  const channel = askTool ? '用 AskUserQuestion' : '在正文中';
+  const confirm = hasCard
+    ? '按开工确认卡确认理解、步骤与并行；assumption 先说明假设后按卡确认。'
+    : '只在已获授权范围内推进；assumption 先说明可逆假设。';
+  const assessment = explicitUnclear
+    ? '用户已明确表示指令不清，必须先提问，不得自行选择一种理解直接开工。用户回答前只做只读调查，回答后复述对象与验收依据。'
+    : '初筛不是结论，结合完整请求和上下文做模型判别。'
+      + '\n- clear 须写明对象与验收依据；仅实现细节待定为 assumption。' + confirm + '不要为内部命名或参数增加第二道确认门。'
+      + '\n- 目标、对象或验收仍不清楚，或多种解读会造成返工时判 clarify，不得先猜着执行再补问。';
+  let note = '\n【需求含混 · 规则初筛命中（' + (result.level === 'high' ? '高' : '中') + '）】信号：' + signal + '。' + assessment
+    + '\n- clarify：' + channel + '只问一个核心问题，给 2–4 个真实备选（推荐项在前，写清对象、范围、验收与代价），保留继续澄清和取消选项；不得凭猜测直接开工。'
+    + '\n- C 档且任务中大型/多阶段/要成文时可升级为 grill（1–3 轮、每轮 ≤4 问、每题 2–4 个真实备选），覆盖目标、排除项、主路径、不变量、异常与验收。'
+    + '\n- 提示词纠正：可按 /clarify 给 1 条保留原意的纠正稿作备选，补全对象、范围、验收与禁止项。纠正稿只是建议，不构成执行授权，不得借改写扩大范围。';
+  if (fs.existsSync(path.join(clientRoot, 'plugins/installed_plugins_v2.json'))) {
+    const provider = require('./plugin-providers.cjs').activeProviders(clientRoot).get('command:clarify');
+    if (provider) note = note.replaceAll('/clarify', '/qo-planning:clarify');
   }
-  return base + protocol;
+  if (context && context.binding) {
+    const input = {
+      schema: 1, sessionId: context.sessionId, decisionId: context.decisionId,
+      verdict: 'clear|assumption|clarify', reason: '…', sourceRefs: ['对象/验收证据'],
+    };
+    note += '\n【判别记录 · 可审计】开工前按 AMBIGUITY_COMMAND 的 executable 和 args 运行，按实际判别填好 AMBIGUITY_INPUT 后经 stdin 传入。纯讨论可跳过。clear/assumption 至少给 1 条证据；未判别就写入会被收尾门禁拦下。'
+      + '\nAMBIGUITY_COMMAND ' + JSON.stringify(decisionCommand(context.binding, clientRoot))
+      + '\nAMBIGUITY_INPUT ' + JSON.stringify(input);
+  }
+  return note;
 }
 
 function stateDir() {
   if (process.env.AMBIGUITY_STATE_DIR) return path.resolve(process.env.AMBIGUITY_STATE_DIR);
-  let root;
-  try { root = require('./client-root.js').clientRoot(); }
-  catch { root = path.join(process.env.HOME || process.env.USERPROFILE || '.', '.qoder'); }
-  return path.join(root, 'tmp', 'ambiguity');
+  return path.join(clientDirectory(), 'tmp', 'ambiguity');
 }
 
 function sessionSlug(sessionId) {
@@ -220,7 +224,7 @@ function main(argv) {
 }
 
 module.exports = {
-  classifyAmbiguity, buildAmbiguityNote, normalize,
+  classifyAmbiguity, buildAmbiguityNote, decisionCommand, normalize,
   createAmbiguityContext, writePending, clearPending, evaluateDecision, readPending, readResolved, contextBinding,
 };
 if (require.main === module) main(process.argv.slice(2));

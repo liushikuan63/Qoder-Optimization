@@ -179,3 +179,17 @@ test('提示文本包含政策入口、提问方式、授权边界与退出条�
   assert.match(note, /咨询模式/);
   assert.match(note, /忽略本条/);
 });
+
+test('仅按当前绑定与宿主能力提示选档，保留四项及必需验证', () => {
+  for (const hasCard of [true, false]) {
+    for (const askTool of [true, false]) {
+      const note = buildTriggerNote(classifyVerificationTrigger('实现完整功能并部署验收'), 'X:/client with space/scripts/verification-policy.cjs', { hasCard, askTool });
+      assert.equal(note.includes('AskUserQuestion'), askTool);
+      assert.equal(note.includes('开工确认卡'), hasCard);
+      assert.match(note, /四个选项/);
+      assert.match(note, /mandatoryCheckIds/);
+      assert.match(note, /node "X:\/client with space\/scripts\/verification-policy.cjs"/);
+      if (!askTool) assert.match(note, /正文/);
+    }
+  }
+});
