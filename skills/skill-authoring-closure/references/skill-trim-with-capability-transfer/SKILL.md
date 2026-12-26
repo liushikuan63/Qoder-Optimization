@@ -12,20 +12,24 @@ description: 技能降量的可执行 playbook（停入口、不丢能力）。�
 
 ## 三条前置（违反任何一条就停手）
 
-1. **降量强度必须弹窗拍板**：`AskUserQuestion` 给 ≥3 档（停多少、停哪些域）+ 推荐项，写明每档的收益与代价；不自行整批停用。
+1. **确认授权范围**：按用户已选范围列出拟调整的技能、受影响入口与回退办法。范围尚未确定时先列选项。
 2. **停用＝移入 `~/.qoder/skills-disabled/`**（移走不删、可随时移回）。**绝不 `rm`**，也不要在降量过程中删任何技能目录。
 3. **改任何已有文件前先备份**：`rules/*.md`、`scripts/verify-*.js`、`memory/*.md`、分享包文档都算（停在 skills-disabled/ 的技能目录本身就是备份）。
 
 ```bash
-HOME_Q=~/.qoder
-SK=$HOME_Q/skills; DIS=$HOME_Q/skills-disabled; BK=$HOME_Q/.backups/$(date +%F)-skilltrim
-SCAN=$SK/skill-trim-with-capability-transfer/scripts/skill-mention-scan.cjs
+export QODER_HOME="<目标客户端绝对目录>"
+HOME_Q="$QODER_HOME"
+SK="$HOME_Q/skills"; DIS="$HOME_Q/skills-disabled"; BK="$HOME_Q/.backups/$(date +%F)-skilltrim"
+node "$HOME_Q/scripts/skill-load.cjs" skill-trim-with-capability-transfer
+# AUTHOR 取上一步 skill-authoring-closure/SKILL.md 所在目录。
+AUTHOR="<主技能绝对目录>"
+SCAN="$AUTHOR/references/skill-trim-with-capability-transfer/scripts/skill-mention-scan.cjs"
 mkdir -p "$BK"
 ```
 
 ## 阶段 1 · 引用分档：决定谁能停
 
-先读已完成的盘点（`$HOME_Q/docs/skill-audit-*.md`），**不要重新盘点**，直接在其基础上拍板强度。然后按引用关系分三档：
+核对已有技能盘点的目录、时间和清单，有变化先补足差异。按引用关系分三档。
 
 | 引用形态 | 判据 | 处置 |
 |---|---|---|
@@ -34,14 +38,7 @@ mkdir -p "$BK"
 | 点名依赖 | 被留存技能的正文点名（如「细节见 X 技能」） | 要么留着，要么改那一行 |
 
 **别只信周检**：周检的严格引用检查实测只覆盖 4 个技能，而真实被引用集是 21 个（含 `i-have-adhd`、`db` 这类短名，正则会漏）。自己扫一遍四类引用源再定名单：
-
-```bash
-cd "$HOME_Q"
-comm -12 <(ls skills | sort) \
-         <(grep -rhoE '`[a-z0-9][a-z0-9-]*`' AGENTS.md rules commands 2>/dev/null | tr -d '`' | sort -u)
-```
-
-输出＝被反引号引用且确已安装的技能名（硬保留候选）。再对 `memory/` 里提到的名字逐条判「可停但需随改」。
+对比 `AGENTS.md`、规则、命令、两层技能正文和记忆的点名引用。用 `skill-load.cjs` 逐项核对来源、合并别名和插件提供方。保留适配旧名的入口，另查直接引用旧脚本的路径。
 
 ## 阶段 2 · 停入口不丢能力（本流程的核心）
 
@@ -58,38 +55,23 @@ comm -12 <(ls skills | sort) \
 
 ## 阶段 3 · 同步会被钉死的机械判据
 
-降量必然打红一批「计数 / 集合」类断言，先过一遍再谈验收：
-
-- 写死的技能数下限（实测 `verify-global-setup.js` 用 `sk.length < 76` → 降到 55 必红；改为下限 40）。
-- 两侧 `mcpServers` 键集合严格相等（国际版独有 `cua-driver` → 改为显式例外名单）。
-- 分享包 / 规则文档里的计数（如「家用机实际装 N 个」）。
-- 任何「文档称 X / 实测 Y」的对照断言。
-
-每改一条自问：**改动之后，这条断言还能失败吗？** 恒真的判据等于没有判据。改脚本前先 `cp` 到 `$BK/`。
+区分实际安装数、常驻数、按需数、插件提供数与公开包数量。核对规则、索引和带计数的断言，保留可失败的能力验证。历史本机 `verify-global-setup.js` 的固定下限不适合作为公开包验收条件。
 
 ## 阶段 4 · 收口验收（每条都要能失败）
 
 ```bash
-node "$HOME_Q/scripts/rules-weekly-audit.js" --no-fix     # 0 告警；checkApplicability 不报悬空引用
-bash "$HOME_Q/scripts/sync-global-config.sh" --check      # IN-SYNC
-bash "$HOME_Q/scripts/sync-memory.sh" --check             # 两侧一致、索引自洽
-node "$HOME_Q/scripts/verify-global-setup.js"             # exit 0
-node "$SCAN"                                              # 提及扫描（见下）
+node "$HOME_Q/scripts/build-skills-index.cjs"            # 手工迁移后更新派生文件
+node "$HOME_Q/scripts/build-skills-index.cjs" --check
+node "$HOME_Q/scripts/rules-weekly-audit.js" --no-fix     # 对比迁移前后新增告警
+node "$SCAN" --root "$HOME_Q" --strict
 ```
 
-**提及扫描必须分两栏**（最容易做错的一步）：扫 `AGENTS.md` + `rules/` `commands/` `memory/` `skills/` 里对「已不在 `skills/` 的名字」的提及：
+有双端同步需求时，另跑 `sync-global-config.sh --check`、`sync-memory.sh --check`；未安装时记录未验证。提及扫描排除可检索的核心、按需、插件和合并别名，再逐项复核两类证据。
 
 - **有意留痕**：写明「已停用 X，能力去向见 Y」、回退说明、收敛决策记录 —— 正确留痕，**不要当告警反复改**。
 - **真悬空**：把已停技能当「当前可用」引用（「细节见 X 技能」）；记忆里 `[[链接]]` 指向不存在的文件或文件名不符（实测 4 处：3 处改指向、1 处由新建目标文件补上）。
 
-**回退可失败验证**（做一次往返，证明「可回退」不是口头承诺）：
-
-```bash
-mv "$DIS/<一个技能>" "$SK/" && ls "$SK/<该技能>/SKILL.md"   # 计数 +1 且 SKILL.md 就位
-mv "$SK/<该技能>" "$DIS/"                                     # 再移回，计数复原
-```
-
-实测口径：55 → 56 → 55。
+**回退验证**：在隔离副本将一个本地技能移回原层，确认目录未冲突，重建索引、检查计数与实际路径，再恢复停用并复测。插件按其管理器的启停流程验证，保留原登记信息。
 
 ## 阶段 5 · 留痕
 
@@ -107,7 +89,7 @@ mv "$SK/<该技能>" "$DIS/"                                     # 再移回，�
 
 ## Resources
 
-`scripts/skill-mention-scan.cjs` — 只读提及扫描器：列出 `AGENTS.md` + `rules/` `commands/` `memory/` `skills/` 中对「已不在 `skills/` 的名字」的提及，每条给 `文件:行` + 上下文 + 名字状态（在 `skills-disabled/` ＝可回退；两处都没有 ＝ 不明来源，用 `--names-file` 补），并对「已停用 / 能力去向 / 回退」等措辞打**留痕提示**。
+[只读提及扫描器](scripts/skill-mention-scan.cjs) 扫描 `AGENTS.md`、规则、命令、记忆和两层技能正文，输出文件、行号、上下文、名字状态及留痕提示。若单独拷贝脚本或从插件缓存运行而缺少收集器，改用可信同版完整分享包内的脚本并指定 `--root`。
 
 ```bash
 node "$SCAN"                          # 名字来源＝skills-disabled/ 全部目录

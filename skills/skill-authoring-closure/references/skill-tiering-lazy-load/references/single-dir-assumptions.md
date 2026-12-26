@@ -1,83 +1,19 @@
-# 单目录假设审计与补丁台账
+# 分层后的单目录假设审计
 
-分层后 `~/.qoder/skills/` 只是「常驻集」，`~/.qoder/skills-library/` 才是全集。任何写死单目录的工具都会少看库。本文件记录审计法、已知站点、不该补的工具，以及回滚时必须保留的补丁。
+先确定工具的问题，再选取数据源。
 
-## 四问审计
+| 问题 | 读取范围与验收 |
+|---|---|
+| 常驻层注入了什么 | 查看当前客户端 `skills/`。`skill-collisions.cjs` 只比较双端常驻技能，命中数是启发式线索。 |
+| 某名字能否路由 | 用 `skill-load.cjs` 或同版 `collectSkills(root)` 检查常驻、按需、合并别名和启用的插件。停用目录只作恢复来源。 |
+| 本地分层是否齐全 | 分别统计 core、library、plugin，核对 `skills-index.json` 及 `SKILLS.md`。迁移库先核验绑定，跨层同名需按诊断核实。 |
+| 规则是否悬空 | 查规则、命令、记忆和两层技能的引用。[提及扫描](../../skill-trim-with-capability-transfer/SKILL.md) 排除仍可用的名字，人工复核留痕和未安装能力。 |
+| 公开包是否完整 | 在固定源码目录运行 `pack-share-extras.cjs --check` 及仓库验收，核对包内清单与独立安装结果。个人常驻数、已停用目录和本机外部脚本不能充当随包文件。 |
 
-对每个可能接触技能目录的脚本依次问：
+## 排查
 
-| 问题 | 答“是” | 结论 |
-|---|---|---|
-| 是否枚举技能目录？ | 打包、清单、扫描、迁移 | 通常要加 `skills-library/` |
-| 是否做计数？ | 文档“实装 N 个”、注入统计 | 计数口径改为 core + library（或明确只数 core） |
-| 是否做存在性检查？ | 规则引用、悬空引用、打包缺失 | 存在性集合加入 library |
-| 是否只读 description？ | 注入成本、描述质量门禁 | 只该看 core，不要加 library |
+在目标仓库执行 `rg -n 'skills-library|skills-disabled|skills-index|collectSkills|skills/' scripts commands`，追踪计数、存在性判断、描述读取和迁移操作。只扫 `skills/` 的实现要确认用途。手工拼接路径时覆盖双客户端、插件缓存和绑定库，优先复用真实收集器。
 
-一句话判据：**问“技能是否存在 / 能否打包 / 是否被引用” → 加库；问“每轮注入了什么” → 只看 core。**
+## 可失败验收
 
-## 已知站点与补法
-
-| 站点 | 位置 | 症状 | 补法 |
-|---|---|---|---|
-| `pack-share-extras.js` 的 `resolveSkillDir` | `~/.qoder/<历史脚本>/pack-share-extras.js:87` | 打包判“技能缺失” | `skills/` → `skills-library/` → `skills-disabled/` 依次回退 |
-| `pack-share-extras.js` 的自制技能枚举 | `~/.qoder/<历史脚本>/pack-share-extras.js:191` | 按需库里的自制技能漏进清单 | 统计“在用”时并入 library，或显式只发布常驻集 |
-| `check-share-docs.js` 计数 | `~/.qoder/<历史脚本>/check-share-docs.js:37` | 文档“实际装 N 个”与磁盘不符 | `totalSkills = installed + library`，两层都数 |
-| `rules-weekly-audit.js` 的 `SKILL_DIRS` | `~/.qoder/scripts/rules-weekly-audit.js:336` | 规则引用库技能被判悬空 | 存在性集合加入两侧 `skills-library` |
-| `verify-global-setup.js` 的技能数下限 | `~/.qoder/<历史脚本>/verify-global-setup.js:96` | 常驻数低于 40 假红（分层后常驻 26，实际总数 114） | 已改为 core+library 计总数（下限 40）+ 常驻 ≥10；两层 frontmatter 一并校验，输出写明“常驻/按需”；**不要静默删判据** |
-| `skill-mention-scan.cjs` 的 active 集合 | `skills/skill-trim-with-capability-transfer/<历史脚本>/skill-mention-scan.cjs:60` | 库技能被当“不明来源” | 把 `skills-library/` 加入 active 集合；库文件按需纳入扫描 |
-
-补丁写法优先**回退链**而不是二选一：
-
-```js
-const resolveSkillDir = (name) => {
-  for (const root of [SKILLS_DIR, SKILLS_LIBRARY_DIR, SKILLS_DISABLED_DIR]) {
-    const dir = path.join(root, name);
-    if (fs.existsSync(path.join(dir, 'SKILL.md'))) return dir;
-  }
-  return path.join(SKILLS_DIR, name);
-};
-```
-
-## 不该加 library 的工具
-
-- `~/.qoder/scripts/skills-doctor.cjs`：扫描 `~/.qoder/skills` 与 `~/.qoder-cn/skills`，判 DESC-LONG / DANGLING-REF / 注入面质量。库技能不注入，加进来只会给不参与每轮路由的描述制造门禁噪声。
-- `~/.qoder/scripts/skill-collisions.cjs`：比较两侧技能集的触发冲突与注入成本，口径就是“每轮注入面”，同样只看常驻。
-
-`skills-doctor` 的 `REF_RE` 只认裸 `scripts|references|assets|templates/...`。若技能正文要举别的技能/任务包里的路径，写不带 `scripts/` 前缀的文件名，或写成 `~/.qoder/scripts/...` 绝对引用，避免被判 DANGLING-REF。
-
-## 库内悬空引用的处置
-
-来源会话实测 3 条，先判归属再决定补不补：
-
-| 引用 | 归属 | 处置 |
-|---|---|---|
-| `merge-inbound-qoder-package` → `~/.qoder/scripts/stop-gate.js`（原文为裸 `scripts/stop-gate.js`） | 全局脚本，正文在 `cd "$HOME/.qoder"` 后的相对语境 | 保持文字说明；已在 `skills-doctor` 的 WAIVERS 中裁定为误报 |
-| `vibecoding-batch-append` → `validate.mjs`（原文为裸 `<历史脚本>/validate.mjs`） | 任务包自带校验器，不属于技能目录 | 不改全局脚本，也不复制进技能；在正文标注“任务包内相对路径” |
-| `vibecoding-batch-execution` → `check-wiki-refs.js`（原文为裸 `<历史脚本>/check-wiki-refs.js`） | 目标仓库自带校验器 | 同上 |
-
-判定顺序：
-
-1. 路径是否指向 `~/.qoder/scripts/` 的全局脚本？→ 只改文字口径，**不要把全局脚本复制进技能**。
-2. 是否技能自带脚本？→ 真缺就补文件；不打算随技能发布就删引用。
-3. 是否任务包 / 目标仓库内脚本？→ 保留说明并标注归属，或加进 `skills-doctor` 的 WAIVERS 并写明裁定理由。
-
-禁止为了消红把全局脚本复制成技能副本：会产生第二真源，回滚与升级都会漂移。
-
-## 回滚分层时保留的补丁
-
-`tier-skills.cjs --restore` / `--restore-all` 只搬目录，不会撤销本文件的站点补丁。**保留它们**：
-
-- 回退链在 `skills-library/` 不存在时不会命中，对单层部署无害；
-- 删掉补丁后，下次再分层会重新踩同一批红；
-- 回滚后仍要跑 `build-skills-index.cjs`，并复跑 `skill-tier-report.cjs` 与正/负检索。
-
-## 通用扫描命令
-
-```bash
-# 找仍然写死单目录的站点（排除已补 library 的行）
-grep -rn "readdirSync(.*skills\|path.join(.*'skills'\|path.join(.*\"skills\"" \
-  ~/.qoder/scripts/*.js ~/.qoder/scripts/*.cjs | grep -v skills-library
-
-# 盘点所有技能目录的期望集合
-node ~/.qoder/skills-library/skill-tiering-lazy-load/scripts/skill-tier-report.cjs
-```
+按照[主流程](../SKILL.md)定位报告。夹具分别放入本地常驻、按需和用户级启用插件，构建快照。逐项把插件停用、改动合并别名或制造同名冲突，确认报告能区分多余、过期和重名。恢复并重建后再验正例。旧机器缺少插件收集器时应记录无法核验的范围。

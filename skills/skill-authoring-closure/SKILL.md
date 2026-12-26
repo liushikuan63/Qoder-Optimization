@@ -134,7 +134,7 @@ node ~/.qoder/scripts/skill-collisions.cjs     # 期望 触发重叠对=0
 - 逻辑备份默认落 `~/.qoder/evolution/backups/`；需要"备份不进 C 盘"时用 `--backup-dir D:\...`。
 
 ```bash
-S=~/.qoder/skills-library/skill-authoring-closure/scripts/mark-suggestions-evolved.cjs
+S="<skill-load 返回的主技能绝对目录>/scripts/mark-suggestions-evolved.cjs"
 DB="<main.sqlite>"
 node "$S" --db "$DB" --ids "id1,id2" --reason "合并落库为 <技能名>"                      # 预览
 node "$S" --db "$DB" --ids "id1,id2" --reason "合并落库为 <技能名>" --backup-dir "<D盘目录>" --apply

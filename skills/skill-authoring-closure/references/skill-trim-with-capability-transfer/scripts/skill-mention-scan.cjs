@@ -1,8 +1,7 @@
 #!/usr/bin/env node
-// 技能降量后的「提及扫描」（只读）：列出 AGENTS.md + rules/ commands/ memory/ skills/ 中对
-// 「已不在 skills/ 的名字」的提及，每条给 文件:行 + 上下文 + 名字状态 + 留痕提示。
+// 技能降量后的「提及扫描」（只读）：列出规则、记忆、命令和本地两层技能中对已停用名字的提及。
 // 名字来源：① skills-disabled/ 的目录名（状态「已停」）② --names-file 追加的历史名字（状态「不明」）。
-// skills/ 里在用的名字永远不报（负对照）。
+// 排除仍能通过本地技能、合并别名或启用插件检索到的名字。
 // 命中是待读线索不是判决：「有意留痕 vs 真悬空」由人 / AI 读原文判定，留痕提示只是措辞启发式。
 // 不写文件、不删文件。
 //   node skill-mention-scan.cjs [--root <dir>] [--names-file <path>] [--limit N] [--strict] [--selftest]
@@ -12,8 +11,8 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const QODER = path.join(os.homedir(), '.qoder');
-const SCAN_DIRS = ['rules', 'commands', 'memory', 'skills'];
+const QODER = process.env.QODER_HOME || path.join(os.homedir(), '.qoder');
+const SCAN_DIRS = ['rules', 'commands', 'memory', 'skills', 'skills-library'];
 const ROOT_FILES = ['AGENTS.md'];
 // 留痕启发式：同一行或相邻一行出现这些措辞，说明这处提及很可能是在记录「能力去哪了」
 const HINT_RE = /已停用|停用|skills-disabled|能力去向|回退|CAPABILITIES|移入|不再装|收敛/;
@@ -49,21 +48,44 @@ function collectFiles(root) {
   }
   for (const d of SCAN_DIRS) {
     const base = path.join(root, d);
-    if (fs.existsSync(base)) walk(base, out);
+    if (!fs.existsSync(base)) continue;
+    if (d === 'skills-library' && fs.lstatSync(base).isSymbolicLink()) {
+      if (!bundled || !require(path.join(bundle, 'scripts/capability-roots.cjs')).resolveTier(root, d)) {
+        throw new Error('按需库链接未绑定，无法核验 ' + base);
+      }
+    }
+    walk(base, out);
   }
   return out;
 }
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// Trust only the collector next to the running package. --root is data,
+// including when a standalone copy is used to audit an older client.
+const bundle = path.resolve(__dirname, '../../../../..');
+const member = path.relative(bundle, __dirname).split(path.sep).join('/');
+const builder = path.join(bundle, 'scripts/build-skills-index.cjs');
+const bundled = /^(skills|skills-library)\/skill-authoring-closure\/references\/[^/]+\/scripts$/.test(member)
+  && fs.existsSync(builder) && fs.realpathSync(builder) === builder;
+
 function resolveNames(root, extraNames) {
-  const active = listDirs(path.join(root, 'skills'));
-  const disabled = listDirs(path.join(root, 'skills-disabled'));
+  let active;
+  if (bundled) {
+    const entries = require(builder).collectSkills(root, { quarantineAmbiguous: true });
+    active = entries.flatMap(entry => [entry.name, ...(entry.aliases || [])]);
+  } else {
+    if (fs.existsSync(path.join(root, 'plugins/installed_plugins_v2.json'))) {
+      throw new Error('独立副本无法核验插件，请从完整分享包运行扫描脚本并指定 --root');
+    }
+    active = ['skills', 'skills-library'].flatMap(tier => listDirs(path.join(root, tier)));
+  }
   const activeSet = new Set(active);
+  const disabled = listDirs(path.join(root, 'skills-disabled')).filter(name => !activeSet.has(name));
   const disabledSet = new Set(disabled);
   const names = [];
   for (const n of disabled) names.push({ name: n, status: '已停', source: 'skills-disabled/' });
-  for (const n of extraNames) {
+  for (const n of new Set(extraNames)) {
     if (activeSet.has(n)) continue; // 在用技能永不报
     if (disabledSet.has(n)) continue; // 已在上面
     names.push({ name: n, status: '不明', source: '--names-file' });
@@ -72,8 +94,8 @@ function resolveNames(root, extraNames) {
 }
 
 function scan(root, extraNames) {
-  const { active, disabled, names } = resolveNames(root, extraNames);
   const files = collectFiles(root);
+  const { active, disabled, names } = resolveNames(root, extraNames);
   const pats = names.map((n) => ({ ...n, re: new RegExp('(?<![A-Za-z0-9_.-])' + escapeRe(n.name) + '(?![A-Za-z0-9_-])') }));
   const hits = [];
   for (const f of files) {
@@ -113,14 +135,14 @@ function report(res, limit) {
     byName.get(h.name).push(h);
   }
   console.log(`== 提及扫描 · 根目录 ${res.names.root} ==`);
-  console.log(`扫描 md 文件 ${res.files} 个；候选名字 ${res.names.length} 个（已停 ${res.disabled.length} / 不明 ${res.names.length - res.disabled.length}）；在用技能 ${res.active.length} 个（永不报）`);
+  console.log(`扫描 md 文件 ${res.files} 个；候选名字 ${res.names.length} 个（已停 ${res.disabled.length} / 不明 ${res.names.length - res.disabled.length}）；在用技能及别名 ${res.active.length} 个（永不报）`);
   if (!byName.size) {
-    console.log('无命中：没有对「已不在 skills/ 的名字」的提及。');
+    console.log('无命中：扫描范围内没有对候选名字的提及。');
     return;
   }
   for (const [name, list] of [...byName.entries()].sort()) {
     const st = list[0].status;
-    const suffix = st === '已停' ? '（在 skills-disabled/，可回退）' : '（skills/ 与 skills-disabled/ 都没有；来源：--names-file）';
+    const suffix = st === '已停' ? '（在 skills-disabled/，可回退）' : '（未找到在用或停用记录；来源：--names-file）';
     console.log(`\n[${st}] ${name} ${suffix}  命中 ${list.length} 处`);
     for (const h of list.slice(0, limit)) console.log(`   ${h.hint}  ${h.file}:${h.line}  ${h.text}`);
     if (list.length > limit) console.log(`   …另有 ${list.length - limit} 处（--limit 调整上限）`);
@@ -228,7 +250,7 @@ function main() {
   if (o.selftest) return selftest();
   if (o.help) {
     console.log('用法: node skill-mention-scan.cjs [--root <dir>] [--names-file <path>] [--limit N] [--strict] [--selftest]');
-    console.log('  --root        扫描根目录，默认 ~/.qoder');
+    console.log('  --root        扫描根目录，默认 QODER_HOME 或 ~/.qoder');
     console.log('  --names-file  追加历史名字（每行一个，# 开头为注释）');
     console.log('  --limit       每个名字最多打印几处（默认 6）');
     console.log('  --strict      有「待读」命中即 exit 2（可做门禁）');
@@ -246,7 +268,12 @@ function main() {
     console.error(`名字清单读取失败：${e.message}`);
     process.exit(1);
   }
-  const res = scan(o.root, extra);
+  let res;
+  try { res = scan(path.resolve(o.root), extra); }
+  catch (error) {
+    console.error('技能盘点失败：' + error.message);
+    process.exit(1);
+  }
   res.names.root = path.resolve(o.root);
   report(res, o.limit);
   process.exit(exitFor(res.hits, o.strict));
