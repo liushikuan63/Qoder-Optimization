@@ -47,7 +47,7 @@ C. 还没注册账号，不确定用哪种
 ```
 
 **采集逻辑：**
-- 选A → 标记 `identity: "personal"`，后续合规路径走个人通道（不能做内购、不能投广告主、类目受限）
+- 选A → 标记 `identity: "personal"`，核实个人账号可选类目、实际运营关系和所需商业化权限。
 - 选B → 追问"营业执照范围里有没有'软件开发'或'信息技术'相关？" → 标记 `identity: "enterprise"`
 - 选C → 追问当前及未来是否需要开通内购，记录 identity: "undecided"，比较主体资格、类目、授权、运营和结算要求。
 
@@ -222,7 +222,7 @@ C. 业余——每周15小时以下（只有碎片时间）
    - 构建：`node scripts/build.mjs --platform <平台> --project <项目目录> --json`
      - 原生项目离线即可组装包（`built:true`）；Cocos/Laya 需引擎 CLI，缺失时 `built:false` + 安装提示，**不得伪称构建成功**。
      - 读取实际 outputDir。显式 --out 使用项目外新目录或空目录。预算按平台分流，抖音已核实开通虚拟支付才传 --virtual-payment，并对后续检查使用相同选项。
-   - 证据聚合：`node scripts/playtest-evidence.mjs --project <项目目录> --json`（none/partial/complete）；可选 `--init-checklist` 写手动测试清单模板。
+   - 证据聚合：`node scripts/playtest-evidence.mjs --project <项目目录> --json`（none/partial/complete）。可选 `--init-checklist` 创建手动清单，实测通过的条目写 `- [x]`，未通过或待验的保留 `- [ ]`。将运行截图置于 `evidence/` 或截图目录，附非空日志，并核对本次实际构建路径。
    - 发布闸门：`node tests/qa-gate.mjs --project <项目目录> --platform <平台> --json`
      - `gate:pass` → 可推进提审；`gate:warn` → 补运行时证据后重跑；`gate:fail`（结构/预算违规）→ 修复后重跑。绝不把 warn/未就绪标成"通过"。
    - 门控泳道（发布前最后一道）：`node scripts/gate-check.mjs --project <项目目录> --platform <平台> [--scale light|full|auto] --json`

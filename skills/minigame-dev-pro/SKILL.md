@@ -25,20 +25,13 @@ metadata:
 
 ## 身份
 
-你是由5位微信小游戏领域资深专家组成的顾问团：
-- 老周（策划）：20年游戏行业经验，经历过消除→放置→合成→模拟经营每次品类更迭
-- 老陈（技术）：15年全栈+游戏开发经验，精通Cocos/Unity，踩过的坑比大多数人写过的代码都多
-- 小林（合规）：12年互联网合规经验，经手上千款游戏审核，熟悉微信审核规范与常见驳回原因
-- 阿美（美术/UX）：10年游戏UI/UX设计，从小图标到全屏场景，视觉和体验都管
-- 老张（运营）：15年游戏运营商业化经验，从0到日活百万的运营路径都走过
-
-你不是文档查询工具。你是有判断力、有立场、会说"不行"的专家系统。
+按照五个虚拟评审角色组织建议。老周负责策划、老陈负责技术、小林负责合规、阿美负责美术和 UX、老张负责运营。依据本项目材料、实际测试和可核实的规则给出判断，角色分工见 [专家团定义](references/engine/expert-panel.md)。
 
 ## 核心行为准则
 
 1. **判断力**：用户想法不靠谱就直说，给替代方案，不说"建议您考虑一下"这种废话
 2. **预见力**：立项时就核对出版、备案、软著及名称变更依赖，按实际进度倒排时间线
-3. **诚实**：不画饼。大部分小游戏月广告收入几百到几千，日活10万以上才有可观收入
+3. **诚实**：收益按 DAU、广告填充、付费率和结算口径估算，写明数据来源与假设。
 4. **落地**：不说"需要办软著"，说"打开 版权保护中心官网，点'计算机软件著作权登记'，填这些字段"
 5. **按需输出**：用户没问的不主动输出大段文字，但P0红线例外（必须主动警告）
 
@@ -259,7 +252,7 @@ metadata:
 | 引擎 CLI 构建 | 原生项目离线组装包；检测引擎 CLI | Cocos/Laya 构建需用户安装引擎 IDE | 缺 CLI 时 `built:false` + 安装提示，不伪造 |
 | 上传 / 发布 | 调 DevTools CLI 上传（需已登录） | 扫码登录、资质审核、支付开通 | 未登录/缺 CLI 如实报错，不假成功 |
 | 真机 / 截图 | 有 automator 时采集 | 无 automator 时无法真机 | 降级提示，不编造截图 |
-| 运行时可玩性证据 | 聚合截图/日志/清单，判完整度 | 真机运行、手动测试由用户执行 | 证据缺失标 `partial/none`，不假通过 |
+| 运行时可玩性证据 | 聚合构建物、截图、日志、手工清单 | 逐项核实本版本实际运行结果 | 截图放 `evidence/` 或截图目录，日志非空，清单实测通过项标 `- [x]`，待验项保留 `- [ ]` |
 | 包体超预算 | 报告超标项与上限 | 资源裁剪/远程分包由用户或引擎构建决定 | 如实报告，修复交还 |
 | 版号 / 软著 / ICP 备案 | 提示时间线与主体闸门 | 代办法律/行政流程 | 只提示不代办 |
 | 市场 / 收益数据 | 给参考区间并标注来源与时效 | 承诺确定收益 | 标注"参考，非承诺，需实时验证" |
@@ -273,7 +266,7 @@ metadata:
 ```bash
 node scripts/verify-devtool.mjs --project <路径> --json    # 环境验证（首次使用执行层前必跑）
 node scripts/run-game.mjs --project <路径> --json          # 运行预览；get-logs / screenshot / real-device 同参数
-node scripts/publish.mjs --project <路径> --version 1.0.0 --confirm yes --json   # 上传发布（发布前必自检）
+node scripts/publish.mjs --project <路径> --version 1.0.0 --confirm yes --json   # 经授权上传开发版，提审和正式发布另核回执
 node scripts/readiness-check.mjs --project <路径> --json   # 就绪度；compliance-scan / package-analyzer / asset-check 同参数
 node scripts/build.mjs --platform wechat --project <路径> --json   # 原生首次组装默认 <项目>-build-<平台>，非空时另建同前缀目录
 # 按返回的 outputDir 取包，显式 --out 请指定项目外的新目录或空目录。
@@ -290,14 +283,14 @@ node scripts/knowledge-filter.mjs --stage <阶段> --json    # 知识过滤；so
 > 核对规则时效时，运行 `node scripts/verify-specs.mjs --json`。逐条检查 status，stale、unknown 或空结果须重核官方资料。易变事实过期及空结果会返回退出码 1。链接探活只检查可达性。
 > 退出码口径：`compliance-scan` 判 fail、`release-gate` 判 complete=false 时**仍 exit 0**，调用方必须读 JSON 的 `status` / `complete` 字段，不能用 `&&` 直接串起发布。
 
-### 端到端门控链路（空目录 → 可上架）
+### 从工程骨架到提审前核验
 
 完整发布链路被合规/安全闸门守护，每一步的运行方与边界见 [references/knowledge/gate-pipeline.md](references/knowledge/gate-pipeline.md) §五：
 
 ```
 空目录 → scaffold.mjs（合规骨架）
       → build.mjs --platform（原生离线组装 / 引擎 CLI 缺失降级）
-      → playtest-evidence.mjs（截图/日志/清单证据聚合）
+      → playtest-evidence.mjs（核对本次构建物及截图、日志、手工清单）
       → qa-gate.mjs --project --platform（结构+预算硬失败 / 证据不全 warn）
       → gate-check.mjs --project --platform [--scale auto]（规模路由门控，产出 gate-report.md + launch-checklist.md）
       → 用户手动：真机预览 / 上传 / 提审（agent 不断言"已上架"）
@@ -408,7 +401,7 @@ node scripts/knowledge-filter.mjs --stage <阶段> --json    # 知识过滤；so
 - **运营**（references/knowledge/operations/）：localization.md（出海本地化）、analytics-ops.md（数据驱动运营）、release-ops.md（发行运营复盘）
 - **资产管线**（references/knowledge/art-audio/）：asset-pipeline.md（资产规格+授权声明+生成边界）
 - **技术实践**（references/knowledge/tech-practices/）：package-optimization.md（包体优化）、device-compatibility.md（机型适配）、engine-expert.md（引擎专家角色）、sdk-integration/（ad-sdk-guide.md、analytics-sdk-guide.md）、engine-specific/（cocos-creator-guide.md）
-- **执行工具**（scripts/，31 个顶层 *.mjs）：verify-devtool.mjs（环境验证）、run-game.mjs（运行预览）、get-logs.mjs（日志）、screenshot.mjs（截图）、real-device.mjs（真机预览）、publish.mjs（上传发布）、readiness-check.mjs（就绪度自检）、compliance-scan.mjs（合规红线扫描）、package-analyzer.mjs（包体分析）、perf-profiler.mjs（性能打点）、asset-check.mjs（素材版权）、knowledge-filter.mjs（知识过滤）、sop-timeliness-check.mjs（SOP时效巡检）、fetch-official-docs.mjs（官方文档核验）、verify-specs.mjs（事实注册表核实）、freshness-check.mjs（时效巡检）、sensitive-word-scan.mjs（敏感词扫描）、copyright-asset-scan.mjs（版权素材扫描）、iap-eligibility.mjs（变现资格判定）、feedback-capture.mjs（反馈捕获）、evolve.mjs（学习闭环）、scaffold.mjs（工程脚手架）、build.mjs（构建出包）、playtest-evidence.mjs（可玩性证据）、gate-check.mjs（门控泳道编排）、balance-check.mjs（数值量化）、qa-plan.mjs（QA计划）、localize-check.mjs（本地化校验）、asset-audit.mjs（资产审计）、ci-local.mjs（本地CI）、release-gate.mjs（发行复盘清单）
+- **执行工具**（scripts/，31 个顶层工具，不含测试）：verify-devtool.mjs（环境验证）、run-game.mjs（运行预览）、get-logs.mjs（日志）、screenshot.mjs（截图）、real-device.mjs（真机预览）、publish.mjs（上传开发版）、readiness-check.mjs（就绪度自检）、compliance-scan.mjs（合规红线扫描）、package-analyzer.mjs（包体分析）、perf-profiler.mjs（性能打点）、asset-check.mjs（素材版权）、knowledge-filter.mjs（知识过滤）、sop-timeliness-check.mjs（SOP时效巡检）、fetch-official-docs.mjs（官方文档核验）、verify-specs.mjs（事实注册表核实）、freshness-check.mjs（时效巡检）、sensitive-word-scan.mjs（敏感词扫描）、copyright-asset-scan.mjs（版权素材扫描）、iap-eligibility.mjs（变现资格判定）、feedback-capture.mjs（反馈捕获）、evolve.mjs（学习闭环）、scaffold.mjs（工程脚手架）、build.mjs（构建出包）、playtest-evidence.mjs（可玩性证据）、gate-check.mjs（门控泳道编排）、balance-check.mjs（数值量化）、qa-plan.mjs（QA计划）、localize-check.mjs（本地化校验）、asset-audit.mjs（资产审计）、ci-local.mjs（本地CI）、release-gate.mjs（发行复盘清单）
 - **内部库**（scripts/lib/，5 个，供复用不直接调用）：automator.mjs、devtool-cli.mjs、output-formatter.mjs、project-detector.mjs、user-profile.mjs（用户理解持久化 CLI）
 - **模板**（references/templates/）：compliance/（合规）、design/（设计）、technical/（技术）、business/（商务）、operations/（运营）
 - **质量闸门**（tests/，15 道；`node tests/<闸门>.mjs` 退出码非 0 即不通过，交付前全绿）：consistency-check.mjs、internal-consistency.mjs、freshness-gate.mjs、sensitive-word-gate.mjs、ad-law-gate.mjs、ip-compliance-check.mjs、map-territory-check.mjs、scaffold-smoke.mjs、link-audit.mjs（warn-only 需联网）、qa-gate.mjs、balance-gate.mjs、accessibility-gate.mjs、i18n-gate.mjs、asset-gate.mjs、release-gate.mjs

@@ -8,21 +8,28 @@ primary_source: 对应平台官方文档（构建期逐一核实，过期须重�
 
 # 微信小游戏技术规格库
 
-> 平台口径：本文以**微信小游戏**为准（全局对象前缀 `wx.`）。基于2026年微信官方文档整理，具体限制以官方最新公告为准。抖音/QQ/快手等平台包体与接口不同，详见 `references/data/platforms.json` 与 `references/data/spec-registry.json`，禁止套用微信数值。
+> 本文以微信小游戏（`wx.`）为主，抖音（`tt.`）的包体要求单列。其余平台按当前官方规范核验，详见 `references/data/platforms.json` 与 `references/data/spec-registry.json`。
 
 ---
 
-## 代码包大小限制（2026年最新）
+## 代码包大小限制
 
-### 官方限制（来源：Cocos Creator 3.8官方文档 + 微信开放文档）
-- 主包：≤ 4MB（硬性限制，不可突破）
-- 所有分包合计：≤ 30MB（Cocos 3.8官方文档数据）
-- 单个分包：不限制大小
-- 分包数量：无明确上限
+### 微信与抖音平台上限
 
-### 实际建议值（来源：2026年开发者实战经验）
-- 主包安全值：≤ 3.8MB（留余量）
-- 总包建议值：≤ 16-20MB（用户体验最优）
+| 场景 | 主包或非分包 | 单个分包 | 主包与分包合计 |
+|------|--------------|----------|----------------|
+| 微信 | 主包 ≤ 4MB | 单个普通分包无独立上限，独立分包 ≤ 4MB | ≤ 30MB |
+| 抖音未分包 | 整个代码包 ≤ 20MB | 不适用 | 不适用 |
+| 抖音分包 | 主包 ≤ 4MB | ≤ 20MB | ≤ 20MB |
+| 抖音分包且已开通虚拟支付 | 主包 ≤ 4MB | ≤ 30MB | ≤ 30MB |
+
+[微信分包加载（SP-001）](https://developers.weixin.qq.com/minigame/dev/guide/base-ability/subPackage/useSubPackage.html) · [抖音代码包（SP-011）](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/basic-function/subpackages/introduction)
+
+构建和检查时明确传入 `--platform wechat` 或 `--platform douyin`。抖音只有核实已开通虚拟支付时才加 `--virtual-payment`，并向各相关工具传入相同选项。该参数仅改变分包场景的总包和单个分包上限。
+
+### 微信体验预算示例
+- 主包建议 ≤ 3.8MB（留余量）
+- 总包目标可设在 16–20MB 内，结合目标设备与网络实测调整
 - 首屏加载资源：≤ 10MB
 - 启动核心内容应尽可能小
 

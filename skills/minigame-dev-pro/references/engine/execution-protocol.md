@@ -76,11 +76,11 @@
 ```
 用户说"提审"/"能上线了吗" →
   AI 自动执行：
-  1. node scripts/readiness-check.mjs --project <路径> --json
+  1. node scripts/readiness-check.mjs --project <路径> --platform <平台> --json
   2. node scripts/compliance-scan.mjs --project <路径> --json
-  3. node scripts/package-analyzer.mjs --project <路径> --json
+  3. node scripts/package-analyzer.mjs --project <路径> --platform <平台> --json
   4. 汇总三项结果：
-     ├── 全通过 → 告知可以提审，输出提审步骤
+     ├── 本地自检通过 → 核对人工检查、真机结果、实际资质与平台回执后判定提审条件
      ├── 有阻断项 → 列出阻断项+修复方案，修复后重新自检
      └── 有警告项 → 列出警告项，建议修复后提审
 ```
@@ -106,10 +106,10 @@
 用户说"发布"/"上传" →
   AI 自动执行：
   1. 提审前自检（流程2）
-  2. 全通过后：
-     node scripts/publish.mjs --project <路径> --version <版本> --desc <描述> --json
-  3. 上传成功 → 输出后续步骤（提交审核流程）
-  4. 上传失败 → 分析错误 → 修复 → 重试
+  2. 已获上传授权并确认项目、版本和描述后执行：
+     node scripts/publish.mjs --project <路径> --version <版本> --desc <描述> --confirm yes --json
+  3. 上传成功 → 核实开发版记录，输出后续提审步骤
+  4. 上传失败 → 核实后台上传状态，定位并修复错误后按实际结果决定是否重试
 ```
 
 ### 流程5：构建出包闭环（1.0.7 新增）
@@ -125,8 +125,10 @@
      ├── built:false 且 cliFound:false → 告知缺引擎 CLI（Cocos/Laya），给安装提示；绝不伪称"构建成功"
      └── preflight.budget.status='over' → 列出超标项与 platforms.json 上限，建议资源裁剪/远程分包
   3. （可选）node scripts/playtest-evidence.mjs --project <路径> --json 聚合运行时证据（none/partial/complete）
+     检查实际构建物、截图、日志与手工清单是否属于本次版本。截图放在项目的 evidence/ 或截图目录，日志必须非空。
+     清单只对已执行且通过的项目写 - [x] 和结果，保留未完成的 - [ ]。空模板、未完成清单和空目录无法证明运行状态。
   4. node tests/qa-gate.mjs --project <路径> --platform <平台> --json 做发布闸门：
-     ├── gate:pass → 可进入提审/发布
+     ├── gate:pass → 核验本版本的实际运行证据、授权和平台资质
      ├── gate:warn → 证据不完整，提示采集截图/日志/清单后重跑（不阻断但标未就绪）
      └── gate:fail（结构/预算违规）→ 列出硬失败项，修复后重跑
 ```
@@ -269,17 +271,17 @@ node scripts/screenshot.mjs --project <路径> --output ./screenshot.png --json
 # 真机预览
 node scripts/real-device.mjs --project <路径> --qr-format terminal --json
 
-# 上传发布
-node scripts/publish.mjs --project <路径> --version 1.0.0 --desc "首次发布" --json
+# 已获授权时上传开发版，提审和正式发布另核回执
+node scripts/publish.mjs --project <路径> --version 1.0.0 --desc "首次上传" --confirm yes --json
 
 # 就绪度自检
-node scripts/readiness-check.mjs --project <路径> --json
+node scripts/readiness-check.mjs --project <路径> --platform <平台> --json
 
 # 合规扫描
 node scripts/compliance-scan.mjs --project <路径> --json
 
 # 包体分析
-node scripts/package-analyzer.mjs --project <路径> --top 20 --json
+node scripts/package-analyzer.mjs --project <路径> --platform <平台> --top 20 --json
 
 # 性能打点注入
 node scripts/perf-profiler.mjs --project <路径> --mode inject --json
@@ -516,7 +518,7 @@ project_state:
 
 | 巡检项 | 检查方式 | 告警条件 | 告警动作 |
 |--------|----------|----------|----------|
-| 包体超标 | 调 package-analyzer.mjs | 主包>4MB / 总包>30MB / 独立分包>4MB | ⚠️ 主动提示+优化方案 |
+| 包体超标 | 调 package-analyzer.mjs | 按目标平台和实际开通能力核实主包、分包及总包限制 | ⚠️ 主动提示+优化方案 |
 | 合规红线 | 调 compliance-scan.mjs | 任何 severity=block 的违规 | 🚫 立即警告，拒绝"先上线再说" |
 | 资质缺失 | 检查 project-state.blocked | 提审必要材料未齐 | ⚠️ 提醒前置依赖+办理入口 |
 | 时间线风险 | 检查 blocked.eta | 软著申请>45天未到 | ⚠️ 提醒跟进+查询方式 |

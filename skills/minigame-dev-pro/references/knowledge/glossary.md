@@ -59,8 +59,8 @@ primary_source: 对应平台官方文档（构建期逐一核实，过期须重�
 
 | 中文 | English | 备注 |
 |------|---------|------|
-| 主包 | Main Package | ≤4MB |
-| 分包 | Subpackage | 总包≤30MB |
+| 主包 | Main Package | 微信主包 ≤ 4MB |
+| 分包 | Subpackage | 微信主包与全部分包合计 ≤ 30MB，单个独立分包 ≤ 4MB |
 | 包体大小 | Package Size | — |
 | 基础库 | Base Library | 版本号如 3.5.0 |
 | 开发者工具 CLI | DevTool CLI | 命令行接口 |
