@@ -56,7 +56,7 @@ node evolution.js library-index [--root <dir>] [--scope <s|all>] [--domain <d>] 
 
 - `reflect`：读取标准输入 JSON（上限 32 KiB），受 `control.json` 暂停开关约束。按组件归因反思；多组件且未隔离（`changedComponentsCount > 1` 且 `isolated !== true`）的 `helped`/`hurt` 行自动降级为 `confounded`，缺乏隔离证据、字段不全或触发反泄漏（评判分值标记、凭据、提示注入）时返回 `NO_ENTRY`，防止污染经验库。
 - `blind-select`：读取标准输入 JSON（上限 32 KiB），按 `SHA-1(task|k|mode)` 确定性生成匿名标签，自动过滤执行失败、未交付或控制项退化候选；无效选择回退至中性不可判分结果（`gradable: false`、`fallback: true`）。
-- `recursion`：读取标准输入 JSON（上限 32 KiB），受 `control.json` 暂停开关约束。支持并行（`agg`/`parallel`）与串行（`seq`/`sequential`）递归评估，强制检查预算账本（`ledger`）重复标识、隔离 `executionFailed` 阶段，并在串行漂移时给出 `restore-checkpoint` 建议。
+- `recursion`：读取标准输入 JSON（上限 32 KiB），受 `control.json` 暂停开关约束。并行（`agg`/`parallel`）与串行（`seq`/`sequential`）均检查账本标识重复，隔离执行失败，排除保留基线的结果；串行漂移时建议 `restore-checkpoint`。可选的 `keptBase`、`fellBack`、`executionFailed`、`strictBudget` 须为布尔值，启用严格预算时 `ledger` 需有 `4k` 个 rollouts、`3k` 个 sessions。
 - `surface-audit`：无 `--client` 时读取标准输入 JSON（上限 64 KiB）执行 `auditSurface`。加 `--client` 时对调用端做有界只读快照——读取 `AGENTS.md`、`rules/*.md`（最多 16 个）、`skills/*/SKILL.md`（最多 40 个）与 `settings.json`，按 Qoder 表面规格（`alwaysOn: ['AGENTS.md']`、`alwaysOnMax: 24000`、`skillDir: 'skills'`、`hooksFile: 'settings.json'`，事件白名单 `SessionStart`/`UserPromptSubmit`/`PreToolUse`/`PostToolUse`/`Stop`/`PreCompact`/`PostCompact`）输出规模统计（`census`）、未触发技能（`untriggeredSkills`）、反泄漏发现（`leakage`）与警告。
 - `library-index`：只读扫描调用端 `records/*.json`，按 `--scope`（默认 `all`）、`--domain`（默认 `all`）与可选 `--current-task` 过滤，将已验证的本地对照/观察记录与显式用户撤回投影至 `buildLibraryIndex`；按时间线执行前缀因果 `retain`（排除当前及后续任务），用户撤回与历史回归一律挂起至 `suspendedEntries` 并生成确定性 `indexMarkdown`。
 - 离线单模块自测：`node scripts/harness-evolve.cjs --selftest`（零文件写入、零网络调用）。

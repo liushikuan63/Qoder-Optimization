@@ -728,6 +728,11 @@ function diffChecks(refChecks, curChecks, checkNames) {
   return { status, improved, regressed, unknown };
 }
 
+function optionalFlag(value = false) {
+  requireValid(typeof value === 'boolean', 'invalid-boolean');
+  return value;
+}
+
 function verifyLedger(ledger, k, strictBudget = false) {
   fields(ledger, ['rollouts', 'sessions'], ['strictBudget']);
   requireValid(Array.isArray(ledger.rollouts) && Array.isArray(ledger.sessions), 'invalid-ledger');
@@ -748,7 +753,7 @@ function verifyLedger(ledger, k, strictBudget = false) {
   const expectedP = 3 * k;
   const actualR = ledger.rollouts.length;
   const actualP = ledger.sessions.length;
-  const enforce = strictBudget || ledger.strictBudget === true;
+  const enforce = optionalFlag(ledger.strictBudget) || strictBudget;
   const countOk = !enforce || (actualR === expectedR && actualP === expectedP);
   const ok = duplicates.length === 0 && countOk;
   return {
@@ -779,9 +784,9 @@ function evaluateRecursion(input) {
   assertLabel(input.baseline.evidence);
   const checkNames = checkChecksMap(input.baseline.checks);
 
-  const strictBudget = input.strictBudget === true;
+  const strictBudget = optionalFlag(input.strictBudget);
   let ledgerReport = null;
-  if (input.ledger) {
+  if (input.ledger !== undefined) {
     ledgerReport = verifyLedger(input.ledger, input.k, strictBudget);
     if (!ledgerReport.ok && ledgerReport.duplicates.length > 0) {
       throw new TypeError('duplicate-ledger-label');
@@ -798,15 +803,32 @@ function evaluateRecursion(input) {
     };
   }
 
-  let executionFailedStages = [];
-  let fellBackStages = [];
-  let keptBaseStages = [];
+  const stages = { keptBase: [], fellBack: [], executionFailed: [] };
+  const stageFlags = Object.keys(stages);
+  const seenIds = new Set(['base']);
   const evidenceSeen = new Set([input.baseline.evidence]);
   const passCountOf = checks => checkNames.filter(n => checks[n] === 'pass').length;
 
-  function assertSameChecks(checks) {
-    const names = checkChecksMap(checks);
+  function recordStage(stage) {
+    assertLabel(stage.id);
+    assertLabel(stage.evidence);
+    requireValid(!seenIds.has(stage.id) && !evidenceSeen.has(stage.evidence), 'duplicate-run');
+    seenIds.add(stage.id);
+    evidenceSeen.add(stage.evidence);
+    const names = checkChecksMap(stage.checks);
     requireValid(names.length === checkNames.length && names.every((n, i) => n === checkNames[i]), 'different-checks');
+    const flags = {};
+    for (const key of stageFlags) {
+      flags[key] = optionalFlag(stage[key]);
+      if (flags[key]) stages[key].push(stage.id);
+    }
+    return flags;
+  }
+
+  function recordCandidate(candidate) {
+    fields(candidate, ['id', 'kind', 'evidence', 'checks'], stageFlags);
+    requireValid(['general', 'domain'].includes(candidate.kind), 'invalid-kind');
+    return recordStage(candidate);
   }
 
   if (mode === 'sequential') {
@@ -815,7 +837,6 @@ function evaluateRecursion(input) {
     let currentChecks = input.baseline.checks;
     let bestCheckpoint = { label: 'base', round: 0, checks: input.baseline.checks, score: passCountOf(input.baseline.checks) };
     const roundReports = [];
-    const seenIds = new Set(['base']);
 
     for (let idx = 0; idx < input.rounds.length; idx++) {
       const round = input.rounds[idx];
@@ -823,39 +844,19 @@ function evaluateRecursion(input) {
       requireValid(round.round === idx + 1, 'non-monotonic-round');
       requireValid(Array.isArray(round.candidates) && round.candidates.length >= 1 && round.candidates.length <= 4, 'invalid-round-candidates');
       const candReports = round.candidates.map(c => {
-        fields(c, ['id', 'kind', 'evidence', 'checks'], ['keptBase', 'fellBack', 'executionFailed']);
-        assertLabel(c.id);
-        requireValid(['general', 'domain'].includes(c.kind), 'invalid-kind');
-        assertLabel(c.evidence);
-        requireValid(!seenIds.has(c.id) && !evidenceSeen.has(c.evidence), 'duplicate-run');
-        seenIds.add(c.id);
-        evidenceSeen.add(c.evidence);
-        assertSameChecks(c.checks);
-        if (c.executionFailed) executionFailedStages.push(c.id);
-        if (c.fellBack) fellBackStages.push(c.id);
-        if (c.keptBase) keptBaseStages.push(c.id);
+        const flags = recordCandidate(c);
         return {
           id: c.id,
           kind: c.kind,
           vsCurrent: diffChecks(currentChecks, c.checks, checkNames),
           vsBase: diffChecks(input.baseline.checks, c.checks, checkNames),
-          keptBase: Boolean(c.keptBase),
-          fellBack: Boolean(c.fellBack),
-          executionFailed: Boolean(c.executionFailed),
+          ...flags,
         };
       });
 
       const cp = round.checkpoint;
-      fields(cp, ['id', 'evidence', 'checks'], ['keptBase', 'fellBack', 'executionFailed']);
-      assertLabel(cp.id);
-      assertLabel(cp.evidence);
-      requireValid(!seenIds.has(cp.id) && !evidenceSeen.has(cp.evidence), 'duplicate-run');
-      seenIds.add(cp.id);
-      evidenceSeen.add(cp.evidence);
-      assertSameChecks(cp.checks);
-      if (cp.executionFailed) executionFailedStages.push(cp.id);
-      if (cp.fellBack) fellBackStages.push(cp.id);
-      if (cp.keptBase) keptBaseStages.push(cp.id);
+      fields(cp, ['id', 'evidence', 'checks'], stageFlags);
+      recordStage(cp);
 
       const vsPrev = diffChecks(currentChecks, cp.checks, checkNames);
       const vsBase = diffChecks(input.baseline.checks, cp.checks, checkNames);
@@ -897,7 +898,7 @@ function evaluateRecursion(input) {
       currentChecks = effectiveChecks;
     }
 
-    const ok = executionFailedStages.length === 0 && (!ledgerReport || ledgerReport.ok);
+    const ok = stages.executionFailed.length === 0 && (!ledgerReport || ledgerReport.ok);
     const lastRound = roundReports[roundReports.length - 1];
     let decision = 'keep-base';
     let selected = null;
@@ -920,9 +921,7 @@ function evaluateRecursion(input) {
       selected,
       bestCheckpoint: bestCheckpoint.label,
       finalCheckpoint: currentLabel,
-      keptBase: keptBaseStages,
-      fellBack: fellBackStages,
-      executionFailed: executionFailedStages,
+      ...stages,
       ledger: ledgerReport,
       rounds: roundReports,
     };
@@ -930,28 +929,15 @@ function evaluateRecursion(input) {
 
   // Parallel ('agg') mode
   requireValid(Array.isArray(input.candidates) && input.candidates.length >= 1 && input.candidates.length <= 12, 'invalid-candidates');
-  const seenIds = new Set(['base']);
   const profiles = new Set();
   const candReports = input.candidates.map(c => {
-    fields(c, ['id', 'kind', 'evidence', 'checks'], ['keptBase', 'fellBack', 'executionFailed']);
-    assertLabel(c.id);
-    requireValid(['general', 'domain'].includes(c.kind), 'invalid-kind');
-    assertLabel(c.evidence);
-    requireValid(!seenIds.has(c.id) && !evidenceSeen.has(c.evidence), 'duplicate-run');
-    seenIds.add(c.id);
-    evidenceSeen.add(c.evidence);
-    assertSameChecks(c.checks);
-    if (c.executionFailed) executionFailedStages.push(c.id);
-    if (c.fellBack) fellBackStages.push(c.id);
-    if (c.keptBase) keptBaseStages.push(c.id);
+    const flags = recordCandidate(c);
     profiles.add(checkNames.map(n => `${n}=${c.checks[n]}`).join(','));
     return {
       id: c.id,
       kind: c.kind,
       ...diffChecks(input.baseline.checks, c.checks, checkNames),
-      keptBase: Boolean(c.keptBase),
-      fellBack: Boolean(c.fellBack),
-      executionFailed: Boolean(c.executionFailed),
+      ...flags,
     };
   });
 
@@ -959,33 +945,24 @@ function evaluateRecursion(input) {
     requireValid(Array.isArray(input.finals) && input.finals.length <= 12, 'invalid-finals');
   }
   const finalsReports = (input.finals || []).map(f => {
-    fields(f, ['id', 'evidence', 'checks'], ['from', 'keptBase', 'fellBack', 'executionFailed']);
-    assertLabel(f.id);
-    assertLabel(f.evidence);
+    fields(f, ['id', 'evidence', 'checks'], ['from', ...stageFlags]);
     if (f.from !== undefined) {
       requireValid(Array.isArray(f.from) && f.from.length <= 12, 'invalid-finals-from');
       f.from.forEach(lbl => assertLabel(lbl));
     }
-    requireValid(!seenIds.has(f.id) && !evidenceSeen.has(f.evidence), 'duplicate-run');
-    seenIds.add(f.id);
-    evidenceSeen.add(f.evidence);
-    assertSameChecks(f.checks);
-    if (f.executionFailed) executionFailedStages.push(f.id);
-    if (f.fellBack) fellBackStages.push(f.id);
-    if (f.keptBase) keptBaseStages.push(f.id);
+    const flags = recordStage(f);
     return {
       id: f.id,
       from: Array.isArray(f.from) ? f.from : [],
       ...diffChecks(input.baseline.checks, f.checks, checkNames),
-      keptBase: Boolean(f.keptBase),
-      fellBack: Boolean(f.fellBack),
-      executionFailed: Boolean(f.executionFailed),
+      ...flags,
     };
   });
 
-  const ok = executionFailedStages.length === 0 && (!ledgerReport || ledgerReport.ok);
-  const safeFinals = finalsReports.filter(f => f.status === 'improved' && !f.executionFailed);
-  const safeCands = candReports.filter(c => c.status === 'improved' && !c.executionFailed);
+  const ok = stages.executionFailed.length === 0 && (!ledgerReport || ledgerReport.ok);
+  const isSafeGain = row => row.status === 'improved' && !row.keptBase && !row.executionFailed;
+  const safeFinals = finalsReports.filter(isSafeGain);
+  const safeCands = candReports.filter(isSafeGain);
   let decision = 'keep-base';
   let selected = null;
   if (!ok) {
@@ -1018,9 +995,7 @@ function evaluateRecursion(input) {
       distinctProfiles: profiles.size,
       collapsed: candReports.length >= 2 && profiles.size === 1,
     },
-    keptBase: keptBaseStages,
-    fellBack: fellBackStages,
-    executionFailed: executionFailedStages,
+    ...stages,
     ledger: ledgerReport,
     candidates: candReports,
     finals: finalsReports,

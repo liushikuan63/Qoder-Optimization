@@ -433,6 +433,36 @@ test('harness-evolve.cjs --selftest passes offline without side effects', () => 
   assert.match(result.stdout, /PASS harness-evolve\.cjs --selftest \(checks=6\)/);
 });
 
+test('recursion never selects kept-base outputs and validates all stage and budget flags', t => {
+  const f = fixture(t);
+  const { evaluateRecursion } = require(harnessCore);
+  const checks = { wrap: 'pass', ctrl: 'pass' };
+  const candidate = { id: 'c1', kind: 'domain', evidence: 'e1', checks };
+  const final = { id: 'f1', evidence: 'e2', checks, keptBase: true };
+  const common = {
+    version: 1, k: 1, scope: 'repo', cue: 'table', task: 't1', suite: 's1',
+    baseline: { evidence: 'b0', checks: { wrap: 'fail', ctrl: 'pass' } },
+  };
+  const input = { ...common, mode: 'agg', candidates: [candidate], finals: [final] };
+  const mixed = f.run([cli, 'recursion'], input);
+  assert.equal(mixed.decision, 'review-candidate');
+  assert.equal(mixed.selected, 'c1');
+  assert.deepEqual(mixed.keptBase, ['f1']);
+  const kept = evaluateRecursion({ ...input, candidates: [{ ...candidate, keptBase: true }] });
+  assert.equal(kept.decision, 'keep-base');
+  assert.equal(kept.selected, null);
+  const seq = { ...common, mode: 'seq', rounds: [{ round: 1, candidates: [candidate], checkpoint: final }] };
+  assert.equal(evaluateRecursion(seq).finalCheckpoint, 'base');
+  assert.equal(evaluateRecursion({ ...input, strictBudget: true }).ledger.reason, 'missing-ledger');
+  for (const invalid of [
+    { ...input, strictBudget: 'true' },
+    { ...input, ledger: { rollouts: [], sessions: [], strictBudget: 1 } },
+    { ...input, candidates: [{ ...candidate, executionFailed: 'false' }] },
+    { ...input, finals: [{ ...final, keptBase: 0 }] },
+    { ...seq, rounds: [{ ...seq.rounds[0], checkpoint: { ...final, fellBack: null } }] },
+  ]) assert.throws(() => evaluateRecursion(invalid), /invalid-boolean/);
+});
+
 test('evolution.js reflect, blind-select and recursion are read-only, enforce pause and reject symlink roots', t => {
   const f = fixture(t, '.qoder-cn');
   const { entry: cn } = installSide(f.home, '.qoder-cn', 'skills-library');
