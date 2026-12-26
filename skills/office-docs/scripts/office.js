@@ -5,6 +5,7 @@
 //   node office.js read-xlsx <file.xlsx|file.csv> [--sheet <名>] [--json]
 //                              [--range A1:C10] [--limit N] [--list-sheets] [--formulas]
 //   node office.js write-xlsx <spec.json> -o <out.xlsx>
+//   node office.js set-xlsx <file.xlsx> <工作表> <单元格> <值>
 //   node office.js read-docx <file.docx> [--json]
 //   node office.js write-docx <spec.json> -o <out.docx>
 //   node office.js write-docx --md <md文件|-> -o <out.docx>
@@ -16,19 +17,10 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const need = require('./office-dependency.cjs');
 
 const EXIT_USAGE = 2, EXIT_FAIL = 1;
 const NUM_REF = 'office-num';   // docx 有序列表引用的编号定义名
-
-// 缺依赖时直接把**完整**安装命令给出去：只报缺的那一个，收包人会"装一个跑一次"来回四趟。
-const INSTALL_CMD = 'npm i exceljs docx jszip fast-xml-parser --registry=https://registry.npmmirror.com';
-function need(mod) {
-  try { return require(mod); } catch (e) {
-    console.error(`缺少依赖 ${mod}。本技能的四个依赖一起装（缺哪个都装这一条）：`);
-    console.error(`  cd "${path.resolve(__dirname, '..')}" && ${INSTALL_CMD}`);
-    process.exit(EXIT_USAGE);
-  }
-}
 
 function usage(msg) {
   if (msg) console.error(`错误: ${msg}`);
@@ -169,12 +161,7 @@ function assertOfficeZip(file, kind) {
   if (fh[0] === 0x50 && fh[1] === 0x4b) return;
   const hex = [...fh].map((x) => x.toString(16).padStart(2, '0')).join(' ');
   console.error(`不是有效的 .${kind}（文件头 ${hex}，不是 zip）：${file}`);
-  if (fh[0] === 0xd0 && fh[1] === 0xcf) {
-    console.error(`  这是旧版格式（.${kind === 'xlsx' ? 'xls' : 'doc'}）——请先用 Office 打开并另存为 .${kind}。`);
-  } else {
-    console.error('  文件头不像 zip：常见原因是**被企业安全软件透明加密**（本机实测：桌面上的 .xlsx/.docx 即为加密态），也可能是文件损坏。');
-    console.error('  直接「另存为」不可行：本机实测 DLP 会把 Office 写盘的文件重新加密。按技能 encrypted-office-visual-inspection 处理（Excel 见其 2.0-C：COM 读内容 → 脚本重建明文）。');
-  }
+  console.error('  请检查文件格式与完整性。旧版 Office 二进制文件和受透明加密保护的文档需要用相应应用打开。');
   process.exit(EXIT_USAGE);
 }
 
@@ -257,7 +244,7 @@ async function writeXlsx(specFile, outFile) {
   const spec = readJsonSpec(specFile);
   const sheets = Array.isArray(spec.sheets) ? spec.sheets : null;
   if (!sheets || sheets.length === 0) usage('spec 需要 { "sheets": [ { "name", "columns", "rows" } ] }');
-  const ExcelJS = need('exceljs', 'exceljs');
+  const ExcelJS = need('exceljs');
   const wb = new ExcelJS.Workbook();
   sheets.forEach((def, i) => {
     const ws = wb.addWorksheet(def.name || `Sheet${i + 1}`);
@@ -310,7 +297,7 @@ async function writeXlsx(specFile, outFile) {
 // 只想动一个格时用它。值是 `=` 开头按公式、纯数字按数值，其余按文本。
 async function setXlsx(file, sheet, addr, value) {
   if (!fs.existsSync(file)) { console.error(`文件不存在: ${file}`); process.exit(EXIT_USAGE); }
-  const ExcelJS = need('exceljs', 'exceljs');
+  const ExcelJS = need('exceljs');
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.readFile(file);
   const ws = wb.getWorksheet(sheet) || wb.worksheets[Number(sheet)] || null;
@@ -347,8 +334,8 @@ function runText(nodes) {
 async function readDocx(file, asJson) {
   if (!fs.existsSync(file)) { console.error(`文件不存在: ${file}`); process.exit(EXIT_USAGE); }
   assertOfficeZip(file, 'docx');
-  const JSZip = need('jszip', 'jszip');
-  const { XMLParser } = need('fast-xml-parser', 'fast-xml-parser');
+  const JSZip = need('jszip');
+  const { XMLParser } = need('fast-xml-parser');
   const zip = await JSZip.loadAsync(fs.readFileSync(file));
   const docXml = zip.file('word/document.xml');
   if (!docXml) { console.error('不是有效的 .docx（缺 word/document.xml）'); process.exit(EXIT_FAIL); }
@@ -439,7 +426,7 @@ async function writeDocxMd(mdPath, outFile) {
 }
 
 async function renderDocx(blocks, title, outFile) {
-  const D = need('docx', 'docx');
+  const D = need('docx');
   const { Document, Packer, Paragraph, HeadingLevel, Table, TableRow, TableCell, TextRun, AlignmentType, WidthType, ImageRun, PageBreak } = D;
 
   const children = blocks.map((b) => {
@@ -518,7 +505,7 @@ async function selftest() {
   ok(fs.existsSync(xlsxOut) && fs.statSync(xlsxOut).size > 0, 'write-xlsx 产出非空文件');
 
   // 读回来断言：这才是"真的写对了"的判据，而不是"没报错"
-  const ExcelJS = require('exceljs');
+  const ExcelJS = need('exceljs');
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.readFile(xlsxOut);
   const ws = wb.getWorksheet('数据');
@@ -677,7 +664,7 @@ async function selftest() {
     { type: 'image', path: png, width: 100 },
   ] }));
   await writeDocx(styleSpecP, styleDocx);
-  const JSZip = require('jszip');
+  const JSZip = need('jszip');
   const zx = await JSZip.loadAsync(fs.readFileSync(styleDocx));
   const dxml = await zx.file('word/document.xml').async('string');
   ok(/w:color w:val="FF0000"/.test(dxml), 'docx 颜色写入（w:color=FF0000）');

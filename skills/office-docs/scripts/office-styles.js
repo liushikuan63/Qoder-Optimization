@@ -20,6 +20,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const need = require('./office-dependency.cjs');
 
 const EXIT_USAGE = 2, EXIT_FAIL = 1;
 const CM = 567;                       // 1 cm = 567 twips（docx 页边距单位）
@@ -73,14 +74,6 @@ const THEMES = {
     tocTitle: '目录',
   },
 };
-
-function need(mod) {
-  try { return require(mod); } catch (e) {
-    console.error(`缺少依赖 ${mod}。在本技能目录一次装齐五个依赖：`);
-    console.error(`  cd "${path.resolve(__dirname, '..')}" && npm i exceljs docx jszip fast-xml-parser jimp --registry=https://registry.npmmirror.com`);
-    process.exit(EXIT_USAGE);
-  }
-}
 
 function usage(msg) {
   if (msg) console.error('错误: ' + msg);
@@ -640,7 +633,6 @@ async function selftest() {
     await writeOut(f, md, { theme, toc: true, title: '样式回归样张', blocks: undefined });
     const buf = fs.readFileSync(f);
     ok(buf.length > 3000 && buf[0] === 0x50 && buf[1] === 0x4b, `${theme}：生成且是合法 zip 头（${(buf.length / 1024).toFixed(1)} KB）`);
-    const xml = need('jszip') ? null : null;
     // 直接解包看 XML：目录域、真标题样式、页边距、页码、表格底纹是否真写进去了
     const JSZip = need('jszip');
     const zip = await JSZip.loadAsync(buf);
@@ -829,7 +821,7 @@ async function selftest() {
   }
   if (cmd === 'render') {
     const mi = argv.indexOf('--md'); const oi = argv.indexOf('-o');
-    const mdPath = mi >= 0 ? argv[mi + 1] : (oi >= 0 ? null : null);
+    const mdPath = mi >= 0 ? argv[mi + 1] : null;
     const outFile = oi >= 0 ? argv[oi + 1] : null;
     if (!outFile) usage('缺少 -o <out.docx>');
     if (mi < 0 && !process.stdin.isTTY) usage('缺少 --md <文件|->');

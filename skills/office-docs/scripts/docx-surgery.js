@@ -3,9 +3,6 @@
 /*
  * docx-surgery.js —— 既有 .docx 的「解包 / 改 / 回包」手术台（纯 Node）
  *
- * 存在理由：2026-09-29 技能降量时，官方 `docx`（Python 路线，含 unpack/pack/批注/修订脚本）
- * 与市场 `word-document-organizer` 被移入 skills-disabled，办公文档域只留 office-docs。
- * 为不丢失「改既有文档」这类能力，把其中最常用的四件事用 Node 重实现：
  *   unpack  —— 解开 docx 看/改内部 XML
  *   pack    —— 把改过的目录打回 docx
  *   replace —— 跨 run 安全的文本替换（Word 会把一句话拆进多个 <w:r>）
@@ -25,8 +22,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const JSZip = require('jszip');
-const { XMLParser } = require('fast-xml-parser');
+const need = require('./office-dependency.cjs');
+const JSZip = need('jszip');
+const { XMLParser, XMLBuilder } = need('fast-xml-parser');
 
 const die = (code, msg) => { console.error('错误：' + msg); process.exit(code); };
 const REQUIRED = ['[Content_Types].xml', 'word/document.xml'];
@@ -139,7 +137,6 @@ function replaceInXml(xml, find, repl) {
   }
   visit(ast);
   flush();
-  const { XMLBuilder } = require('fast-xml-parser');
   return { xml: new XMLBuilder(options).build(ast), direct, span };
 }
 
@@ -209,7 +206,7 @@ async function changes(args) {
     zip.file('word/document.xml', next);
     const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
     fs.writeFileSync(out, buf);
-    console.log(`已接受修订 → ${out}（提示：复杂修订建议用官方 docx 技能的 accept_changes.py，或 Word 里审阅）`);
+    console.log(`已接受修订 → ${out}（复杂修订请在 Word 中审阅）`);
   }
   return 0;
 }
@@ -218,7 +215,7 @@ async function changes(args) {
 async function selftest() {
   const os = require('os');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'docx-surgery-'));
-  const { Document, Packer, Paragraph, TextRun } = require('docx');
+  const { Document, Packer, Paragraph, TextRun } = need('docx');
   let pass = 0, fail = 0;
   const ok = (cond, msg) => { if (cond) { pass++; } else { fail++; console.error('  FAIL ' + msg); } };
 
