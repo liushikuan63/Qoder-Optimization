@@ -27,6 +27,35 @@ function cli(args) {
 
 after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
+function scan(code, filter) {
+  const dir = project('rules', code);
+  return JSON.parse(cli(['--project', dir, '--filter', filter, '--json']).stdout);
+}
+
+test('static UGC clues need server verification and must match the type of content', () => {
+  for (const api of ['gameMsgSecCheck()', 'wxa.game.contentSpam.msgSecCheck()', "fetch('/api/v2/tags/text/antidirt')"]) {
+    const report = scan('tt.onKeyboardInput(handler);' + api, 'rule:RULE-013');
+    assert.equal(report.violationCount, 0);
+    assert.equal(report.warningCount, 1);
+    assert.match(report.warnings[0].description, /服务端/);
+  }
+  for (const api of ['gamesecurity.mediaCheck()', 'security.mediaCheckAsync()', "fetch('/api/v2/tags/image')"]) {
+    const report = scan('wx.chooseImage();' + api, 'rule:RULE-013');
+    assert.equal(report.warningCount, 1);
+    assert.equal(scan('wx.onKeyboardInput(handler);' + api, 'rule:RULE-013').violationCount, 1);
+  }
+  assert.equal(scan('wx.onKeyboardInput(handler); wx.checkText();', 'rule:RULE-013').violationCount, 1);
+});
+
+test('a payment reference cannot suppress a third-party payment finding', () => {
+  const hit = scan('wx.requestPayment(); paypal.pay();', 'category:payment');
+  assert.equal(hit.violationCount, 1);
+  assert.doesNotMatch(hit.violations[0].fix, /wx\.requestPayment/);
+  const words = scan("const banner='全网第一';", 'category:ad-law');
+  assert.equal(words.warningCount, 1);
+  assert.match(words.warnings[0].fix, /人工/);
+});
+
 test('compliance-scan', async (t) => {
   fs.mkdirSync(ROOT, { recursive: true });
 

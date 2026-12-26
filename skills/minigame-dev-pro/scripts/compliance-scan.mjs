@@ -37,7 +37,7 @@ const HELP = `合规红线扫描（7条代码层红线+3条安全规则，支持
   category:ad         广告类（RULE-012）
   category:minor      未成年人保护类（RULE-005）
   category:content    敏感内容类（RULE-013）
-  category:ad-law     广告法禁用词类（SCAN-01）
+  category:ad-law     广告用语风险提示（SCAN-01）
   category:payment    支付类（SCAN-02）
   category:privacy    隐私数据类（SCAN-03）
   rule:RULE-008       只看指定规则（如 RULE-008/RULE-011/SCAN-01 等）
@@ -53,9 +53,9 @@ const HELP = `合规红线扫描（7条代码层红线+3条安全规则，支持
   RULE-010 虚拟货币回流兑换                   [category: currency]
   RULE-012 广告频次超标                       [category: ad]
   RULE-005 未成年人保护缺失                   [category: minor]
-  RULE-013 内容安全（UGC 未接入官方审核接口）   [category: content]
-  SCAN-01  广告法禁止的绝对化用语                 [category: ad-law]
-  SCAN-02  第三方支付（未走微信支付）        [category: payment]
+  RULE-013 用户内容审核线索                   [category: content]
+  SCAN-01  广告用语风险提示                   [category: ad-law]
+  SCAN-02  第三方支付线索                     [category: payment]
   SCAN-03  用户数据明文存储                   [category: privacy]
 `;
 
@@ -113,7 +113,7 @@ async function main() {
   checkMinorProtection(allCode, jsFiles, violations, warnings);
   // RULE-013 敏感内容
   checkSensitiveContent(allCode, jsFiles, violations, warnings);
-  // SCAN-01 广告法禁用词
+  // SCAN-01 广告用语风险提示
   checkAdLawWords(allText, jsFiles, violations, warnings);
   // SCAN-02 第三方支付
   checkThirdPartyPayment(allCode, jsFiles, violations, warnings);
@@ -373,24 +373,21 @@ function checkMinorProtection(code, jsFiles, violations, warnings) {
 }
 
 function checkSensitiveContent(code, jsFiles, violations, warnings) {
-  // 内容安全检测原则：不依赖本地关键词黑名单（词表无法覆盖平台全部标准、且误报率高），
-  // 而是检查"有 UGC/用户输入功能的游戏是否接入微信官方内容安全接口"。
-  // 微信内容安全接口为服务端接口：security.msgSecCheck（文本）、security.imgSecCheck（图片）；
-  // 小游戏另有"游戏内容安全"服务端接口（gamesecurity.mediaCheck 等）；客户端小程序端为 wx.checkText / wx.checkImage。
-  const hasUgc = /security\.msgSecCheck|security\.imgSecCheck|gamesecurity\.|wx\.checkText|wx\.checkImage/.test(code);
-  const hasUserInput = /wx\.(createInput|createTextArea)|<input|<textarea|onKeyboardInput|onInput|onMessage/.test(code);
-  if (!hasUgc && hasUserInput) {
-    violations.push({
-      rule: 'RULE-013',
-      name: '内容安全',
-      severity: 'block',
-      description: '检测到用户输入/UGC功能，但未接入微信官方内容安全接口（security.msgSecCheck / security.imgSecCheck，小游戏可用 gamesecurity.* 游戏内容安全）',
-      fix: '在服务端/云函数接入 security.msgSecCheck 文本检测、security.imgSecCheck 图片检测（小游戏可选用 gamesecurity.mediaCheck），审核通过后再展示用户内容',
-    });
-  } else if (hasUgc) {
-    warnings.push({ rule: 'RULE-013', name: '内容安全', status: 'pass', note: '已接入微信官方内容安全接口' });
+  // 客户端项目可将审核交给独立后端。仅检查接入线索，无法由静态代码判定线上执行结果。
+  const textInput = /(?:wx|tt)\.(createInput|createTextArea)|<input|<textarea|onKeyboardInput|onInput/.test(code);
+  const imageInput = /(?:wx|tt)\.(chooseImage|chooseMedia)\s*\(/.test(code);
+  const textCheck = /(?:gameMsgSecCheck|wxa\.game\.contentSpam\.msgSecCheck)\s*\(/.test(code)
+    || jsFiles.some(f => /\/wxa\/game\/content_spam\/msg_sec_check|\/api\/v2\/tags\/text\/antidirt/.test(f.literals));
+  const imageCheck = /(?:gamesecurity\.mediaCheck|wxa\.game\.contentSpam\.mediaCheckSync|\bmediaCheckAsync)\s*\(/.test(code)
+    || jsFiles.some(f => /\/wxa\/(game\/content_spam\/media_check_sync|media_check_async)|\/api\/v2\/tags\/image/.test(f.literals));
+  const contentRule = { rule: 'RULE-013', name: '内容安全' };
+  const fix = '核对服务端文本和图片审核记录及拒绝路径。微信小游戏用 gameMsgSecCheck、gamesecurity.mediaCheck 或 mediaCheckAsync。抖音用 /api/v2/tags/text/antidirt 和 /api/v2/tags/image。';
+  if ((textInput && !textCheck) || (imageInput && !imageCheck)) {
+    violations.push({ ...contentRule, severity: 'block', description: '检测到用户输入，缺少对应类型的服务端审核线索，须补充核验', fix });
+  } else if (textCheck || imageCheck || /onMessage/.test(code)) {
+    warnings.push({ ...contentRule, severity: 'warn', description: '发现内容审核或消息处理线索，须核实服务端接入及审核结果', fix });
   } else {
-    warnings.push({ rule: 'RULE-013', name: '内容安全', status: 'pass', note: '未检测到用户输入/UGC功能，不涉及用户内容审核' });
+    warnings.push({ ...contentRule, status: 'pass', note: '未检测到用户输入或审核接口线索' });
   }
 }
 
@@ -407,13 +404,13 @@ function checkAdLawWords(code, jsFiles, violations, warnings) {
   if (found.length > 0) {
     warnings.push({
       rule: 'SCAN-01',
-      name: '广告法禁用词',
+      name: '广告用语风险提示',
       severity: 'warn',
-      description: `检测到广告法禁用词: ${found.join(', ')}`,
-      fix: '替换为合规表述',
+      description: `发现待复核的广告用语：${found.join(', ')}`,
+      fix: '人工复核语境、优惠条件、承诺真实性及证明材料',
     });
   } else {
-    warnings.push({ rule: 'SCAN-01', name: '广告法禁用词', status: 'pass', note: '未检测到禁用词' });
+    warnings.push({ rule: 'SCAN-01', name: '广告用语风险提示', status: 'pass', note: '未命中广告用语词库' });
   }
 }
 
@@ -428,17 +425,16 @@ function checkThirdPartyPayment(code, jsFiles, violations, warnings) {
     /apple[\s_]?pay/i,
   ];
   const hasThirdParty = thirdPartyPatterns.some((p) => p.test(code));
-  const hasWxPay = /requestPayment|wx\.requestPayment|wx\.pay/i.test(code);
-  if (hasThirdParty && !hasWxPay) {
+  if (hasThirdParty) {
     violations.push({
       rule: 'SCAN-02',
-      name: '第三方支付未走微信支付',
+      name: '第三方支付线索',
       severity: 'block',
-      description: '检测到第三方支付接口，未使用微信支付',
-      fix: '虚拟支付必须使用 wx.requestPayment，不能接入第三方支付',
+      description: '检测到第三方支付相关标识，须核实实际交易路径',
+      fix: '按目标平台及签约状态核实支付权限。微信小游戏游戏币和道具直购分别核对 wx.requestMidasPayment、wx.requestMidasPaymentGameItem，禁止引导外部支付。',
     });
   } else {
-    warnings.push({ rule: 'SCAN-02', name: '第三方支付', status: 'pass', note: '支付方式合规' });
+    warnings.push({ rule: 'SCAN-02', name: '第三方支付', status: 'pass', note: '未检测到第三方支付标识' });
   }
 }
 
