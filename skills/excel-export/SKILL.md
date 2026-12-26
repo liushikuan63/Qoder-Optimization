@@ -11,22 +11,31 @@ Use when the agent must deliver a `.xlsx` Excel file — sales reports, query re
 
 ## Setup
 
-```bash
-python3 -m venv ~/.openclaw/workspace/.venv_excel
-~/.openclaw/workspace/.venv_excel/bin/pip install xlsxwriter
-```
+Use Python 3.9+ in an isolated environment. Set the current directory to the installed `excel-export` skill, including when it comes from a domain plugin. Keep the environment, input, and output in your workspace. Set `WORK` to its absolute path before running the examples.
 
-No credentials required.
+```bash
+python3 -m venv "$WORK/.venv_excel"
+PY="$WORK/.venv_excel/bin/python"
+"$PY" -m pip install xlsxwriter
+"$PY" scripts/test_build_xlsx.py
+```
 
 ## How to Run
 
 ```bash
-~/.openclaw/workspace/.venv_excel/bin/python skills/excel-export/scripts/build_xlsx.py \
-  --input  <path/to/workbook.json> \
-  --output <path/to/report.xlsx>
+"$PY" scripts/build_xlsx.py --input "$WORK/workbook.json" --output "$WORK/report.xlsx"
 ```
 
-Default export directory: `~/.openclaw/workspace/exports/excel/`.
+On Windows with PowerShell use the same environment setup and run:
+
+```powershell
+py -3 -m venv "$WORK/.venv_excel"
+$PY = "$WORK/.venv_excel/Scripts/python.exe"
+& $PY -m pip install xlsxwriter
+& $PY scripts/build_xlsx.py --input "$WORK/workbook.json" --output "$WORK/report.xlsx"
+```
+
+Both paths are required. Use a fresh output path. The script creates missing parent directories.
 
 The script prints a JSON summary to stdout on success:
 
@@ -80,12 +89,12 @@ Rows are **objects keyed by column `key`**, not positional arrays.  Missing keys
 | Type       | Default format          | Notes                                |
 |------------|-------------------------|--------------------------------------|
 | `text`     | —                       | Always stored as text                |
-| `integer`  | `#,##0`                 | Rounded to whole number              |
+| `integer`  | `#,##0`                 | Fractional values are rejected              |
 | `number`   | `#,##0.00`              | Two decimal places                   |
 | `percent`  | `0.0%`                  | Pass 0.15 for 15 %                   |
 | `currency` | `#,##0.00 "MAD"`        | Moroccan dirham by default           |
 | `date`     | `dd/mm/yyyy`            | Accepts `YYYY-MM-DD` strings         |
-| `datetime` | `dd/mm/yyyy hh:mm`      | Accepts ISO 8601 strings             |
+| `datetime` | `dd/mm/yyyy hh:mm`      | Offset-aware times convert to UTC             |
 | `boolean`  | —                       | Rendered as `Oui` / `Non`            |
 
 Use `numfmt` on any column to override its type's default format.
@@ -107,7 +116,7 @@ Use `numfmt` on any column to override its type's default format.
 
 **Totals row** — if any column has `total`, the table includes a totals row.  The first column displays "Total" as a label unless it has its own total function.
 
-**Empty datasets** — produce a valid workbook with headers, filters, styling, and zero data rows.
+**Empty datasets** — retain the table header, filters and one reserved body row. The summary reports zero input rows.
 
 ## Data-Integrity Doctrine
 
@@ -119,7 +128,7 @@ These rules are always enforced — they are not optional:
 
 3. **Treat dates explicitly.**  Dates are serial numbers with legacy quirks.  The script writes real date objects with explicit `dd/mm/yyyy` formatting — never raw serial numbers or ambiguous strings.
 
-4. **Validate before delivery.**  The script validates every input field, rejects unknown keys, and fails fast with clear error messages.  A workbook should never ship with silent data loss.
+4. **Validate before delivery.** Verify input totals, data types, formula cells, and rendered table ranges. Unknown row keys, duplicate headers and cell text above 32,767 characters cause errors.
 
 5. **Regional defaults are French / Morocco.**  Date format `dd/mm/yyyy`, currency `MAD`, booleans `Oui / Non`.  Note: final display still depends partly on the viewer's local Excel regional settings.
 
@@ -151,19 +160,17 @@ These rules are always enforced — they are not optional:
 ```
 
 ```bash
-~/.openclaw/workspace/.venv_excel/bin/python skills/excel-export/scripts/build_xlsx.py \
-  --input  ~/.openclaw/workspace/exports/ventes_q1.json \
-  --output ~/.openclaw/workspace/exports/excel/ventes_q1.xlsx
+"$PY" scripts/build_xlsx.py --input "$WORK/ventes_q1.json" --output "$WORK/ventes_q1.xlsx"
 ```
 
 ## Validation Rules
 
 The script fails fast with a clear error on:
 - Invalid or missing JSON
-- Duplicate sheet names
+- Duplicate sheet names or table column headers
 - Sheet names exceeding 31 characters, containing `[ ] : * ? / \`, or starting/ending with apostrophes
 - `subtitle` without `title`
-- Row count above 1,048,576 or column count above 16,384
+- Row count above 1,048,566 (reserves ten rows for headers and totals) or column count above 16,384
 - Unknown keys in row objects
 - Invalid `type` or `total` values
 - Non-string `formula` definitions
@@ -173,12 +180,12 @@ The script fails fast with a clear error on:
 
 ## SQL-Driven Exports
 
-When generating Excel files from SQL query results, read `references/SQL_TO_EXCEL_RECIPE.md` for the standard pipeline: query with `mssql`, normalize values, build the JSON spec, then render.  The recipe includes SQL-to-JSON type mappings, normalization rules, ready-made templates, and common mistakes.
+Use the [SQL export recipe](references/SQL_TO_EXCEL_RECIPE.md) to normalize query results from an authorized client, build a typed JSON spec, and verify a rendered workbook.
 
 ## Limitations (v1)
 
 - Creation only — does not read or edit existing workbooks.
-- No template preservation, merged cells, or conditional formatting.
+- Title and subtitle cells merge across columns. Arbitrary merged cells and conditional formatting require a separate authoring workflow.
 - One fixed visual theme — no configurable colour system.
 - No CSV input — upstream steps must produce JSON.
 - `xlsxwriter` does not calculate formulas; the recipient's Excel client recalculates on open.
