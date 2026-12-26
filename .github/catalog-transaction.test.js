@@ -129,15 +129,37 @@ test('catalog CAS preserves a concurrent edit and restores the index', () => fix
   assert.equal(fs.existsSync(f.target), false);
 }));
 
-test('catalog rollback preserves a replacement arriving after its ownership read', () => fixture(f => {
-  const file = path.join(f.client, 'SKILLS.md');
+for (const name of ['SKILLS.md', 'skills-index.json', 'skills-resident.json']) test('rollback preserves a replacement after the ownership read of ' + name, () => fixture(f => {
+  const core = name === 'skills-resident.json';
+  const target = core ? path.join(f.client, 'skills/demo') : f.target;
+  const file = path.join(f.client, name);
   fs.writeFileSync(f.index, 'original index');
-  fs.writeFileSync(file, 'original catalog');
-  const preload = f.hook('const fs=require("fs"),stat=fs.statSync,read=fs.readFileSync;let failed=false,raced=false;fs.statSync=function(p,...args){if(!failed&&p===' + JSON.stringify(f.target) + '&&read(' + JSON.stringify(file) + ',"utf8").startsWith("# 技能目录")){failed=true;throw new Error("post-metadata fault");}return stat(p,...args);};fs.readFileSync=function(p,...args){const b=read(p,...args);if(failed&&!raced&&p===' + JSON.stringify(file) + '){raced=true;fs.renameSync(p,' + JSON.stringify(path.join(f.base, 'owned-catalog')) + ');fs.writeFileSync(p,"parallel catalog late");}return b;};');
-  const r = f.run([], preload);
+  fs.writeFileSync(file, core ? '{"schema":1,"skills":[]}' : 'old');
+  const preload = f.hook(`
+    const fs = require('fs'), stat = fs.statSync, read = fs.readFileSync;
+    const file = ${JSON.stringify(file)};
+    let failed = false, raced = false;
+    fs.statSync = function(p, ...args) {
+      if (!failed && p === ${JSON.stringify(target)} && read(file, 'utf8').includes('demo')) {
+        failed = true;
+        throw new Error('post-metadata fault');
+      }
+      return stat(p, ...args);
+    };
+    fs.readFileSync = function(p, ...args) {
+      const bytes = read(p, ...args);
+      if (failed && !raced && p === file) {
+        raced = true;
+        fs.renameSync(p, ${JSON.stringify(path.join(f.base, 'owned-file'))});
+        fs.writeFileSync(p, 'parallel edit');
+      }
+      return bytes;
+    };
+  `);
+  const r = f.run(core ? ['--tier', 'core'] : [], preload);
   assert.notEqual(r.status, 0, r.stdout + r.stderr);
-  assert.equal(fs.readFileSync(file, 'utf8'), 'parallel catalog late');
-  assert.equal(fs.existsSync(f.target), false);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'parallel edit');
+  assert.equal(fs.existsSync(target), false);
 }));
 
 test('script-only installation does not inspect or modify the skill index', () => fixture(f => {

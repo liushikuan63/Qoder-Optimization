@@ -587,7 +587,7 @@ function cmdInstall() {
     for (let i = 0; i < plan.length; i++) {
       const item = plan[i];
       item.staged = path.join(stage, 'new-' + i);
-      if (rootBindings && path.basename(path.dirname(item.target)) === 'skills-library') {
+      if (item.previous && rootBindings && path.basename(path.dirname(item.target)) === 'skills-library') {
         assertDestination(item.target);
         if (!externalStages.length) {
           const dir = fs.mkdtempSync(path.join(rootBindings.library.real, '.pkg-install-')); externalStages.push(dir);
@@ -598,10 +598,12 @@ function cmdInstall() {
       fs.cpSync(item.src, item.staged, { recursive: true, force: false, errorOnExist: true,
         filter: file => isPublicFile(path.relative(root, file).split(path.sep).join('/')) });
     }
+    // The journal connects same-volume library backups to the client stage.
+    assertStages();
+    const targets = plan.map(item => ({ id: item.entry.id, target: item.target, backup: item.backup }));
+    fs.writeFileSync(path.join(stage, 'recovery.json'), JSON.stringify({ externalStages, targets }), { flag: 'wx', mode: 0o600 });
     for (const item of plan) {
       assertStages();
-      // The journal connects same-volume library backups to the client stage.
-      fs.writeFileSync(path.join(stage, 'recovery.json'), JSON.stringify({ externalStages, targets: plan.map(item => ({ id: item.entry.id, target: item.target, backup: item.backup })) }), { mode: 0o600 });
       assertDestination(item.target);
       fs.mkdirSync(path.dirname(item.target), { recursive: true });
       assertDestination(item.target);
@@ -684,61 +686,42 @@ function cmdInstall() {
           else copyExclusive(item.backup, item.target, []);
         }
       }
-      if (indexOwned.length) {
-        const owned = indexOwned[0];
-        let current;
-        try { current = indexSnapshot(indexPath); } catch { conflict = true; }
-        if (current) {
-          if (sameIndex(current, owned)) fs.unlinkSync(indexPath);
-          else conflict = true;
-        }
-      }
-      if (indexMoved) {
-        // Linking is exclusive: restoring a backup must never replace a path
-        // created by another writer while skill-file rollback was running.
-        try { fs.linkSync(indexBackup, indexPath); }
-        catch (restoreError) { if (restoreError.code === 'EEXIST') conflict = true; else throw restoreError; }
-      }
-      if (catalogOwned.length) {
-        const owned = catalogOwned[0];
-        let current;
-        try { current = indexSnapshot(catalogPath); } catch { conflict = true; }
-        if (current) {
-          if (!sameIndex(current, owned)) conflict = true;
-          else {
-            // Inspect the actual withdrawn object; an ownership read alone
-            // cannot authorize unlinking a path another writer has replaced.
-            const withdrawn = path.join(stage, 'withdrawn-catalog.md');
-            fs.renameSync(catalogPath, withdrawn);
-            if (sameIndex(indexSnapshot(withdrawn), owned)) fs.unlinkSync(withdrawn);
-            else {
-              try { fs.linkSync(withdrawn, catalogPath); } catch {}
+      const metadata = [
+        [indexPath, indexBackup, indexMoved, indexOwned[0]],
+        [catalogPath, catalogBackup, catalogMoved, catalogOwned[0]],
+        [residentPath, residentBackup, residentMoved, residentOwned[0]],
+      ];
+      for (const [file, backup, moved, owned] of metadata) {
+        if (!owned && !moved) continue;
+        assertStages();
+        if (owned) {
+          let current;
+          try { current = indexSnapshot(file); } catch { conflict = true; continue; }
+          if (current) {
+            if (!sameIndex(current, owned)) { conflict = true; continue; }
+            // Recheck the actual withdrawn file before restoring an old copy.
+            // Another writer may have replaced the path after our first read.
+            const withdrawn = path.join(stage, 'withdrawn-' + path.basename(file));
+            fs.renameSync(file, withdrawn);
+            if (!sameIndex(indexSnapshot(withdrawn), owned)) {
+              try { fs.linkSync(withdrawn, file); } catch {}
               conflict = true;
+              continue;
             }
           }
         }
-      }
-      if (catalogMoved) {
-        try { fs.linkSync(catalogBackup, catalogPath); }
-        catch (restoreError) { if (restoreError.code === 'EEXIST') conflict = true; else throw restoreError; }
-      }
-      if (residentOwned.length) {
-        const owned = residentOwned[0];
-        let current;
-        try { current = indexSnapshot(residentPath); } catch { conflict = true; }
-        if (current) {
-          if (sameIndex(current, owned)) fs.unlinkSync(residentPath);
-          else conflict = true;
+        if (moved) {
+          try { fs.linkSync(backup, file); }
+          catch (restoreError) { if (restoreError.code === 'EEXIST') conflict = true; else throw restoreError; }
         }
-      }
-      if (residentMoved) {
-        try { fs.linkSync(residentBackup, residentPath); }
-        catch (restoreError) { if (restoreError.code === 'EEXIST') conflict = true; else throw restoreError; }
       }
       if (conflict) throw new Error('目标内容或归属变化，未完整回滚；保留文件与备份供核对：' + stage);
       restored = true;
     } finally {
-      if (restored) fs.rmSync(stage, { recursive: true, force: true });
+      if (restored) {
+        assertStages();
+        for (const dir of [...externalStages, stage]) fs.rmSync(dir, { recursive: true, force: true });
+      }
     }
     fail(1, '安装失败，已回滚：' + error.message);
   }
