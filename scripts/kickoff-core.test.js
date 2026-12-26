@@ -80,6 +80,11 @@ check('问答：业务名词含“发布”不误判为复杂', () => assert.str
 check('问答：有哪些界面', () => assert.strictEqual(core.classifyKickoffTask('诱导发布有哪些界面').profile, 'question'));
 check('任务：新增需求仍是执行任务', () => assert.strictEqual(core.classifyKickoffTask('新增需求，可查看单个诱导屏信息，可在其他界面通过iframe调用相关诱导屏信息进行查看，要求做好响应式').profile, 'simple'));
 check('用户显式跳过确认', () => assert.strictEqual(core.classifyKickoffTask('直接做，不用确认，改个文案').explicitSkip, true));
+check('分行写出豁免仍生效', () => assert.strictEqual(core.classifyKickoffTask('修改标题\n不用确认').explicitSkip, true));
+check('多步骤必须在合并空白前识别，引用示例不计入', () => {
+  assert.strictEqual(core.classifyKickoffTask('1. 改配置\n2. 运行测试\n3. 提交').profile, 'complex');
+  assert.strictEqual(core.classifyKickoffTask('改标题，示例\n> 1. 改配置\n> 2. 运行测试\n> 3. 提交').profile, 'simple');
+});
 for (const prompt of ['修改标题为“直接执行”', '不要直接执行，修改前先确认', '修改提示词，示例如下：\n> 不用确认，直接做', 'Please fix the API and test it.']) {
   check('引用、否定或英文实施不豁免：' + prompt, () => {
     const task = core.classifyKickoffTask(prompt);
@@ -582,6 +587,43 @@ check('复杂卡显式选择 none 按用户选择落账', () => {
   core.recordConfirmation({ schema: 1, context, cardDigest: composed.cardDigest, choice: 'proceed', selections: { documentation: 'none', goal: 'none', parallel: 'serial', verification: 'light' } }, context.binding);
   assert.deepStrictEqual(core.readConfirmed('sess-sel3').selections, { documentation: 'none', goal: 'none', parallel: 'serial', verification: 'light' });
 });
+for (const selections of [{ documentation: 'update' }, { goal: 'create' }, { verification: 'deep' }]) {
+  check('简单卡不能登记未展示的选项 ' + JSON.stringify(selections), () => {
+    const { context, composed } = preparedCard('sess-hidden-' + Object.keys(selections)[0]);
+    const input = { schema: 1, context, cardDigest: composed.cardDigest, choice: 'proceed', selections };
+    throwsCode(() => core.recordConfirmation(input, context.binding), 'INVALID_KICKOFF_SELECTION');
+    assert.strictEqual(core.readConfirmed(context.sessionId), null);
+    assert.ok(core.readPending(context.sessionId));
+  });
+}
+check('复杂卡的更新文档不得回填为新建文档，串行和并行不得冲突', () => {
+  const { context, composed } = preparedCard('sess-hidden-create', {}, true);
+  const selections = { documentation: 'create', goal: 'none', verification: 'standard' };
+  const input = { schema: 1, context, cardDigest: composed.cardDigest, choice: 'serial', selections };
+  throwsCode(() => core.recordConfirmation(input, context.binding), 'INVALID_KICKOFF_SELECTION');
+  selections.documentation = 'update';
+  selections.parallel = 'parallel';
+  throwsCode(() => core.recordConfirmation(input, context.binding), 'INVALID_KICKOFF_SELECTION');
+  selections.parallel = 'serial';
+  assert.strictEqual(core.recordConfirmation(input, context.binding).action, 'proceed');
+});
+check('按理解问的真实 value 记录，补充走调整，未展示的写并行仍须另行选择', () => {
+  const context = contextFor('修复导出功能', 'sess-interpret');
+  const interpretations = [{ label: '导出筛选', description: '只修筛选' }, { label: '导出格式', description: '修格式' }];
+  const card = { ...simpleCard(context), interpretations, parallel: { mode: 'parallel', optInKind: 'worktree-write', reason: '独立工作树' } };
+  core.writePending(context);
+  const composed = core.composeCard({ schema: 1, context, card }, context.binding);
+  const [first, second, clarify] = composed.questions[0].options.map(option => option.value);
+  const answer = (choice, selections) => core.recordConfirmation({ schema: 1, context, cardDigest: composed.cardDigest, choice, selections }, context.binding);
+  throwsCode(() => answer('interpretation:2'), 'INVALID_KICKOFF_CHOICE');
+  throwsCode(() => answer(first, { parallel: 'parallel' }), 'INVALID_KICKOFF_SELECTION');
+  assert.strictEqual(answer(clarify).action, 'revise');
+  assert.strictEqual(core.readConfirmed(context.sessionId).choice, 'adjust');
+  assert.strictEqual(answer(second).action, 'proceed');
+  assert.strictEqual(core.readConfirmed(context.sessionId).selections.interpretation, 1);
+  assert.strictEqual(core.readConfirmed(context.sessionId).selections.parallel, 'serial');
+  assert.strictEqual(core.readPending(context.sessionId), null);
+});
 
 console.log('# request binding');
 check('requestId 命中即可匹配', () => assert.strictEqual(core.matchesRequest(contextFor(undefined, 'sess-bind1'), { requestMessageId: 'msg-sess-bind1' }), true));
@@ -866,6 +908,22 @@ check('台账 status 列出文件且 gc 默认只预览', () => {
   assert.strictEqual(applied.deleted, 1);
   assert.strictEqual(fs.existsSync(oldFile), false);
   assert.strictEqual(fs.existsSync(newFile), true);
+});
+check('台账删除失败如实列出并支持重试', () => {
+  const blocked = path.join(STATE, 'pending-blocked.json');
+  const allowed = path.join(STATE, 'pending-allowed.json');
+  for (const file of [blocked, allowed]) fs.writeFileSync(file, JSON.stringify({ at: '2020-01-01T00:00:00.000Z' }));
+  const unlink = fs.unlinkSync;
+  try {
+    fs.unlinkSync = file => {
+      if (file === blocked) throw Object.assign(new Error('fixture locked'), { code: 'EBUSY' });
+      unlink(file);
+    };
+    const result = core.gcLedger({ apply: true });
+    assert.strictEqual(result.deleted, 1);
+    assert.deepStrictEqual(result.failures, [{ file: blocked, code: 'EBUSY' }]);
+  } finally { fs.unlinkSync = unlink; }
+  assert.strictEqual(core.gcLedger({ apply: true }).deleted, 1);
 });
 
 // ── C4：Windows 输入通道（--from-file 一次成功 / 解析失败回显位置与片段）──
