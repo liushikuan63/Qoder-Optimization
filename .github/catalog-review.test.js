@@ -69,6 +69,74 @@ test('drift reports an unavailable package source instead of asserting equality'
   assert.doesNotMatch(r.stdout, /DRIFT_NONE/);
 });
 
+for (const cause of ['unbound library', 'missing source entry point']) test('drift reports ' + cause + ' as unverified', t => {
+  const f = fixture(t);
+  f.put(path.join(f.client, 'skills/demo/SKILL.md'), f.body);
+  if (cause === 'unbound library') {
+    const library = path.join(f.base, 'library');
+    fs.mkdirSync(library);
+    fs.symlinkSync(library, path.join(f.client, 'skills-library'), process.platform === 'win32' ? 'junction' : 'dir');
+  } else {
+    fs.unlinkSync(path.join(f.pkg, 'skills/demo/SKILL.md'));
+    for (const dir of [f.pkg, f.client]) f.put(path.join(dir, 'skills/demo/reference.md'), 'same');
+  }
+  const r = f.run(['drift']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stdout, /DRIFT_UNVERIFIED/);
+  assert.doesNotMatch(r.stdout, /DRIFT_NONE/);
+});
+
+test('non-UTF-8 text bytes remain distinct while UTF-8 line endings compare equally', t => {
+  const f = fixture(t);
+  f.put(path.join(f.client, 'skills/demo/SKILL.md'), f.body);
+  const local = path.join(f.client, 'skills/demo/legacy.txt');
+  const bundled = path.join(f.pkg, 'skills/demo/legacy.txt');
+  f.put(local, Buffer.from([0xfe, 0x0a]));
+  f.put(bundled, Buffer.from([0xff, 0x0a]));
+  assert.match(f.run(['drift']).stdout, /DRIFT 1/);
+  f.put(local, '中文\r\n');
+  f.put(bundled, '中文\n');
+  assert.match(f.run(['drift']).stdout, /DRIFT_NONE/);
+});
+
+test('single-entry installs default to library and updates preserve an existing tier', t => {
+  const f = fixture(t);
+  const args = ['install', f.entry.id, '--non-interactive'];
+  const setTier = tier => {
+    f.entry.install.tier = tier;
+    f.put(f.catalog, JSON.stringify({ schema: 1, entries: [f.entry] }));
+  };
+  setTier('core');
+  assert.match(f.run(args).stdout, /skills-library/);
+  const installed = f.run([...args, '--apply']);
+  assert.equal(installed.status, 0, installed.stderr);
+  assert.equal(fs.existsSync(path.join(f.client, 'skills-resident.json')), false);
+  assert.equal(fs.readFileSync(path.join(f.client, 'skills-library/demo/SKILL.md'), 'utf8'), f.body);
+  fs.renameSync(path.join(f.client, 'skills-library'), path.join(f.client, 'skills'));
+  f.put(path.join(f.client, 'skills/demo/SKILL.md'), 'old');
+  setTier('library');
+  const updated = f.run([...args, '--force', '--apply']);
+  assert.equal(updated.status, 0, updated.stderr);
+  assert.equal(fs.readFileSync(path.join(f.client, 'skills/demo/SKILL.md'), 'utf8'), f.body);
+  assert.equal(fs.existsSync(path.join(f.client, 'skills-library/demo')), false);
+});
+
+for (const tier of ['skills', 'skills-library']) test('scripts reject an incomplete skill dependency in ' + tier, t => {
+  const f = fixture(t);
+  const script = { id: 'script:helper.js', name: 'helper.js', category: 'script', status: 'shipped', source: 'scripts/helper.js', install: { mode: 'copy-file' } };
+  f.put(path.join(f.pkg, script.source), "resolveSkillFile('demo', 'SKILL.md');");
+  f.put(f.catalog, JSON.stringify({ schema: 1, entries: [f.entry, script] }));
+  f.put(path.join(f.client, tier, 'demo/user-file.md'), 'local');
+  const args = ['install', script.id, '--apply'];
+  const incomplete = f.run(args);
+  assert.notEqual(incomplete.status, 0, incomplete.stdout + incomplete.stderr);
+  assert.equal(fs.existsSync(path.join(f.client, script.source)), false);
+  f.put(path.join(f.client, tier, 'demo/SKILL.md'), 'my version');
+  const complete = f.run(args);
+  assert.equal(complete.status, 0, complete.stderr);
+  assert.equal(fs.readFileSync(path.join(f.client, tier, 'demo/SKILL.md'), 'utf8'), 'my version');
+});
+
 test('a partial skill directory with a missing entry point is reported as drift', t => {
   const f = fixture(t);
   f.put(path.join(f.client, 'skills-library/demo/local.md'), 'preserve local notes');

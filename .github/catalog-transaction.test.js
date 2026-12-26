@@ -54,6 +54,17 @@ test('index commit restores the actual file moved if it changed after the compar
   assert.equal(fs.existsSync(f.target), false);
 }));
 
+test('a concurrent skill edit at backup rename aborts publication and is restored', () => fixture(f => {
+  fs.mkdirSync(f.target, { recursive: true });
+  const file = path.join(f.target, 'SKILL.md');
+  fs.writeFileSync(file, 'previous skill');
+  const preload = f.hook('const fs=require("fs"),rename=fs.renameSync;let fired=false;fs.renameSync=function(from,to){if(!fired&&from===' + JSON.stringify(f.target) + '){fired=true;fs.writeFileSync(' + JSON.stringify(file) + ',"concurrent edit");}return rename(from,to);};');
+  const r = f.run(['--force'], preload);
+  assert.notEqual(r.status, 0, r.stdout + r.stderr);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'concurrent edit');
+  assert.equal(fs.existsSync(f.index), false);
+}));
+
 test('rollback preserves a published index changed by another writer after installation', () => fixture(f => {
   fs.mkdirSync(f.target, { recursive: true });
   fs.writeFileSync(path.join(f.target, 'SKILL.md'), 'previous skill');

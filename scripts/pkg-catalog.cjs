@@ -16,6 +16,7 @@ const { norm, CAT_LABEL, hay, scoreEntry } = require('./pkg-catalog-score.cjs');
 const CLIENT_ROOT = clientRoot(undefined, process.argv[1]);
 const { spawnSync } = require('child_process');
 const { createHash } = require('crypto');
+const { isUtf8 } = require('node:buffer');
 
 const QODER = CLIENT_ROOT;
 const POINTER = path.join(QODER, 'share-package.json');
@@ -120,24 +121,13 @@ function readCatalog(file) {
   return catalog;
 }
 
-function digestOf(file, client, bindings) {
-  try {
-    if (client) return createHash('sha256').update(require('./capability-roots.cjs').readFileWithin(client, file, bindings)).digest('hex');
-    const st = fs.lstatSync(file);
-    if (!st.isFile() || st.isSymbolicLink()) return null;
-    return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-  } catch { return null; }
-}
-
-// 文本文件按行尾归一后再比对：本机 CRLF 与包内 LF 是环境约定差异，
-// 不能每次都当成“内容不同”报；二进制仍按原始字节。
+// 仅为有效 UTF-8 文本归一行尾。其他编码按原字节比对，避免不同字节都解码成 U+FFFD。
 const TEXTUAL = /\.(md|markdown|txt|js|cjs|mjs|ts|tsx|jsx|vue|json|ya?ml|py|ps1|psm1|sh|bash|bat|cmd|html?|css|scss|less|svg|xml|ini|cfg|conf|toml|properties|gradle|java)$/i;
 function normalizedDigest(file, client, bindings) {
-  try {
-    const buf = client ? require('./capability-roots.cjs').readFileWithin(client, file, bindings) : fs.readFileSync(file);
-    if (!buf || !TEXTUAL.test(path.basename(file)) || buf.includes(0)) return createHash('sha256').update(buf).digest('hex');
-    return createHash('sha256').update(Buffer.from(buf.toString('utf8').replace(/\r\n/g, '\n'), 'utf8')).digest('hex');
-  } catch { return null; }
+  if (!client && !fs.lstatSync(file).isFile()) return null;
+  const bytes = client ? require('./capability-roots.cjs').readFileWithin(client, file, bindings) : fs.readFileSync(file);
+  const normalize = TEXTUAL.test(file) && bytes.includes(13) && !bytes.includes(0) && isUtf8(bytes);
+  return createHash('sha256').update(normalize ? bytes.toString('utf8').replace(/\r\n/g, '\n') : bytes).digest('hex');
 }
 
 // 只比对包内会安装的公开文件：本地新增文件与 .bak 不参与判断，
@@ -154,7 +144,7 @@ function packageFiles(root, rel) {
       if (st.isDirectory()) {
         if (!walk(full, next)) return false;
       } else if (st.isFile()) {
-        const hash = digestOf(full);
+        const hash = normalizedDigest(full);
         if (!hash) return false;
         files.push({ rel: next.slice(rel.length + 1), hash });
       } else {
@@ -174,22 +164,17 @@ function compareWithPackage(e, root, localTarget, client = path.dirname(path.dir
     if (!within(fs.realpathSync(root), fs.realpathSync(src))) return null;
     if (e.category === 'skill' || (e.category === 'script' && e.install?.mode === 'copy-directory')) {
       const files = packageFiles(root, e.source);
-      if (!files || !files.length) return null;
+      if (!files?.length || (e.category === 'skill' && !files.some(f => f.rel === 'SKILL.md'))) return null;
       for (const f of files) {
         const installed = path.join(localTarget, f.rel);
         try { require('./capability-roots.cjs').assertClientPath(client, installed, bindings); if (!fs.existsSync(installed) || !fs.lstatSync(installed).isFile()) return { differs: true, file: f.rel }; } catch { return null; }
-        if (f.hash === (digestOf(installed, client, bindings))) continue;
-        const installedHash = normalizedDigest(installed, client, bindings);
-        if (!installedHash) return null;
-        if (installedHash !== normalizedDigest(path.join(root, e.source, f.rel))) return { differs: true, file: f.rel };
+        if (f.hash !== normalizedDigest(installed, client, bindings)) return { differs: true, file: f.rel };
       }
       return { differs: false };
     }
-    const sourceHash = digestOf(src);
-    const localHash = digestOf(localTarget, client, bindings);
-    if (!sourceHash || !localHash) return null;
-    if (sourceHash !== localHash && normalizedDigest(src) !== normalizedDigest(localTarget, client, bindings)) return { differs: true, file: path.basename(localTarget) };
-    return { differs: false, file: path.basename(localTarget) };
+    const sourceHash = normalizedDigest(src);
+    if (!sourceHash) return null;
+    return { differs: sourceHash !== normalizedDigest(localTarget, client, bindings), file: path.basename(localTarget) };
   } catch {
     return null;
   }
@@ -330,10 +315,10 @@ function cmdDrift() {
   for (const e of entries) {
     const presence = localPresence(e, root);
     if (e.status === 'shipped' && presence.present === true && presence.differs === true) rows.push({ e, presence });
-    if (e.status === 'shipped' && presence.present === true && presence.differs === null) unknown.push({ e, presence });
+    if (e.status === 'shipped' && presence.present !== false && presence.differs === null) unknown.push({ e, presence });
   }
   if (unknown.length) {
-    console.log(`DRIFT_UNVERIFIED ${unknown.length} 条已安装内容无法完成包内比对：`);
+    console.log(`DRIFT_UNVERIFIED ${unknown.length} 条本地状态或包内内容无法核验：`);
     for (const { e, presence } of unknown) console.log(`- ${e.id}  ${presence.label}`);
     process.exitCode = 2;
   }
@@ -360,9 +345,9 @@ function within(root, p) {
   return rel && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-function installTarget(e, root) {
-  const tier = TIER || e.install.tier || 'library';
+function installTarget(e) {
   if (e.category === 'skill') {
+    const tier = TIER || 'library';
     if (!['core', 'library'].includes(tier)) fail(2, '--tier 只能是 core 或 library');
     return { target: path.join(QODER, tier === 'core' ? 'skills' : 'skills-library', e.name), tier };
   }
@@ -448,11 +433,6 @@ function cmdInstall() {
     console.log('  ' + (e.install.note || '见 mcp/README-mcp.md'));
     return;
   }
-  // Resident count is a per-user choice, not a package constant: ask only for
-  // the skill actually selected, once, and only in a real interactive apply.
-  if (APPLY && !TIER && e.category === 'skill' && !NON_INTERACTIVE && process.stdin.isTTY && process.stdout.isTTY) {
-    TIER = promptResidentTier(e);
-  }
   const assertNoLinks = (file, skipModules = false) => {
     const st = fs.lstatSync(file);
     if (st.isSymbolicLink()) fail(2, '安装路径不能含符号链接');
@@ -526,21 +506,25 @@ function cmdInstall() {
       if (!dependency) fail(2, '缺少依赖条目：' + id);
       visit(dependency);
     }
-    const t = installTarget(entry, root);
+    const t = installTarget(entry);
     assertDestination(t.target);
     if (entry.category === 'skill') {
       const other = path.join(QODER, t.tier === 'core' ? 'skills-library' : 'skills', entry.name);
+      assertDestination(other);
+      // 单项新增常驻由用户决定。更新沿用唯一的原落点，显式换层请走 tier-skills。
       if (fs.existsSync(other)) {
-        if (entry === e || fs.existsSync(t.target)) fail(1, '另一层已有同名技能，请先明确迁移：' + entry.name);
-        assertNoLinks(other);
-        if (!fs.existsSync(path.join(other, 'SKILL.md'))) fail(1, '已安装依赖不完整：' + entry.id);
+        if ((entry === e && TIER) || fs.existsSync(t.target)) fail(1, '另一层已有同名技能，请先明确迁移：' + entry.name);
         t.target = other;
+      } else if (entry === e && APPLY && !TIER && !NON_INTERACTIVE && process.stdin.isTTY && process.stdout.isTTY && !fs.existsSync(t.target)) {
+        TIER = promptResidentTier(e);
+        if (TIER === 'core') t.target = other;
       }
     }
     if (fs.existsSync(t.target)) {
       assertNoLinks(t.target, directoryScript && entry !== e);
       if (entry === e && !FORCE) fail(1, `目标已存在：${t.target}（确需覆盖加 --force）`);
       if (entry !== e) {
+        if (entry.category === 'skill' && !fs.lstatSync(path.join(t.target, 'SKILL.md'), { throwIfNoEntry: false })?.isFile()) fail(1, '已安装依赖不完整：' + entry.id);
         if (directoryScript) scriptDirectoryFiles(path.dirname(t.target), path.basename(t.target));
         visiting.delete(entry.id); visited.add(entry.id); return;
       }
@@ -551,7 +535,7 @@ function cmdInstall() {
   };
   visit(e);
   for (const item of plan) console.log(`[${APPLY ? '安装' : '预演'}] ${item.entry.id} → ${item.target}`);
-  if (e.category === 'skill' && !TIER) console.log('  技能默认进按需库；交互执行 --apply 时会询问是否常驻，非交互请显式 --tier core|library。');
+  if (e.category === 'skill' && !TIER) console.log('  新技能默认进按需库，交互执行 --apply 时会询问是否常驻，更新沿用原层级。可用 --tier core|library 显式指定。');
   if (!APPLY) { console.log('  未写盘；确认后加 --apply。'); return; }
   if (rootBindings && plan.some(item => item.entry.category === 'skill')) {
     const checked = new Set();
@@ -627,6 +611,7 @@ function cmdInstall() {
         fs.renameSync(item.target, item.backup);
         item.originalMoved = true;
         assertStages();
+        if (fingerprint(item.backup) !== item.before) throw new Error('目标在移入备份时已变化：' + item.entry.id);
       }
       copyExclusive(item.staged, item.target, item.owned);
     }
