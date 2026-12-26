@@ -199,6 +199,68 @@ test('valid MCP configuration preserves unrelated values', () => fixture(f => {
   assert.equal(actual.mcpServers.context7.type, 'http');
 }));
 
+test('the distributed skills retain required routing cues and local references', () => fixture(f => {
+  const skills = path.join(f.client, 'skills');
+  fs.cpSync(path.join(source, 'skills'), skills, {
+    recursive: true,
+    filter: file => path.basename(file) !== 'node_modules',
+  });
+  const result = f.run('skills-doctor.cjs', []);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /VERDICT=CLEAN/);
+}));
+
+test('skill doctor measures decoded block descriptions at the package limit', () => fixture(f => {
+  const dir = path.join(f.client, 'skills/demo');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const length of [300, 301]) {
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: demo\ndescription: >-\n  ' + 'a'.repeat(length) + '\n---\n');
+    const result = f.run('skills-doctor.cjs', []);
+    assert.equal(result.status, length === 300 ? 0 : 1, result.stdout + result.stderr);
+  }
+}));
+
+test('skill doctor backs up the complete old tree and restores it if publication fails', () => fixture(f => {
+  const origin = path.join(f.client, 'skills/demo');
+  const cn = path.join(f.home, '.qoder-cn');
+  const target = path.join(cn, 'skills/demo');
+  fs.mkdirSync(origin, { recursive: true });
+  fs.mkdirSync(path.join(target, 'node_modules/local-only'), { recursive: true });
+  const text = version => '---\nname: demo\ndescription: ' + version + '\n---\n';
+  fs.writeFileSync(path.join(origin, 'SKILL.md'), text('current'));
+  fs.writeFileSync(path.join(target, 'SKILL.md'), text('old'));
+  const extra = 'node_modules/local-only/personal.txt';
+  fs.writeFileSync(path.join(target, extra), 'mine');
+  const fail = path.join(f.base, 'interrupt.cjs');
+  fs.writeFileSync(fail, `
+    const fs = require('node:fs');
+    const rename = fs.renameSync;
+    let interrupted = false;
+    fs.renameSync = function (from, to) {
+      if (!interrupted && to === process.env.FIXTURE_TARGET) {
+        interrupted = true;
+        throw new Error('fixture publication interrupted');
+      }
+      return rename(from, to);
+    };
+  `);
+  const run = () => f.run('skills-doctor.cjs', ['apply-sync', '--apply']);
+  f.env.FIXTURE_TARGET = target;
+  f.env.NODE_OPTIONS = '--require ' + JSON.stringify(fail.split(path.sep).join('/'));
+  const interrupted = run();
+  assert.notEqual(interrupted.status, 0);
+  assert.match(interrupted.stdout + interrupted.stderr, /fixture publication interrupted/);
+  assert.equal(fs.readFileSync(path.join(target, 'SKILL.md'), 'utf8'), text('old'));
+  assert.equal(fs.readFileSync(path.join(target, extra), 'utf8'), 'mine');
+  delete f.env.NODE_OPTIONS;
+  const success = run();
+  assert.equal(success.status, 0, success.stdout + success.stderr);
+  assert.equal(fs.readFileSync(path.join(target, 'SKILL.md'), 'utf8'), text('current'));
+  const backup = success.stdout.match(/^BACKUP +(.+)$/m)[1].trim();
+  assert.equal(fs.readFileSync(path.join(backup, 'SKILL.md'), 'utf8'), text('old'));
+  assert.equal(fs.readFileSync(path.join(backup, extra), 'utf8'), 'mine');
+}));
+
 for (const side of ['.qoder', '.qoder-cn']) {
   for (const invalid of [false, true]) {
     test('single-client doctor preserves topology: ' + side + ' invalid=' + invalid, () => fixture(f => {

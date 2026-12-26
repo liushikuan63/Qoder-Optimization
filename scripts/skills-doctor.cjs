@@ -3,6 +3,8 @@
 // exit 0 = clean, 1 = red found, 2 = precondition failure
 const fs = require('fs');
 const path = require('path');
+const { parseDescription } = require('./skill-description.cjs');
+const { directoryToken, assertDirectory } = require('./capability-roots.cjs');
 
 const HOME = (process.env.USERPROFILE || require('os').homedir()).replace(/\\/g, '/');
 const DEFAULTS = {
@@ -76,21 +78,12 @@ function listDirs(root) {
   return fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory() || d.isSymbolicLink()).map((d) => d.name).sort();
 }
 
-function parse(md) {
-  const lines = md.split(/\r?\n/);
-  if (lines[0] !== '---') return { name: '', description: '', bodyLines: lines.length };
-  let end = -1;
-  for (let i = 1; i < Math.min(lines.length, 120); i++) if (lines[i] === '---') { end = i; break; }
-  if (end < 0) return { name: '', description: '', bodyLines: lines.length };
-  const fm = {};
-  let key = null;
-  for (const l of lines.slice(1, end)) {
-    const m = l.match(/^([A-Za-z_][\w-]*):\s?(.*)$/);
-    if (m) { fm[m[1]] = m[2]; key = m[1]; continue; }
-    if (/^\s+\S/.test(l) && key) fm[key] = (fm[key] + ' ' + l.trim()).trim();
-  }
-  const desc = (fm.description || '').replace(/^["']|["']$/g, '');
-  return { name: (fm.name || '').trim(), description: desc, bodyLines: lines.length - (end + 1) };
+function readEntry(dir) {
+  const file = path.join(dir, 'SKILL.md');
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return null;
+  if (!stat.isFile()) throw new Error('Expected regular skill entry: ' + file);
+  return fs.readFileSync(file, 'utf8');
 }
 
 function readCited(o) {
@@ -124,45 +117,42 @@ function analyze(o) {
     missingInIntl: parity ? cn.filter((n) => !knownQ.has(n)) : [],
     citedMissing: singleSide ? [] : cited.filter((n) => !knownC.has(n)),
     citedTotal: cited.length,
+    entries: new Map(), invalidDescription: [],
     drift: [], descLong: [], descClues: [], colonHazard: [], dangling: [], missingSibling: [], siblingSeeAlso: [], bodyLong: [], noSkillMd: [], bakLeftover: [], needsDeps: [],
   };
-  for (const n of q) {
-    const qp = path.join(qRoot, n, 'SKILL.md');
-    if (!fs.existsSync(qp)) { r.noSkillMd.push('Q/' + n); continue; }
-    const qtxt = fs.readFileSync(qp, 'utf8');
-    if (cn.includes(n)) {
-      const cp = path.join(cnRoot, n, 'SKILL.md');
-      if (!fs.existsSync(cp)) { r.drift.push(n + ' (CN SKILL.md absent)'); continue; }
-      if (fs.readFileSync(cp, 'utf8') !== qtxt) r.drift.push(n);
-    }
-  }
   for (const [side, root, names] of [['CN', cnRoot, cn], ['Q', qRoot, q]]) {
     for (const n of names) {
       const dir = path.join(root, n);
-      const mdPath = path.join(dir, 'SKILL.md');
-      if (!fs.existsSync(mdPath)) {
-        if (side === 'CN') r.noSkillMd.push(side + '/' + n);
+      const tag = side + '/' + n;
+      const md = readEntry(dir);
+      r.entries.set(dir, md);
+      if (md === null) {
+        r.noSkillMd.push(tag);
         continue;
       }
-      const md = fs.readFileSync(mdPath, 'utf8');
-      const p = parse(md);
-      const tag = side + '/' + n;
+      if (side === 'Q' && knownC.has(n) && r.entries.get(path.join(cnRoot, n)) !== md) r.drift.push(n);
+      let description;
+      try { description = parseDescription(md); }
+      catch (error) {
+        r.invalidDescription.push(tag + ' (' + error.code + ')');
+        continue;
+      }
       const carrier = (o.carriers || DESC_CARRIERS)[n] || null;
       const cap = carrier ? carrier.max : DESC_MAX;
-      if (p.description.length > cap) r.descLong.push(tag + ' (' + p.description.length + '>' + cap + (carrier ? ' 载体放宽后仍超' : '') + ')');
+      if (description.length > cap) r.descLong.push(tag + ' (' + description.length + '>' + cap + (carrier ? ' 载体放宽后仍超' : '') + ')');
       if (carrier) {
-        // 中文关键字一律用字面量比对（记忆 feedback-skill-description-trim-guardrails：
-        // 用 Unicode 转义曾把「跨」写成「跳」，造出一次假红）
-        const miss = carrier.clues.filter((k) => !p.description.includes(k));
+        const miss = carrier.clues.filter((k) => !description.includes(k));
         if (miss.length) r.descClues.push(tag + ' 丢失路由线索 ' + miss.length + ' 项：' + miss.join('、'));
       }
-      if (/:\s/.test(p.description)) r.colonHazard.push(tag);
-      if (p.bodyLines > BODY_MAX) r.bodyLong.push(tag + ' (' + p.bodyLines + ')');
+      if (/:\s/.test(description)) r.colonHazard.push(tag);
+      const lines = md.split(/\r?\n/);
+      const bodyLines = lines.length - lines.findIndex((line, i) => i > 0 && /^---\s*$/.test(line)) - 1;
+      if (bodyLines > BODY_MAX) r.bodyLong.push(tag + ' (' + bodyLines + ')');
       const refs = [...new Set(md.match(REF_RE) || [])];
       const bad = refs.filter((x) => !WAIVERS.has(side + '|' + n + '|' + x) && !fs.existsSync(path.join(dir, x)));
       if (bad.length) r.dangling.push(tag + ' -> ' + bad.join(', '));
       const seenX = new Set();
-      for (const line of md.split(/\r?\n/)) {
+      for (const line of lines) {
         for (const m of line.matchAll(XREF_RE)) {
           if (fs.existsSync(path.join(root, m[1]))) continue;
           const key = side + '|' + n + '|' + m[1];
@@ -188,7 +178,7 @@ const qualityGate = (r, list) => r.singleSide ? list.filter(s => s.startsWith(r.
 function isRed(r) {
   return r.missingInCn.length + r.missingInIntl.length + r.drift.length +
     qualityGate(r, r.descLong).length + qualityGate(r, r.colonHazard).length + r.descClues.length +
-    r.dangling.length + r.missingSibling.length + r.noSkillMd.length > 0;
+    r.invalidDescription.length + r.dangling.length + r.missingSibling.length + r.noSkillMd.length > 0;
 }
 
 function report(r) {
@@ -198,6 +188,7 @@ function report(r) {
     ['MISSING-IN-CN', r.missingInCn, r.parity ? 'skill exists only on the international side (full parity)' : 'rules cite a skill the CN client cannot load'],
     ['MISSING-IN-INTL', r.missingInIntl, 'skill exists only on the CN side - the international client cannot invoke it'],
     ['DRIFT', r.drift, 'same-name SKILL.md differs between sides'],
+    ['INVALID-DESCRIPTION', r.invalidDescription, 'missing or malformed skill description'],
     ['DESC-LONG', r.descLong, 'description > ' + DESC_MAX + ' chars (per-turn injected cost；载体技能按 DESC_CARRIERS.max 判)'],
     ['DESC-CLUES', r.descClues, '载体技能声明的"独占路由线索"被删（瘦身红线：宁可长，不可删线索）'],
     ['YAML-HAZARD', r.colonHazard, 'description contains ASCII ": " (breaks skill_manage patch)'],
@@ -224,46 +215,99 @@ function report(r) {
 function stamp() { return new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, ''); }
 
 function copyTree(src, dst, skips) {
-  fs.mkdirSync(dst, { recursive: true });
-  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
-    const s = path.join(src, e.name), d = path.join(dst, e.name);
-    // node_modules is never copied: office-docs alone is 45 MB and the C-side skill dir must stay small;
-    // SKILL.md carries the mirror-source install command, so deps are reproducible (recorded as NEEDS-DEPS).
-    if (e.isDirectory() && e.name === 'node_modules') { if (skips) skips.push(dst); continue; }
-    if (e.isDirectory()) copyTree(s, d, skips);
-    else fs.copyFileSync(s, d);
-  }
+  fs.cpSync(src, dst, {
+    recursive: true, force: false, errorOnExist: true,
+    filter(file) {
+      const entry = fs.lstatSync(file);
+      if (entry.isDirectory() && path.basename(file) === 'node_modules') {
+        skips?.push(file);
+        return false;
+      }
+      if (!entry.isDirectory() && !entry.isFile()) throw new Error('Cannot sync a link or special file: ' + file);
+      return true;
+    },
+  });
 }
 
-function applySync(o, r, dry) {
-  const out = [];
-  const bakRoot = path.join(o.CN, '..', '_skill-backups');
-  const items = [];
-  const label = (root) => (root === o.CN ? 'CN' : 'INTL');
-  for (const n of r.missingInCn) items.push({ n, src: path.join(o.Q, n), dst: path.join(o.CN, n), from: label(o.Q), to: label(o.CN) });
-  for (const n of r.missingInIntl) items.push({ n, src: path.join(o.CN, n), dst: path.join(o.Q, n), from: label(o.CN), to: label(o.Q) });
-  for (const n of r.drift.map((s) => s.replace(/ \(.*\)$/, ''))) items.push({ n, src: path.join(o.Q, n), dst: path.join(o.CN, n), from: label(o.Q), to: label(o.CN) });
-  const done = new Set();
-  for (const it of items) {
-    if (done.has(it.n + '|' + it.dst)) continue;
-    done.add(it.n + '|' + it.dst);
-    if (!fs.existsSync(path.join(it.src, 'SKILL.md'))) { out.push('SKIP  ' + it.n + ' (no source SKILL.md)'); continue; }
-    if (fs.existsSync(it.dst)) {
-      const bak = path.join(bakRoot, stamp(), it.to + '__' + it.n);
-      out.push((dry ? 'WOULD BACKUP ' : 'BACKUP ') + bak);
-      if (!dry) { fs.mkdirSync(path.dirname(bak), { recursive: true }); copyTree(it.dst, bak, null); }
+// Publish one complete skill at a time. Moving the old directory also preserves
+// local dependencies, which are deliberately excluded from the incoming copy.
+function publishSkill(item, entries, out) {
+  const { src, dst, to, name } = item;
+  const root = path.dirname(dst);
+  const client = path.dirname(root);
+  const rootToken = directoryToken(root, client);
+  const sourceToken = directoryToken(src, path.dirname(src));
+  const previous = entries.has(dst) ? directoryToken(dst, root) : null;
+  const base = previous ? path.join(client, '_skill-backups') : client;
+  if (previous) fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+  directoryToken(base);
+  const stage = fs.mkdtempSync(path.join(base, previous ? stamp() + '-' : '.skill-sync-'));
+  const token = directoryToken(stage, base);
+  const incoming = path.join(stage, 'new');
+  const backup = path.join(stage, to + '__' + name);
+  const skips = [];
+  let saved = false;
+  try {
+    copyTree(src, incoming, skips);
+    assertDirectory(src, sourceToken);
+    assertDirectory(stage, token);
+    assertDirectory(root, rootToken);
+    if (readEntry(incoming) !== entries.get(src) || readEntry(src) !== entries.get(src)) {
+      throw new Error('Source skill changed during sync: ' + src);
     }
-    const skips = [];
-    out.push((dry ? 'WOULD COPY ' : 'COPIED ') + it.n + '  ' + it.from + '->' + it.to);
-    if (!dry) { fs.rmSync(it.dst, { recursive: true, force: true }); copyTree(it.src, it.dst, skips); if (skips.length) out.push('  NEEDS-DEPS ' + it.n + ' (node_modules not copied; run the install line in its SKILL.md)'); }
+    if (previous) {
+      assertDirectory(dst, previous);
+      if (readEntry(dst) !== entries.get(dst)) throw new Error('Target skill changed during sync: ' + dst);
+      fs.renameSync(dst, backup);
+      saved = true;
+      out.push('BACKUP ' + backup);
+      if (readEntry(backup) !== entries.get(dst)) throw new Error('Target skill changed before backup: ' + dst);
+    }
+    if (fs.lstatSync(dst, { throwIfNoEntry: false })) throw new Error('Target appeared during sync: ' + dst);
+    fs.renameSync(incoming, dst);
+  } catch (error) {
+    if (saved) {
+      try {
+        assertDirectory(root, rootToken);
+        assertDirectory(stage, token);
+        if (fs.lstatSync(dst, { throwIfNoEntry: false })) throw new Error('Target already exists');
+        fs.renameSync(backup, dst);
+      } catch (rollback) {
+        throw new Error(error.message + ' / ' + rollback.message + ' / retained backup: ' + backup);
+      }
+    }
+    throw error;
+  } finally {
+    assertDirectory(stage, token);
+    fs.rmSync(incoming, { recursive: true, force: true });
+    if (!fs.readdirSync(stage).length) fs.rmdirSync(stage);
   }
+  return skips.length > 0;
+}
+
+function applySync(o, r, dry, out = []) {
+  const sync = (name, from, to) => {
+    const src = path.join(o[from], name), dst = path.join(o[to], name);
+    if (r.entries.get(src) == null) {
+      out.push('SKIP  ' + name + ' (no source SKILL.md)');
+      return;
+    }
+    parseDescription(r.entries.get(src));
+    const target = to === 'Q' ? 'INTL' : 'CN';
+    if (dry && r.entries.has(dst)) out.push('WOULD BACKUP ' + dst);
+    const skipped = !dry && publishSkill({ name, src, dst, to: target }, r.entries, out);
+    out.push((dry ? 'WOULD COPY ' : 'COPIED ') + name + '  ' + (from === 'Q' ? 'INTL' : 'CN') + '->' + target);
+    if (skipped) out.push('  NEEDS-DEPS ' + name + ' (node_modules not copied; run the install line in its SKILL.md)');
+  };
+  for (const name of r.missingInCn) sync(name, 'Q', 'CN');
+  for (const name of r.missingInIntl) sync(name, 'CN', 'Q');
+  for (const name of r.drift) sync(name, 'Q', 'CN');
   return out;
 }
 
 function selftest() {
-  const base = path.join(require('os').tmpdir(), 'skills-doctor-selftest-' + process.pid);
+  const base = fs.mkdtempSync(path.join(require('os').tmpdir(), 'skills-doctor-selftest-'));
   const Q = path.join(base, 'q'), CN = path.join(base, 'cn'), RULE = path.join(base, 'AGENTS.md');
-  fs.rmSync(base, { recursive: true, force: true });
   fs.mkdirSync(Q, { recursive: true }); fs.mkdirSync(CN, { recursive: true });
   const mk = (root, name, desc, body) => {
     const d = path.join(root, name); fs.mkdirSync(d, { recursive: true });
@@ -336,8 +380,20 @@ function main() {
     const dry = !argv.includes('--apply');
     console.log(report(r));
     console.log('--- apply-sync ' + (dry ? '(DRY RUN)' : '(APPLIED)') + ' ---');
-    applySync(o, r, dry).forEach((l) => console.log(l));
-    if (!dry) { r = analyze(o); console.log('--- re-check ---'); console.log('MISSING-IN-CN=' + r.missingInCn.length + ' MISSING-IN-INTL=' + r.missingInIntl.length + ' DRIFT=' + r.drift.length); }
+    const changes = [];
+    try {
+      applySync(o, r, dry, changes);
+      if (!dry) r = analyze(o);
+    } catch (error) {
+      changes.forEach(line => console.log(line));
+      console.error('ERROR ' + error.message);
+      process.exit(2);
+    }
+    changes.forEach(line => console.log(line));
+    if (!dry) {
+      console.log('--- re-check ---');
+      console.log(report(r));
+    }
     process.exit(isRed(r) ? 1 : 0);
   }
   console.log(report(r));

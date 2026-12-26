@@ -412,6 +412,9 @@ function installDoctors(skillsStub) {
   fs.copyFileSync(path.join(__dirname, 'config-doctor.cjs'), path.join(H, 'scripts', 'config-doctor.cjs'));
   fs.copyFileSync(path.join(__dirname, 'client-root.js'), path.join(H, 'scripts', 'client-root.js'));
   fs.copyFileSync(path.join(__dirname, 'hook-targets.cjs'), path.join(H, 'scripts', 'hook-targets.cjs'));
+  for (const file of ['skill-description.cjs', 'capability-roots.cjs']) {
+    fs.copyFileSync(path.join(__dirname, file), path.join(H, 'scripts', file));
+  }
   if (skillsStub) w(path.join(H, 'scripts', 'skills-doctor.cjs'), skillsStub);
   else fs.copyFileSync(path.join(__dirname, 'skills-doctor.cjs'), path.join(H, 'scripts', 'skills-doctor.cjs'));
 }

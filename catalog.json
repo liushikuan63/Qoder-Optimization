@@ -4862,7 +4862,10 @@
     "mode": "copy-file"
    },
    "source": "scripts/skills-doctor.cjs",
-   "dependencies": []
+   "dependencies": [
+    "script:capability-roots.cjs",
+    "script:skill-description.cjs"
+   ]
   },
   {
    "id": "script:stop-gate-text.js",
