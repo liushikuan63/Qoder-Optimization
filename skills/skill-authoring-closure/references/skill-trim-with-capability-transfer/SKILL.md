@@ -13,13 +13,13 @@ description: 技能降量的可执行 playbook（停入口、不丢能力）。�
 ## 三条前置（违反任何一条就停手）
 
 1. **确认授权范围**：按用户已选范围列出拟调整的技能、受影响入口与回退办法。范围尚未确定时先列选项。
-2. **停用＝移入 `~/.qoder/skills-disabled/`**（移走不删、可随时移回）。**绝不 `rm`**，也不要在降量过程中删任何技能目录。
+2. **本地技能可回退**：记录原层与所在目录，先核对 `skills-disabled/` 下同名冲突。只有待停用的本地技能移到该目录。插件由对应管理器停用。
 3. **改任何已有文件前先备份**：`rules/*.md`、`scripts/verify-*.js`、`memory/*.md`、分享包文档都算（停在 skills-disabled/ 的技能目录本身就是备份）。
 
 ```bash
 export QODER_HOME="<目标客户端绝对目录>"
 HOME_Q="$QODER_HOME"
-SK="$HOME_Q/skills"; DIS="$HOME_Q/skills-disabled"; BK="$HOME_Q/.backups/$(date +%F)-skilltrim"
+BK="$HOME_Q/.backups/$(date +%F)-skilltrim"
 node "$HOME_Q/scripts/skill-load.cjs" skill-trim-with-capability-transfer
 # AUTHOR 取上一步 skill-authoring-closure/SKILL.md 所在目录。
 AUTHOR="<主技能绝对目录>"
@@ -37,7 +37,6 @@ mkdir -p "$BK"
 | 可停但需随改 | 仅被 `memory/*.md` 提到 | 停，并同批更新那几处提及 |
 | 点名依赖 | 被留存技能的正文点名（如「细节见 X 技能」） | 要么留着，要么改那一行 |
 
-**别只信周检**：周检的严格引用检查实测只覆盖 4 个技能，而真实被引用集是 21 个（含 `i-have-adhd`、`db` 这类短名，正则会漏）。自己扫一遍四类引用源再定名单：
 对比 `AGENTS.md`、规则、命令、两层技能正文和记忆的点名引用。用 `skill-load.cjs` 逐项核对来源、合并别名和插件提供方。保留适配旧名的入口，另查直接引用旧脚本的路径。
 
 ## 阶段 2 · 停入口不丢能力（本流程的核心）
@@ -66,7 +65,7 @@ node "$HOME_Q/scripts/rules-weekly-audit.js" --no-fix     # 对比迁移前后�
 node "$SCAN" --root "$HOME_Q" --strict
 ```
 
-有双端同步需求时，另跑 `sync-global-config.sh --check`、`sync-memory.sh --check`；未安装时记录未验证。提及扫描排除可检索的核心、按需、插件和合并别名，再逐项复核两类证据。
+有双端同步需求时，另跑 `sync-global-config.sh --check`、`sync-memory.sh` 的只读检查。按实际安装和运行结果记录。提及扫描排除可检索的核心、按需、插件和合并别名，再逐项复核两类证据。
 
 - **有意留痕**：写明「已停用 X，能力去向见 Y」、回退说明、收敛决策记录 —— 正确留痕，**不要当告警反复改**。
 - **真悬空**：把已停技能当「当前可用」引用（「细节见 X 技能」）；记忆里 `[[链接]]` 指向不存在的文件或文件名不符（实测 4 处：3 处改指向、1 处由新建目标文件补上）。
@@ -75,7 +74,7 @@ node "$SCAN" --root "$HOME_Q" --strict
 
 ## 阶段 5 · 留痕
 
-- 落一份记忆 `reference-skill-trim-<日期>.md`：降量口径（停多少、依据哪一档）、被停清单、能力去向、回退命令；同步 `MEMORY.md` 索引。
+- 在本轮记录中列出降量依据、被停清单、能力去向与回退命令。有记忆写入授权时同步 `reference-skill-trim-<日期>.md` 和 `MEMORY.md`。
 - 更新所有技能数口径（`AGENTS.md` / 记忆 / 分享包文档里的计数要一起改，否则下一轮打包必然判红）。
 - 要出包走 `update-share-package`，本技能到留痕为止。
 
