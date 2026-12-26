@@ -139,6 +139,10 @@ test('clean complete installation supplies bounded clarify/grill policy and usab
     .replace('node <CLIENT_ROOT>/scripts/ambiguity-core.cjs', 'node "<CLIENT_ROOT>/scripts/ambiguity-core.cjs"')
     .replace('node <CLIENT_ROOT>/scripts/clarify-contract.test.js', 'node "<CLIENT_ROOT>/scripts/clarify-contract.test.js"');
   assert.ok(text.includes(expected), 'installed policy must include the complete public policy and behavior cases');
+  for (const phrase of ['仅在本轮注入开工确认卡时', 'askTool=false', '纯问答、只读审阅', '高置信仅要求复核']) {
+    assert.ok(text.includes(phrase), 'missing scope in installed policy: ' + phrase);
+  }
+  assert.doesNotMatch(text, /高置信按 C 档处理|除简单纯问答外，确认后仍要按开工确认卡/);
   assert.ok(text.includes('<CLIENT_ROOT>') && text.includes('本规则文件所属客户端'));
   assert.equal(text.includes('~/.qoder/'), false, 'installed policy must not execute another client script');
   assert.match(text, /^## 开工确认卡字段（kickoff compose\/record）$/m);

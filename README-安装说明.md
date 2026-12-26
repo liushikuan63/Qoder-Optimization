@@ -20,7 +20,7 @@
 
 安装器及技能升降级会同时维护机器索引 `skills-index.json` 和人读导航 `SKILLS.md`，两份派生文件随事务一起提交或回滚。合并清理只归档与主技能 `references/<旧技能>/` 完整树一致的旧目录（普通 UTF-8 文本仅归一 CRLF/LF）；本地自改、额外文件、缺副本或链接对象原样保留。安装器在重建索引前归档，恢复副本与位置记录在 `<客户端根>/.package-activation-*/transaction.json`，安装失败时一并恢复；并发新内容不覆盖，需按恢复记录核对。独立 `prune-merged-skills.cjs --apply` 使用 `.backups/merged-skills-*`（已绑定按需库归档到库内同卷 `.backups/`），执行后须自行重建索引。手动编辑技能后，运行 `node ~/.qoder/scripts/build-skills-index.cjs` 重建；加 `--check` 只检查导航是否过期，检索本身不写盘。
 
-实验性上下文工具按需选择：`node scripts/install-package.cjs --yes --install script:context-governor.cjs`，再读已安装脚本的 `--help`。`report --transcript <文件>` 报告用量，`fold --summary <文件> --dry-run` 预览逻辑折叠，`show --range <句柄>` 分页追回原文；可用 `--data-dir <目录>` 指定本地账本位置。逻辑回执不代表模型请求已压缩：没有独立物理执行证据时 `physicalSavings=0`。`--record false` 不保存加载清单。可选 `context-governor-hook.cjs` 默认不接入 settings，接线和实际宿主事件须另行验证。hook 默认零注入，压缩后只发恢复指针；压缩前使用率提示在数据目录写 `config.json` 的 `{"inject": true}` 开启（或设 `CONTEXT_GOVERNOR_INJECT=1`，env 优先）。快照按 transcript 增量扫描，截断或重写时自动回退全量。完整用法、hook 的 opt-in 接线步骤、inject 开关、验证负对照与回退方式见 `/context-governor`（`commands/context-governor.md`）。
+实验性上下文工具按需选择：`node scripts/install-package.cjs --skills-scope base --yes --install script:context-governor.cjs`，再读已安装脚本的 `--help`。`report --transcript <文件>` 报告用量，`fold --summary <文件> --dry-run` 预览逻辑折叠，`show --range <句柄>` 分页追回原文；可用 `--data-dir <目录>` 指定本地账本位置。逻辑回执不代表模型请求已压缩：没有独立物理执行证据时 `physicalSavings=0`。`--record false` 不保存加载清单。可选 `context-governor-hook.cjs` 默认不接入 settings，接线和实际宿主事件须另行验证。hook 默认零注入，压缩后只发恢复指针；压缩前使用率提示在数据目录写 `config.json` 的 `{"inject": true}` 开启（或设 `CONTEXT_GOVERNOR_INJECT=1`，env 优先）。快照按 transcript 增量扫描，截断或重写时自动回退全量。完整用法、hook 的 opt-in 接线步骤、inject 开关、验证负对照与回退方式见 `/context-governor`（`commands/context-governor.md`）。
 
 Windows 从包根 `install.cmd` 开始；跨平台可运行 `node scripts/install-package.cjs`。主入口主动检查本地已有和缺失能力，默认展示计划，不整包搬入常驻目录。
 
@@ -37,9 +37,9 @@ Windows 从包根 `install.cmd` 开始；跨平台可运行 `node scripts/instal
 ```bash
 node scripts/install-package.cjs --dry-run
 node scripts/install-package.cjs --yes
-node scripts/install-package.cjs --yes --kickoff-resident no
-node scripts/install-package.cjs --yes --install skill:parallel-orchestration
-node scripts/install-package.cjs --yes --install skill:parallel-orchestration --resident skill:parallel-orchestration
+node scripts/install-package.cjs --skills-scope base --yes --kickoff-resident no
+node scripts/install-package.cjs --skills-scope base --yes --install skill:parallel-orchestration
+node scripts/install-package.cjs --skills-scope base --yes --install skill:parallel-orchestration --resident skill:parallel-orchestration
 ```
 
 - 交互安装仅对用 `--install` 明确选择的新技能询问是否常驻。更新和补装素材会保留已安装技能的层级。非交互安装可配合 `--install` 使用 `--resident <exact-id>`，已安装技能换层用 `tier-skills --promote/--demote`。
@@ -146,7 +146,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 2. 技能与其他脚本：用包内 `search "<关键词>"` 查找，再按 ID 预演和安装。技能默认进按需库；交互执行 `install <id> --apply` 时会询问是否设为常驻，非交互用 `--tier core|library` 明确选择。不要整目录复制，已存在目标不自动覆盖。
 3. 高级手工规则（complete 已安装通用托管段，不要重复）：把 `Qoder-AI编码通用规则.md` 中与你的环境相符的部分并进 `~/.qoder/AGENTS.md`——按你的实际工具与环境删改，不必整篇照抄
 4. **高级手工 hooks**（complete 已接入全部公开通用 hook，无需重复；routing 可按需增补）：先按 `hooks/README-hooks.md` 的「模板脚本与安装 ID」安装要用的脚本，再把 `hooks.example.json` 的占位符替换后**并入该客户端的** `settings.json` 的 `hooks`（双端都装才各挂一份；只装一个就只挂一个）。未安装的守卫接线后会 fail-open 静默放行。
-5. MCP：照 `mcp/README-mcp.md` 合并配置，并做一次协议级冒烟（能列出工具名即接线成功）
+5. MCP：照 `mcp/README-mcp.md` 合并配置，并做一次协议级冒烟，核对工具目录后再用本轮客户端调用所需工具，记录返回值
 6. 先按 `Qoder-个人规则生成提示词.md` 第 3 步分类勾选记忆。用 `node scripts/import-memory.cjs <归档>` 预演，确认后加 `--apply`。支持平铺和带版本外层目录的归档。兼容参数 `--allow-risk` 同样只执行隔离导入。
 7. 子智能体：`cp agents/*.md <客户端目录>/agents/`（目录不存在就建；非官方机制不支持时可直接读该目录下的 md 当提示词用）
 
@@ -203,7 +203,7 @@ node scripts/install-continuity.cjs --yes --no-auto-bind # 只接线，仍按会
 ## 需求澄清与提示词优化
 
 按个人习惯启用：将《Qoder-AI编码通用规则.md》中「分级澄清与提示词优化」并入已有 rules/long-task.md（保留原内容），或按同章直接使用；commands/clarify.md 是薄入口，不要求另装澄清技能。
-明确需求按原任务模式交付，绝大多数场景也可在开工前用一句话确认理解（至多一次）；除简单纯问答外先做只读检查，但同一轮结束前还要按开工确认卡复述理解、列步骤并判断并行（复杂任务同轮确认文档、目标；只读检查可并行、无需征求，并行写入仍要加问），经用户确认后执行；纯问答可直接答，用户明确不用确认或同一任务已确认的继续执行可豁免；轻微歧义说明假设，关键歧义优先核心问题并保留其他阻塞项，回答后复核剩余条件；理解确认不等于执行授权，本次仅优化提示词时不沿用历史执行授权。只有本次明确要求执行或接续有效的同范围任务时才实施。含混请求会由 `rules-reminder.js` 的 `ambiguity-core.cjs` 初筛并推荐 `/clarify` 纠正稿；纠正稿只作建议、不构成执行授权。契约检查：node scripts/clarify-contract.test.js（静态覆盖，不保证所有模型场景行为）。
+明确需求按原任务模式交付。`rules-reminder.js` 对含混请求做初筛，模型结合完整请求判断。轻微歧义可说明可逆假设，关键歧义先问一个核心问题，保留其他阻塞条件。仅在本轮注入开工确认卡时一并确认理解、步骤与并行。无弹窗主机配置 `askTool=false` 时，在正文等明确答复。理解确认和 `/clarify` 的建议稿不授予执行权限。静态契约检查可运行 `node scripts/clarify-contract.test.js`，模型表现需在目标客户端复核。
 
 ## 项目约定与验证选档
 

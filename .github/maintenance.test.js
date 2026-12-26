@@ -266,6 +266,13 @@ const guidanceSection = (start, end) => {
   assert.ok(from >= 0 && to > from);
   return text.slice(from, to);
 };
+test('the personal setup prompt limits a base install and respects client preferences', () => {
+  const guide = fs.readFileSync(path.join(source, 'Qoder-个人规则生成提示词.md'), 'utf8');
+  assert.match(guide, /install-package\.cjs --skills-scope base --dry-run/);
+  assert.match(guide, /askTool=false/);
+  assert.doesNotMatch(guide, /确认基础安装后 `--yes`/);
+});
+
 test('desktop maintenance stays inside approved scope', () => {
   const text = guidanceSection('### 桌面自动化', '### 数据库');
   assert.ok(text.includes('升级限于已获批准的维护任务'));
