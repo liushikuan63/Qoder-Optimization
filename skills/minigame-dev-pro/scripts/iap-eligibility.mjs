@@ -32,7 +32,7 @@ export function evaluate({ platform = 'wechat', subject = 'enterprise', monetiza
     result.note += '微信 iOS 虚拟支付须核对签约状态，未开通时隐藏充值和商城等入口，禁止引导外部支付。';
   } else if (platform === 'douyin') {
     result.softCopyright = 'required';
-    result.note += '抖音软著材料须与官网登记一致，权利人与平台主体不一致时先提交授权证明。';
+    result.note += '抖音软著材料须与官网登记一致，权利人与平台主体不一致时先提交授权证明。同一软著仅支持一款小游戏在该平台在线运营。';
   } else {
     result.note += '该平台资质要求待核实。';
   }

@@ -44,6 +44,7 @@ const HELP = `小游戏 QA 验证闸门
   --platform <name>  目标平台 wechat | douyin
 
 可选:
+  --virtual-payment  已确认开通抖音虚拟支付，按扩容预算检查分包
   --json             输出 JSON
   --help             显示本帮助
 
@@ -94,7 +95,7 @@ async function main() {
     if (!pmeta || !pmeta.packageLimitMB || typeof pmeta.packageLimitMB !== 'object') {
       failures.push({ level: 'error', category: 'budget', detail: `平台 "${platform}" 包体预算未核实（platforms.json pending-verify）` });
     } else {
-      budgetReport = auditBudget(absProject, detection, pmeta.packageLimitMB, platform);
+      budgetReport = auditBudget(absProject, detection, pmeta.packageLimitMB, platform, args['virtual-payment']);
       if (budgetReport.status !== 'ok') {
         failures.push({ level: 'error', category: 'budget', detail: budgetReport.summary });
       }

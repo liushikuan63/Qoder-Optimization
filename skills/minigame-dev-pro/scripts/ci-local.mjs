@@ -27,6 +27,7 @@ const HELP = `本地轻量 CI 等价物（${VERSION}）
 可选:
   --project <path>   对项目跑 QA、数值、无障碍、本地化、资产及发行闸门
   --platform <name>  项目模式必填，支持 wechat 或 douyin
+  --virtual-payment  已确认开通抖音虚拟支付，按扩容预算检查分包
   --json             输出 JSON
   --help             显示本帮助
 
@@ -60,11 +61,14 @@ function syntaxCheckAll() {
   return bad;
 }
 
-function runGate(name, project, platform) {
+function runGate(name, project, args) {
   const argv = [join(SKILL_ROOT, 'tests', name + '.mjs')];
   if (project) {
     argv.push('--project', project, '--json');
-    if (name === 'qa-gate') argv.push('--platform', platform);
+    if (name === 'qa-gate') {
+      argv.push('--platform', args.platform);
+      if (args['virtual-payment'] === true) argv.push('--virtual-payment');
+    }
   }
   try {
     const output = execFileSync(process.execPath, argv, { encoding: 'utf8', windowsHide: true, stdio: 'pipe' });
@@ -95,7 +99,7 @@ function main() {
   const syntaxErrors = syntaxCheckAll();
   const results = { pass: [], warn: [], skip: [], fail: [] };
   for (const name of SKILL_GATES) results[runGate(name)].push(name);
-  for (const name of PROJECT_GATES) results[runGate(name, project, args.platform)].push(name);
+  for (const name of PROJECT_GATES) results[runGate(name, project, args)].push(name);
   const summary = {
     tool: 'ci-local',
     version: VERSION,

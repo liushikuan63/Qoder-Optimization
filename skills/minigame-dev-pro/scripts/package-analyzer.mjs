@@ -11,9 +11,9 @@
  *  - 给出具体优化建议
  */
 
-import { existsSync, statSync } from 'node:fs';
-import { join, extname, relative, sep } from 'node:path';
-import { detectProject, listFiles } from './lib/project-detector.mjs';
+import { existsSync } from 'node:fs';
+import { detectProject, listFiles, PACKAGE_EXCLUDES } from './lib/project-detector.mjs';
+import { auditBudget, loadPlatforms } from './build.mjs';
 import { outputSuccess, outputError, parseArgs, printHelp } from './lib/output-formatter.mjs';
 
 const HELP = `包体分析优化
@@ -23,6 +23,8 @@ const HELP = `包体分析优化
 
 选项:
   --project <路径>    小游戏项目根目录（必填）
+  --platform <名称>   wechat / douyin（默认 wechat）
+  --virtual-payment   已确认开通抖音虚拟支付，按扩容预算检查分包
   --top <数量>        显示最大文件数量（默认 20）
   --json              以 JSON 格式输出
   --help              显示帮助
@@ -49,20 +51,15 @@ async function main() {
   const topN = parseInt(args.top || '20', 10);
   const project = detectProject(projectPath);
 
-  // 收集所有文件（listFiles 已排除 node_modules/.git 等目录）
-  const allFiles = listFiles(projectPath, [], ['node_modules', '.git', 'miniprogram_npm', 'typings']);
-
-  // 主包文件（排除分包目录）
-  const mainFiles = allFiles.filter((f) => {
-    const relPath = f.relPath;
-    return !project.info.subpackages.some((s) => {
-      const root = s.root || s.name;
-      return relPath.startsWith(root + '/');
-    });
-  });
+  const platform = args.platform || 'wechat';
+  if (!['wechat', 'douyin'].includes(platform)) outputError('包体预算仅支持 wechat / douyin', {}, args.json);
+  if (!project.valid || project.type !== 'minigame') outputError(project.errors.join('；') || '缺少小游戏入口', {}, args.json);
+  const budget = loadPlatforms()[platform].packageLimitMB;
+  const report = auditBudget(projectPath, project, budget, platform, args['virtual-payment']);
+  const allFiles = listFiles(projectPath, [], PACKAGE_EXCLUDES, true);
 
   // 按类型统计
-  const byType = {};
+  const byType = Object.create(null);
   for (const f of allFiles) {
     if (!byType[f.ext]) byType[f.ext] = { count: 0, totalSize: 0 };
     byType[f.ext].count++;
@@ -78,47 +75,31 @@ async function main() {
     ext: f.ext,
   }));
 
-  // 主包大小
-  const mainSize = mainFiles.reduce((sum, f) => sum + f.size, 0);
-  const mainSizeMB = +(mainSize / 1024 / 1024).toFixed(2);
-
-  // 分包大小
-  const subpackageSizes = project.info.subpackages.map((s) => {
-    const root = s.root || s.name;
-    const subFiles = allFiles.filter((f) => f.relPath.startsWith(root + '/'));
-    const size = subFiles.reduce((sum, f) => sum + f.size, 0);
-    return {
-      name: s.name,
-      root,
-      fileCount: subFiles.length,
-      sizeBytes: size,
-      sizeMB: +(size / 1024 / 1024).toFixed(2),
-    };
-  });
-
-  // 优化建议
-  const suggestions = generateSuggestions(mainSizeMB, byType, topFiles, subpackageSizes);
-
-  // 状态判断
-  const mainOverLimit = mainSizeMB > 4;
-  const status = mainOverLimit ? 'over_limit' : 'ok';
-
+  const total = report.checks.find(c => c.scope === 'total' || c.scope === 'nonSubTotal');
+  const main = report.checks.find(c => c.scope === 'main') || total;
+  const subpackages = report.checks.filter(c => c.scope.startsWith('sub:')).map(c => ({
+    name: c.name, root: c.root, fileCount: c.fileCount, independent: c.independent,
+    sizeBytes: c.bytes, sizeMB: c.mb, limitMB: c.limitMB, over: c.over,
+  }));
+  const largeSubpackages = subpackages.filter(s => s.sizeBytes > 4 * 1024 * 1024 || s.over);
+  const suggestions = generateSuggestions(main, total, byType, topFiles, largeSubpackages);
   outputSuccess({
     action: 'package_analyzer',
     project: projectPath,
-    status,
+    platform,
+    status: report.status === 'ok' ? 'ok' : 'over_limit',
     summary: {
       totalFiles: allFiles.length,
-      totalSizeMB: +(allFiles.reduce((s, f) => s + f.size, 0) / 1024 / 1024).toFixed(2),
-      mainPackageSizeMB: mainSizeMB,
-      mainPackageLimit: 4,
-      mainPackageOverLimit: mainOverLimit,
-      subpackageCount: subpackageSizes.length,
-      subpackages: subpackageSizes,
-      totalPackageSizeMB: +(allFiles.reduce((s, f) => s + f.size, 0) / 1024 / 1024).toFixed(2),
-      totalPackageLimitMB: 30,
-      totalPackageOverLimit: allFiles.reduce((s, f) => s + f.size, 0) / 1024 / 1024 > 30,
-      largeSubpackages: subpackageSizes.filter((s) => s.sizeMB > 4),
+      totalSizeMB: total.mb,
+      mainPackageSizeMB: main.mb,
+      mainPackageLimit: main.limitMB,
+      mainPackageOverLimit: main.over,
+      subpackageCount: subpackages.length,
+      subpackages,
+      totalPackageSizeMB: total.mb,
+      totalPackageLimitMB: total.limitMB,
+      totalPackageOverLimit: total.over,
+      largeSubpackages,
     },
     byType: Object.entries(byType).map(([ext, info]) => ({
       ext: ext || '(无扩展名)',
@@ -131,52 +112,39 @@ async function main() {
   }, args.json);
 }
 
-function generateSuggestions(mainSizeMB, byType, topFiles, subpackages) {
+function generateSuggestions(main, total, byType, topFiles, largeSubpackages) {
   const suggestions = [];
-
-  // 主包超标
-  if (mainSizeMB > 4) {
-    const overflow = +(mainSizeMB - 4).toFixed(2);
+  if (main.scope === 'main' && main.over) {
     suggestions.push({
       priority: 'P0',
       type: 'main_package_over_limit',
-      description: `主包 ${mainSizeMB}MB 超标 ${overflow}MB`,
-      actions: [
-        '将非首屏资源移入分包',
-        '大图/音频上传 CDN',
-        '压缩图片（TinyPNG）和音频',
-        '字体子集化',
-      ],
+      description: `主包 ${main.bytes} 字节超过 ${main.limitMB}MB 上限`,
+      actions: ['将非首屏资源移入分包', '大图/音频上传 CDN', '压缩图片和音频', '字体子集化'],
     });
   }
-
-  // 大体积分包（平台规则：单个普通分包无硬性大小限制，仅独立分包≤4MB；大分包主要影响加载体验）
-  const overLimitSubs = subpackages.filter((s) => s.sizeMB > 4);
-  if (overLimitSubs.length > 0) {
+  if (largeSubpackages.length) {
+    const over = largeSubpackages.filter(s => s.over);
     suggestions.push({
-      priority: 'P1',
+      priority: over.length ? 'P0' : 'P1',
       type: 'large_subpackage',
-      description: `${overLimitSubs.length} 个分包超过 4MB（普通分包无硬性限制，主要是加载体验；独立分包则超出 4MB 限制）`,
-      subpackages: overLimitSubs.map((s) => ({ name: s.name, sizeMB: s.sizeMB })),
+      description: over.length ? `${over.length} 个分包超出平台限额` : '大分包可能影响加载体验',
+      subpackages: largeSubpackages,
       actions: ['拆分超大分包为更小的分包', '将分包内大资源 CDN 化', '压缩分包内资源'],
     });
   }
-
-  // 总包超标（平台规则：总包 ≤ 30MB，含主包+所有分包）
-  const totalSizeMB = mainSizeMB + subpackages.reduce((s, p) => s + p.sizeMB, 0);
-  if (totalSizeMB > 30) {
+  if (total.over) {
     suggestions.push({
       priority: 'P0',
       type: 'total_package_over_limit',
-      description: `总包 ${totalSizeMB.toFixed(2)}MB 超过 30MB 限制`,
+      description: `总包 ${total.bytes} 字节超过 ${total.limitMB}MB 限制`,
       actions: ['大幅精简资源', '按需下载（首玩后下载扩展包）', '资源全面 CDN 化'],
     });
   }
 
   // 图片过大
   const pngInfo = byType['png'] || { totalSize: 0 };
-  const jpgInfo = byType['jpg'] || byType['jpeg'] || { totalSize: 0 };
-  if ((pngInfo.totalSize + jpgInfo.totalSize) / 1024 / 1024 > 2) {
+  const jpgSize = (byType.jpg?.totalSize || 0) + (byType.jpeg?.totalSize || 0);
+  if ((pngInfo.totalSize + jpgSize) / 1024 / 1024 > 2) {
     suggestions.push({
       priority: 'P1',
       type: 'images_too_large',

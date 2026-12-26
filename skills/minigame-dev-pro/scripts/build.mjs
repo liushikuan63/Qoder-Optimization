@@ -11,8 +11,7 @@
  *    **优雅降级**（built:false + 安装提示），绝不伪造一次"成功构建"。
  *  - 微信开发者工具 CLI：负责 preview/upload，不是"编译"。原生包组装无需它；引擎构建产物的
  *    上传由 qa-gate / 上传环节处理。因此 build 本身只在引擎构建路径里依赖引擎 CLI。
- *  - 包体预算：从 references/data/platforms.json 按平台读取（wechat 4/30/4，douyin 4/16/20/30），
- *    不使用 package-analyzer 的硬编码 4/30（那仅覆盖微信且未分流平台）。
+ *  - 包体预算：从 references/data/platforms.json 按平台读取，供构建、分析与就绪度检查共用。
  *  - 预算超标的处置：build 如实报告 preflight.budget.status='over' 并写入 warnings，**不**自行 exit 1；
  *    硬失败由 tests/qa-gate.mjs 负责（构建与闸门职责分离，避免双重所有权）。
  *  - CLI 缺失 / 引擎 CLI 缺失：降级为 built:false + installHint，exit 0（不中断链路）。
@@ -21,13 +20,15 @@
  * 依赖：仅 node 内置模块（fs / path / os / child_process）。0 外部依赖。
  */
 
-import { existsSync, statSync, readdirSync, mkdirSync, copyFileSync, readFileSync, rmSync } from 'node:fs';
-import { join, dirname, basename, resolve, relative, sep } from 'node:path';
+import { existsSync, lstatSync, readdirSync, mkdirSync, copyFileSync, readFileSync, realpathSync,
+  mkdtempSync, renameSync, rmdirSync, rmSync } from 'node:fs';
+import { join, dirname, basename, isAbsolute, resolve, relative, sep } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { platform as osPlatform, homedir } from 'node:os';
 import { spawn, execSync } from 'node:child_process';
 
-import { detectProject, calcDirSize } from './lib/project-detector.mjs';
+import { detectProject, listFiles, PACKAGE_EXCLUDES } from './lib/project-detector.mjs';
 import { outputSuccess, outputError, parseArgs, printHelp } from './lib/output-formatter.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -35,7 +36,6 @@ const SKILL_ROOT = resolve(__dirname, '..');
 const PLATFORMS_JSON = join(SKILL_ROOT, 'references', 'data', 'platforms.json');
 
 const SUPPORTED_PLATFORMS = ['wechat', 'douyin'];
-const EXCLUDE_DIRS_DEFAULT = ['node_modules', '.git', 'miniprogram_npm', 'typings'];
 
 const HELP = `小游戏本地构建 / 出包闭环
 
@@ -48,7 +48,8 @@ const HELP = `小游戏本地构建 / 出包闭环
 
 可选:
   --engine <name>       指定引擎：cocos | laya | native | auto（默认 auto=推断）
-  --out <dir>           输出包目录（默认：<项目上级>/<项目名>-build-<platform>）
+  --out <dir>           项目外全新或空目录，默认 <项目名>-build-<platform>，占用时自动增加后缀
+  --virtual-payment     已确认开通抖音虚拟支付，按扩容预算检查分包
   --cli <path>          指定引擎 CLI 路径（覆盖自动探测）
   --json                输出 JSON 结构化结果
   --help                显示本帮助
@@ -124,10 +125,16 @@ async function main() {
   const engineVersion = engineArg === 'auto' ? detection.info.engineVersion : null;
 
   // 5) 包体预算审计（静态，不依赖 CLI）
-  const budgetReport = auditBudget(absProject, detection, budget, platform);
+  const budgetReport = auditBudget(absProject, detection, budget, platform, args['virtual-payment']);
 
   // 6) 构建 / 组装
-  const outDir = args.out ? resolve(args.out) : resolve(dirname(absProject), `${basename(absProject)}-build-${platform}`);
+  let outDir = args.out ? resolve(args.out) : resolve(dirname(absProject), `${basename(absProject)}-build-${platform}`);
+  if (!args.out && existsSync(outDir)) outDir += '-' + randomUUID();
+  try {
+    validateOutput(absProject, outDir);
+  } catch (error) {
+    outputError(error.message, {}, json);
+  }
   const buildResult = await performBuild({
     platform, engine, absProject, outDir, cliOverride, json,
   });
@@ -174,79 +181,49 @@ export function loadPlatforms() {
 
 // ---- 包体预算审计 ----
 
-export function auditBudget(projectPath, detection, budget, platform) {
-  const subRoots = (detection.info.subpackages || []).map((s) => s.root || s.name).filter(Boolean);
-  const excludeForTotal = [...EXCLUDE_DIRS_DEFAULT];
-  const excludeForMain = [...EXCLUDE_DIRS_DEFAULT, ...subRoots];
-
-  const totalBytes = calcDirSize(projectPath, excludeForTotal);
-  const mainBytes = calcDirSize(projectPath, excludeForMain);
-  const totalMB = +(totalBytes / 1024 / 1024).toFixed(2);
-  const mainMB = +(mainBytes / 1024 / 1024).toFixed(2);
-
+export function auditBudget(projectPath, detection, budget, platform, virtualPayment = false) {
+  const files = listFiles(projectPath, [], PACKAGE_EXCLUDES, true);
+  const subpackages = detection.info.subpackages || [];
+  const split = subpackages.length > 0;
+  const expanded = platform === 'douyin' && split && virtualPayment === true;
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
   const checks = [];
-  let status = 'ok';
-
-  if (platform === 'wechat') {
-    const mainLimit = budget.main;       // 4
-    const totalLimit = budget.total;     // 30
-    const indSubLimit = budget.independentSub; // 4
-    const mainOver = mainMB > mainLimit;
-    const totalOver = totalMB > totalLimit;
-    checks.push({ scope: 'main', mb: mainMB, limitMB: mainLimit, over: mainOver });
-    checks.push({ scope: 'total', mb: totalMB, limitMB: totalLimit, over: totalOver });
-    for (const s of detection.info.subpackages || []) {
-      const rootRaw = s.root || s.name;
-      if (!rootRaw) continue;
-      const root = rootRaw.replace(/\/+$/, '');
-      const sz = calcDirSize(join(projectPath, root), EXCLUDE_DIRS_DEFAULT);
-      const szMB = +(sz / 1024 / 1024).toFixed(2);
-      const isInd = s.independent === true;
-      const lim = isInd ? indSubLimit : totalLimit;
-      checks.push({ scope: `sub:${root}`, independent: isInd, mb: szMB, limitMB: lim, over: szMB > lim });
-    }
-    if (mainOver) status = 'over-main';
-    else if (totalOver || checks.some((c) => c.scope.startsWith('sub:') && c.over)) status = 'over-total';
-  } else if (platform === 'douyin') {
-    const mainLimit = budget.main;            // 4
-    const nonSubTotal = budget.nonSubTotal;   // 16
-    const subTotal = budget.subTotal;         // 20（含 VP 30）
-    const subTotalWithVp = budget.subTotalWithVp; // 30
-    const mainOver = mainMB > mainLimit;
-    // 非分包部分：total - 分包之和
-    const subBytesSum = subRoots.reduce((acc, r) => acc + calcDirSize(join(projectPath, r), EXCLUDE_DIRS_DEFAULT), 0);
-    const nonSubMB = +((totalBytes - subBytesSum) / 1024 / 1024).toFixed(2);
-    const nonSubOver = nonSubMB > nonSubTotal;
-    checks.push({ scope: 'main', mb: mainMB, limitMB: mainLimit, over: mainOver });
-    checks.push({ scope: 'nonSubTotal', mb: nonSubMB, limitMB: nonSubTotal, over: nonSubOver });
-    for (const s of detection.info.subpackages || []) {
-      const rootRaw = s.root || s.name;
-      if (!rootRaw) continue;
-      const root = rootRaw.replace(/\/+$/, '');
-      const sz = calcDirSize(join(projectPath, root), EXCLUDE_DIRS_DEFAULT);
-      const szMB = +(sz / 1024 / 1024).toFixed(2);
-      const lim = subTotalWithVp; // 分包含 VP 上限 30，非 VP 上限 20；保守以 20 判，超出提示 VP 路径
-      const over = szMB > subTotal;
-      checks.push({ scope: `sub:${root}`, mb: szMB, limitMB: subTotal, limitVpMB: subTotalWithVp, over });
-    }
-    if (mainOver) status = 'over-main';
-    else if (nonSubOver || checks.some((c) => c.scope.startsWith('sub:') && c.over)) status = 'over-total';
+  const mb = bytes => +(bytes / 1024 / 1024).toFixed(2);
+  function check(scope, bytes, limitMB, extra = {}) {
+    if (!Number.isFinite(limitMB) || limitMB <= 0) throw new Error('缺少有效平台限额：' + scope);
+    // 显示值可四舍五入，判定须精确到字节。
+    return { scope, bytes, mb: mb(bytes), limitMB, over: bytes > limitMB * 1024 * 1024, ...extra };
   }
 
-  const overChecks = checks.filter((c) => c.over);
-  const summary = overChecks.length
-    ? overChecks.map((c) => `${c.scope}=${c.mb}MB > 上限${c.limitMB}MB`).join('；')
+  let mainBytes = totalBytes;
+  for (const sub of subpackages) {
+    const root = (sub.root || sub.name).replace(/\/+$/, '');
+    const contents = files.filter(f => f.relPath.startsWith(root + '/'));
+    const bytes = contents.reduce((sum, file) => sum + file.size, 0);
+    mainBytes -= bytes;
+    const meta = { root, name: sub.name, fileCount: contents.length, independent: sub.independent === true };
+    if (platform === 'wechat') {
+      const limit = meta.independent ? budget.independentSub : budget.total;
+      checks.push(check('sub:' + root, bytes, limit, meta));
+    } else {
+      const limit = expanded ? budget.singleSubWithVp : budget.singleSub;
+      checks.push(check('sub:' + root, bytes, limit, { ...meta, limitVpMB: budget.singleSubWithVp }));
+    }
+  }
+  // 抖音非分包只有整包上限。分包时主包、合计和单分包分别检查。
+  if (platform === 'douyin' && !split) {
+    checks.unshift(check('nonSubTotal', totalBytes, budget.nonSubTotal));
+  } else {
+    let totalLimit = budget.total;
+    if (platform === 'douyin') totalLimit = expanded ? budget.subTotalWithVp : budget.subTotal;
+    checks.unshift(check('main', mainBytes, budget.main), check('total', totalBytes, totalLimit));
+  }
+  const over = checks.filter(c => c.over);
+  const status = over.length ? (over[0].scope === 'main' ? 'over-main' : 'over-total') : 'ok';
+  const summary = over.length
+    ? over.map(c => `${c.scope}=${c.bytes} 字节 > 上限${c.limitMB}MB`).join('；')
     : '全部在预算内';
-
-  return {
-    platform,
-    mainMB,
-    totalMB,
-    limit: budget,
-    checks,
-    status, // 'ok' | 'over-main' | 'over-total'
-    summary,
-  };
+  return { platform, mainMB: mb(mainBytes), totalMB: mb(totalBytes), limit: budget, expanded, checks, status, summary };
 }
 
 // ---- 构建 / 组装 ----
@@ -282,40 +259,45 @@ async function performBuild({ platform, engine, absProject, outDir, cliOverride,
   return { built: true, cliFound: true, cliPath: cli.cliPath, method: `engine-build:${engine}`, message: null, installHint: null };
 }
 
-/**
- * 复制项目到输出目录（排除 node_modules/.git 等），产出可上传包。
- */
-function assemblePackage(projectPath, outDir) {
-  if (existsSync(outDir)) {
-    // 清空旧产物（仅删除 --out 指定的构建输出目录，由本脚本自己创建，安全）
-    rmSync(outDir, { recursive: true, force: true });
-  }
-  mkdirSync(outDir, { recursive: true });
-  // 手动递归复制并排除 node_modules/.git 等：不依赖 cpSync 的 filter（该 API 在本环境大文件下不稳定）。
-  copyTree(projectPath, outDir, projectPath);
+function overlaps(a, b) {
+  const rel = relative(a, b);
+  return !isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep);
 }
 
-/**
- * 递归复制目录树，排除 EXCLUDE_DIRS_DEFAULT。
- * @param {string} src 当前源路径
- * @param {string} dst 当前目标路径
- * @param {string} root 项目根（用于防止输出目录自身被递归复制）
- */
-function copyTree(src, dst, root) {
-  const entries = readdirSync(src);
-  for (const entry of entries) {
-    if (EXCLUDE_DIRS_DEFAULT.includes(entry)) continue;
-    const s = join(src, entry);
-    const d = join(dst, entry);
-    let st;
-    try { st = statSync(s); } catch { continue; }
-    if (st.isDirectory()) {
-      mkdirSync(d, { recursive: true });
-      copyTree(s, d, root);
-    } else {
-      mkdirSync(dirname(d), { recursive: true });
-      copyFileSync(s, d);
+// 还原现存祖先的实际路径，避免通过目录联接把输出写回项目内部。
+function validateOutput(projectPath, outDir) {
+  let parent = outDir;
+  while (!existsSync(parent)) {
+    if (dirname(parent) === parent) throw new Error('输出路径不可访问：' + outDir);
+    parent = dirname(parent);
+  }
+  const target = resolve(realpathSync(parent), relative(parent, outDir));
+  const source = realpathSync(projectPath);
+  if (overlaps(source, target) || overlaps(target, source)) {
+    throw new Error('输出目录不得与源项目重叠，请指定独立的 --out');
+  }
+  if (existsSync(outDir) && (!lstatSync(outDir).isDirectory() || readdirSync(outDir).length)) {
+    throw new Error('输出位置已占用，请使用全新或空的 --out 目录');
+  }
+}
+
+// 先在同一文件系统的临时目录完成复制和结构校验，只清理本次创建的临时目录。
+function assemblePackage(projectPath, outDir) {
+  mkdirSync(dirname(outDir), { recursive: true });
+  const staging = mkdtempSync(join(dirname(outDir), '.minigame-stage-'));
+  try {
+    for (const file of listFiles(projectPath, [], PACKAGE_EXCLUDES, true)) {
+      const dest = join(staging, file.relPath);
+      mkdirSync(dirname(dest), { recursive: true });
+      copyFileSync(file.path, dest);
     }
+    const assembled = detectProject(staging);
+    if (!assembled.valid || assembled.type !== 'minigame') throw new Error('组装结果缺少有效小游戏入口');
+    validateOutput(projectPath, outDir);
+    if (existsSync(outDir)) rmdirSync(outDir); // 仅空目录允许移除，禁止递归清空旧输出。
+    renameSync(staging, outDir);
+  } finally {
+    if (existsSync(staging)) rmSync(staging, { recursive: true, force: true });
   }
 }
 
@@ -398,6 +380,6 @@ function which(name) {
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
   main().catch((e) => {
-    outputError(`build.mjs 未预期错误: ${e && e.stack ? e.stack : e}`, {}, false);
+    outputError(`build.mjs 未预期错误: ${e.message}`, {}, !!parseArgs().json);
   });
 }

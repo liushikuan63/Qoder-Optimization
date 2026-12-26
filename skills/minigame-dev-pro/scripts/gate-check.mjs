@@ -40,6 +40,7 @@ const HELP = `小游戏门控泳道编排器
 可选:
   --scale <light|full|auto>   门控规模，默认 auto（按风险路由：含 IAP / 多平台 → full，否则 light）
   --out <dir>                 报告输出目录，默认 <项目>/production
+  --virtual-payment           已确认开通抖音虚拟支付，按扩容预算检查分包
   --json                      输出 JSON 结构化结果
   --help                      显示本帮助
 
@@ -207,7 +208,7 @@ async function main() {
     if (!pmeta || !pmeta.packageLimitMB || typeof pmeta.packageLimitMB !== 'object') {
       budgetOk = false;
     } else {
-      budgetReport = auditBudget(absProject, detection, pmeta.packageLimitMB, platform);
+      budgetReport = auditBudget(absProject, detection, pmeta.packageLimitMB, platform, args['virtual-payment']);
       budgetOk = budgetReport.status === 'ok';
     }
   }

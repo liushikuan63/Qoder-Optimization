@@ -11,8 +11,28 @@
  *  - 是否有云开发
  */
 
-import { existsSync, readFileSync, statSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import { join, extname, relative, sep } from 'node:path';
+
+export const PACKAGE_EXCLUDES = ['node_modules', '.git', 'miniprogram_npm', 'typings'];
+
+function parseSubpackages(value) {
+  if (!Array.isArray(value)) throw new Error('subpackages 须为数组');
+  const roots = [];
+  return value.map((entry) => {
+    const path = entry?.root || entry?.name;
+    if (typeof path !== 'string') throw new Error('分包缺少 root');
+    const root = path.replace(/\\/g, '/').replace(/\/+$/, '').replace(/^\.\//, '');
+    if (/^[a-z]:/i.test(root) || root.split('/').some(part => !part.trim() || part === '.' || part === '..')) {
+      throw new Error('分包 root 必须为项目内相对目录：' + path);
+    }
+    if (roots.some(r => root === r || root.startsWith(r + '/') || r.startsWith(root + '/'))) {
+      throw new Error('分包目录重叠：' + path);
+    }
+    roots.push(root);
+    return { ...entry, root };
+  });
+}
 
 /**
  * 检测项目
@@ -79,18 +99,26 @@ export function detectProject(projectPath) {
     try {
       const cfg = JSON.parse(readFileSync(gameJsonPath, 'utf-8'));
       deviceOrientation = cfg.deviceOrientation || null;
-      subpackages = cfg.subpackages || cfg.subPackages || [];
+      subpackages = parseSubpackages(cfg.subpackages ?? cfg.subPackages ?? []);
       openDataContext = cfg.openDataContext || null;
     } catch (e) {
       errors.push(`game.json 解析失败: ${e.message}`);
     }
   }
 
-  // 估算主包大小（排除分包目录、node_modules、.git）
-  const mainPackageSize = calcDirSize(projectPath, [
-    'node_modules', '.git', 'miniprogram_npm', 'typings',
-    ...subpackages.map((s) => s.root || s.name),
-  ]);
+  // 与构建逐文件使用相同的排除规则。分包可以位于多层子目录。
+  let mainPackageSize = 0;
+  try {
+    const files = listFiles(projectPath, [], PACKAGE_EXCLUDES, true);
+    for (const file of files) {
+      if (!subpackages.some(s => file.relPath.startsWith(s.root + '/'))) mainPackageSize += file.size;
+    }
+    for (const { root } of subpackages) {
+      if (!files.some(f => f.relPath.startsWith(root + '/'))) errors.push('分包缺失或为空：' + root);
+    }
+  } catch (error) {
+    errors.push('包体文件检查失败：' + error.message);
+  }
 
   // 检测云开发
   const hasCloudFunctions = existsSync(join(projectPath, 'cloudfunctions'))
@@ -161,7 +189,7 @@ export function calcDirSize(dir, excludeDirs = []) {
 /**
  * 列出项目中指定类型的文件
  */
-export function listFiles(projectPath, extensions = [], excludeDirs = ['node_modules', '.git', 'miniprogram_npm']) {
+export function listFiles(projectPath, extensions = [], excludeDirs = ['node_modules', '.git', 'miniprogram_npm'], strict = false) {
   const results = [];
   if (!existsSync(projectPath)) return results;
 
@@ -171,7 +199,11 @@ export function listFiles(projectPath, extensions = [], excludeDirs = ['node_mod
       for (const entry of entries) {
         if (excludeDirs.includes(entry)) continue;
         const full = join(dir, entry);
-        const stat = statSync(full);
+        const stat = lstatSync(full);
+        if (stat.isSymbolicLink()) {
+          if (strict) throw new Error('包内符号链接须改为实际文件：' + full);
+          continue;
+        }
         if (stat.isDirectory()) {
           walk(full);
         } else {
@@ -186,8 +218,8 @@ export function listFiles(projectPath, extensions = [], excludeDirs = ['node_mod
           }
         }
       }
-    } catch (_) {
-      // 忽略
+    } catch (error) {
+      if (strict) throw error;
     }
   }
 

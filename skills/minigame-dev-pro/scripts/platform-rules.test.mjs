@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { evaluate } from './iap-eligibility.mjs';
+import { auditBudget } from './build.mjs';
+import { detectProject } from './lib/project-detector.mjs';
 
 function temporaryDir(t) {
   const dir = mkdtempSync(join(tmpdir(), 'minigame-platform-'));
@@ -43,6 +45,7 @@ test('unconfirmed ad, publishing and payment eligibility is not inferred from su
     assert.match(result.note, /授权/);
   }
   assert.equal(evaluate({ platform: 'douyin' }).softCopyright, 'required');
+  assert.match(evaluate({ platform: 'douyin' }).note, /一款/);
   assert.equal(evaluate({ platform: 'qq', monetization: 'iap' }).versionNumber, 'pending');
   assert.equal(evaluate({ monetization: 'unknown' }).softCopyright, 'pending');
 });
@@ -109,4 +112,118 @@ test('the map gate lists images for human review without asserting their content
   assert.match(result, /atlas.gif/);
   assert.match(result, /中国全图/);
   assert.doesNotMatch(result, /均含|九段线/);
+});
+
+const MB = 1024 * 1024;
+const douyin = { main: 4, nonSubTotal: 20, subTotal: 20, subTotalWithVp: 30, singleSub: 20, singleSubWithVp: 30 };
+
+test('Douyin standalone packages can use 20MB, one byte more fails even with payment enabled', (t) => {
+  const dir = project(t);
+  const content = join(dir, 'game.js');
+  const exact = 20 * MB - statSync(join(dir, 'game.json')).size;
+  truncateSync(content, exact);
+  assert.equal(auditBudget(dir, detectProject(dir), douyin, 'douyin').status, 'ok');
+  truncateSync(content, exact + 1);
+  assert.equal(auditBudget(dir, detectProject(dir), douyin, 'douyin', true).status, 'over-total');
+});
+
+test('nested subpackages with a trailing slash use the real main size and byte-exact independent limits', (t) => {
+  const dir = project(t, { subPackages: [{ root: 'levels/one/', independent: true }] });
+  const limits = { main: 4, total: 30, independentSub: 4 };
+  const sub = join(dir, 'levels', 'one');
+  mkdirSync(sub, { recursive: true });
+  writeFileSync(join(sub, 'game.js'), '');
+  truncateSync(join(sub, 'game.js'), 4 * MB);
+  assert.equal(auditBudget(dir, detectProject(dir), limits, 'wechat').status, 'ok');
+  truncateSync(join(sub, 'game.js'), 4 * MB + 1);
+  const report = auditBudget(dir, detectProject(dir), limits, 'wechat');
+  assert.equal(report.status, 'over-total');
+  assert.match(report.summary, /sub:levels\/one/);
+  assert.equal(detectProject(dir).info.mainPackageSizeBytes, statSync(join(dir, 'game.json')).size);
+  const analysis = JSON.parse(run('package-analyzer.mjs', ['--project', dir, '--json']));
+  assert.equal(analysis.status, 'over_limit');
+  assert.equal(analysis.summary.mainPackageOverLimit, false);
+  assert.equal(analysis.summary.subpackages[0].sizeBytes, 4 * MB + 1);
+});
+
+test('Douyin split total includes main and every subpackage, higher limits require explicit confirmation', (t) => {
+  const dir = project(t, { subpackages: [{ root: 'a' }, { root: 'b' }] });
+  for (const root of ['a', 'b']) {
+    mkdirSync(join(dir, root));
+    writeFileSync(join(dir, root, 'data.bin'), '');
+    truncateSync(join(dir, root, 'data.bin'), 10 * MB);
+  }
+  const args = ['--project', dir, '--platform', 'douyin', '--json'];
+  const qa = '../tests/qa-gate.mjs';
+  assert.equal(JSON.parse(run(qa, args, 1)).gate, 'fail');
+  assert.equal(JSON.parse(run(qa, [...args, '--virtual-payment=false'], 1)).gate, 'fail');
+  assert.equal(JSON.parse(run(qa, [...args, '--virtual-payment'])).budget.status, 'ok');
+  const ready = JSON.parse(run('readiness-check.mjs', args));
+  assert.equal(ready.checks.find(c => c.id === 'C06').status, 'block');
+  const analysis = JSON.parse(run('package-analyzer.mjs', args));
+  assert.equal(analysis.summary.totalPackageOverLimit, true);
+  assert.equal(analysis.summary.totalPackageLimitMB, 20);
+  assert.equal(analysis.status, 'over_limit');
+  truncateSync(join(dir, 'a', 'data.bin'), 20 * MB);
+  assert.equal(JSON.parse(run(qa, [...args, '--virtual-payment'], 1)).gate, 'fail');
+});
+
+test('invalid or overlapping roots cannot silently switch to split-package rules', (t) => {
+  for (const subpackages of ['unparsed', [null], [{ root: '../outside' }], [{ root: 'a' }, { root: 'a/b' }]]) {
+    const dir = project(t, { subpackages });
+    assert.equal(detectProject(dir).valid, false);
+  }
+});
+
+test('the native assembler keeps an existing unrelated output intact and verifies the staged package', (t) => {
+  const dir = project(t);
+  const out = temporaryDir(t);
+  const args = ['--project', dir, '--platform', 'wechat', '--engine', 'native', '--out', out, '--json'];
+  const sentinel = join(out, 'keep.txt');
+  writeFileSync(sentinel, 'user file');
+  assert.equal(JSON.parse(run('build.mjs', args, 1)).ok, false);
+  assert.equal(readFileSync(sentinel, 'utf8'), 'user file');
+  rmSync(sentinel);
+  assert.equal(JSON.parse(run('build.mjs', args)).built, true);
+  assert.equal(readFileSync(join(out, 'game.json'), 'utf8'), '{}');
+  assert.equal(JSON.parse(run('build.mjs', ['--project', dir, '--platform', 'wechat', '--out', dir, '--json'], 1)).ok, false);
+  assert.equal(readFileSync(join(dir, 'game.json'), 'utf8'), '{}');
+});
+
+test('default builds keep both packages and block output inside the source tree', (t) => {
+  const parent = temporaryDir(t);
+  const dir = join(parent, 'game project');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'game.json'), '{}');
+  writeFileSync(join(dir, 'game.js'), 'const stage = 1');
+  const args = ['--project', dir, '--platform', 'douyin', '--json'];
+  const first = JSON.parse(run('build.mjs', args));
+  writeFileSync(join(dir, 'game.js'), 'const stage = 2');
+  const second = JSON.parse(run('build.mjs', args));
+  assert.equal(first.outputDir, dir + '-build-douyin');
+  assert.notEqual(first.outputDir, second.outputDir);
+  assert.equal(readFileSync(join(first.outputDir, 'game.js'), 'utf8'), 'const stage = 1');
+  assert.equal(readFileSync(join(second.outputDir, 'game.js'), 'utf8'), 'const stage = 2');
+  assert.equal(JSON.parse(run('build.mjs', [...args, '--out', join(dir, 'build', 'inside')], 1)).ok, false);
+});
+
+test('an empty build folder, launch template, source image and empty log cannot establish playtest readiness', (t) => {
+  const dir = project(t);
+  mkdirSync(join(dir, 'dist'));
+  writeFileSync(join(dir, 'icon.png'), 'icon');
+  writeFileSync(join(dir, 'empty.log'), '');
+  const args = ['--project', dir, '--json'];
+  const cli = 'playtest-evidence.mjs';
+  run(cli, [...args, '--init-checklist']);
+  run('gate-check.mjs', [...args, '--platform', 'wechat']);
+  assert.equal(JSON.parse(run(cli, args)).completeness, 'none');
+  writeFileSync(join(dir, 'manual-playtest-checklist.md'), '- [x] 冷启动通过');
+  assert.equal(JSON.parse(run(cli, [...args, '--init-checklist'], 1)).ok, false);
+  assert.equal(readFileSync(join(dir, 'manual-playtest-checklist.md'), 'utf8'), '- [x] 冷启动通过');
+  writeFileSync(join(dir, 'dist', 'game.json'), '{}');
+  writeFileSync(join(dir, 'dist', 'game.js'), 'run()');
+  mkdirSync(join(dir, 'evidence'));
+  writeFileSync(join(dir, 'evidence', 'capture.png'), 'image fixture');
+  writeFileSync(join(dir, 'evidence', 'game.log'), 'run');
+  assert.equal(JSON.parse(run(cli, args)).completeness, 'complete');
 });

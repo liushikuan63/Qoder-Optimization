@@ -15,6 +15,7 @@ import { existsSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { detectProject } from './lib/project-detector.mjs';
 import { evaluate } from './iap-eligibility.mjs';
+import { auditBudget, loadPlatforms } from './build.mjs';
 import { outputSuccess, outputError, parseArgs, printHelp } from './lib/output-formatter.mjs';
 
 const HELP = `上架就绪度自检（14项）
@@ -26,6 +27,7 @@ const HELP = `上架就绪度自检（14项）
   --project <路径>    小游戏项目根目录（必填）
   --platform <名称>   wechat / douyin（默认 wechat）
   --monetization <模式>  iaa / iap / hybrid
+  --virtual-payment   已确认开通抖音虚拟支付，按扩容预算检查分包
   --json              以 JSON 格式输出
   --help              显示帮助
 
@@ -35,7 +37,7 @@ const HELP = `上架就绪度自检（14项）
   3. 隐私合规（检测隐私指引配置）
   4. 内容合规（检测 UGC 内容安全接口）
   5. 类目匹配（检查 project.config.json 类目）
-  6. 包体大小（主包 ≤4MB）
+  6. 包体大小（按平台、分包及虚拟支付开通状态核算）
   7. 性能达标（检测性能相关配置）
   8. 适配测试（检查 deviceOrientation 配置）
   9. 广告配置（检测广告位合理性）
@@ -94,7 +96,7 @@ function runAllChecks(projectPath, project, args) {
     check3Privacy(projectPath, project),
     check4Content(projectPath, project),
     check5Category(projectPath, project),
-    check6PackageSize(projectPath, project),
+    check6PackageSize(projectPath, project, args),
     check7Performance(projectPath, project),
     check8Adaptation(projectPath, project),
     check9Ads(projectPath, project),
@@ -202,10 +204,15 @@ function check5Category(projectPath, project) {
   return makeResult('C05', '类目匹配', 'warn', '有 AppID 但未配置类目', '在微信公众平台确认游戏类目与实际玩法匹配');
 }
 
-function check6PackageSize(projectPath, project) {
-  const sizeMB = project.info.mainPackageSizeMB;
-  if (sizeMB <= 4) return makeResult('C06', '包体大小', 'pass', null, null);
-  return makeResult('C06', '包体大小', 'block', `主包 ${sizeMB}MB 超过 4MB 限制`, '使用 package-analyzer.mjs 分析并优化，资源 CDN 化或移入分包');
+function check6PackageSize(projectPath, project, args) {
+  const platform = args.platform || 'wechat';
+  if (!['wechat', 'douyin'].includes(platform) || !project.valid || project.type !== 'minigame') {
+    return makeResult('C06', '包体大小', 'block', '项目结构或平台预算未核实', project.errors.join('；') || '请确认目标平台和小游戏入口');
+  }
+  const budget = loadPlatforms()[platform].packageLimitMB;
+  const report = auditBudget(projectPath, project, budget, platform, args['virtual-payment']);
+  if (report.status === 'ok') return makeResult('C06', '包体大小', 'pass');
+  return makeResult('C06', '包体大小', 'block', report.summary, '使用 package-analyzer.mjs 分析并优化，资源 CDN 化或移入分包');
 }
 
 function check7Performance(projectPath, project) {
