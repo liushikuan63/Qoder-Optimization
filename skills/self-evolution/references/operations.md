@@ -207,12 +207,12 @@ node scripts/evolution-capture.cjs --dry-run --transcript <path> [--session <id>
 node scripts/evolution-capture.cjs --decline <主题> [--decline <另一个主题>]
 ```
 
-- 待弹状态：`tmp/evolution-capture/pending-<会话前8位>.json`，最多 6 条、**24 小时过期**。合并时**本轮新候选优先**，旧项只填余位，同主题以新片段和新证据为准。
+- 待弹状态默认写入 `tmp/evolution-capture/pending-<会话前8位>.json`。同前缀会话按完整会话 ID 匹配，冲突时在扩展名前追加 `-<SHA256前16位>`。无 `session` 字段的旧建议仍可按原短名读取。每个会话最多 6 条、**24 小时过期**。合并时**本轮新候选优先**，旧项只填余位，同主题以新片段和新证据为准。
 - `--dry-run` 输出 `writes: 0`、`askedEvolution` 与 `wouldPopup`。用实际 `--session` 和 `--cwd` 预演时，`candidates` 列识别结果，`wouldPopup` 按当前开关、范围、已弹卡、拒绝表、去重和本轮会话数预告新建议。
 - 够格才弹：用户明确的长期偏好 / 明确沉淀 / 重复纠正一次即可；能力缺口、重复失败需 `occurrences ≥ 2` 或跨 ≥2 会话；助手 `已否证：`/`验证结论：` 经验族只进报告不弹窗；重复证据与已拒绝主题不再弹；**本轮已弹过建议卡就不再追加**（每轮最多问一次）。
 - 门禁 `R19-evolution-suggestion-not-asked`：有未过期 pending 且本轮没弹过建议卡 → `decision: block`，reason 列出主题、证据次数、推荐载体与摘录。只读 / 仅交接 / 禁记忆的轮次放行。暂停或开关损坏时，旧 pending 也暂停弹窗，原有记录保留。
 - 满足条件＝本轮调用过 `AskUserQuestion` 且卡面文本含「自进化 / 进化建议 / 沉淀 / 学到的」之一。**判据只用自进化专有词**：真实清理卡正文含「可清理候选 N 项」，早期判据里的「候选 / 载体 / 采纳」会把清理卡当成已问过建议 → R19 放行并清掉 pending，用户永远看不到建议（2026-11-12 第二轮对抗审查实测复现，负对照卡面已换成真实清理卡文本）。开工确认卡、临时文件清理卡**不算**。
 - 三个真实选项：采纳并落到推荐载体（推荐）/ 改写后采纳 / 本轮跳过。**采纳才动载体**，且仍走 `carrier-preflight` → 备份 → 最小差异 → 实际验证 → `evolution.js record`；弹窗不是授权。
-- 跳过登记：`--decline <主题>` 写 `evolution/suggestions-declined.json`，并把这些主题从所有 pending 撤下（撤空即删文件）。输出 `declined=N removed_from_pending=M total=K`；缺主题参数退出 2。**只过滤弹窗，inbox 证据保留**，月报仍能看到；要恢复弹窗就手工删拒绝表里的对应主题。
+- 跳过登记用 `--decline <主题>` 写入 `evolution/suggestions-declined.json`，并从当前端所有待弹文件撤下对应主题（撤空即删文件）。成功时输出 `declined=N removed_from_pending=M total=K`。缺主题、写入失败或并发锁忙时退出 2，可用同一组主题重试。**只过滤弹窗，inbox 证据保留**，月报仍能看到。要恢复弹窗就手工删拒绝表里的对应主题。
 - 兜底：R19 在 30 分钟滑动窗口内最多拦 2 次（整会话所有规则合计上限 3 次），超限写 `R19-…-SUPPRESSED` 台账后**可见放行**，不静默摘守卫；台账在 `tmp/stop-gate/violations.log`。
 - 自测：`node scripts/evolution-capture.test.js`、`node scripts/stop-gate.test.js`、`node scripts/evolution-loop.test.js`（真实两个 hook 串跑的闭环，含"改坏采集→门禁放行"的可失败对照）。

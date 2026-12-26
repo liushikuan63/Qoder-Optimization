@@ -199,7 +199,7 @@ test('self-evolution refusals skip Stop capture and old suggestions for the curr
   const gate = path.join(f.scripts, 'stop-gate.js');
   const transcript = path.join(f.home, 'turn.jsonl');
   const event = { hook_event_name: 'Stop', session_id: 'decline-01', transcript_path: transcript, cwd: f.home };
-  const pending = path.join(f.cn, 'tmp/evolution-capture/pending-decline-01.json');
+  const pending = path.join(f.cn, 'tmp/evolution-capture/pending-decline-.json');
   fs.mkdirSync(path.dirname(pending), { recursive: true });
   const previous = JSON.stringify({ at: new Date(), items: [{ topic: 'routing', carriers: ['skill'] }] });
   fs.writeFileSync(pending, previous);
@@ -213,7 +213,9 @@ test('self-evolution refusals skip Stop capture and old suggestions for the curr
     assert.equal(f.run([f.capture, '--report', '--json']).records, 0);
     assert.equal(fs.readFileSync(pending, 'utf8'), previous);
   }
-  assert.match(runStop('以后一律用简体中文回复'), /R19-evolution-suggestion-not-asked/);
+  const next = runStop('以后一律用简体中文回复');
+  assert.match(next, /R19-evolution-suggestion-not-asked/);
+  assert.match(next, /routing/);
   assert.ok(f.run([f.capture, '--report', '--json']).records > 0);
 });
 

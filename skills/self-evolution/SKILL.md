@@ -87,7 +87,7 @@ description: 将用户明确的长期偏好、重复纠正、验证过的复用�
 
 提醒只解决「想得起来」，采集解决「被掐断也留得下」。`scripts/evolution-capture.cjs` 挂在 Stop，且必须接在 `stop-gate.js` **之前**（采集先写本轮候选，门禁 R19 才能在清理门禁 R14/R15 之前弹出建议；顺序约束见 `hooks/README-hooks.md`），把本轮的问题与用户习惯写成候选：
 
-- 落点只有 `evolution/inbox.jsonl`（超过 4MB 轮转为 `inbox.archive-*.jsonl`）与心跳 `tmp/evolution-capture/heartbeat.log`。**绝不写规则、技能、hook、MCP、记忆或 settings.json**，永远 `exit 0`（fail-open），不挡收尾。
+- 采集写 `evolution/inbox.jsonl`（默认超过 4MB 轮转为 `inbox.archive-*.jsonl`）、心跳 `tmp/evolution-capture/heartbeat.log` 和下述待弹建议。Stop hook 遇错时记录心跳并放行，规则、技能、hook、MCP、记忆和 settings.json 的修改需另走采纳流程。
 - 判据来自共享信号核 `evolution-signal-core.js`，与每轮提醒同一真源；采集层用 `extended` 加宽召回，提醒层与门禁仍用历史判据（模式隔离，非触发轮注入逐字节不变）。
 - 采集范围：长期偏好 / 明确沉淀 / 重复纠正、用户指出的问题、工具失败里的能力缺口、同一错误重复失败、助手行首 `已否证：` / `验证结论：` 笔记。只存脱敏摘录（≤240 字符），不存完整对话；`system-reminder`、工具结果、元提及与规则引用不入库。
 - 每条候选带 `carriers`（建议载体）、`session`、`task`（工作目录名代理）、`verified: false`、`status: candidate`；同会话同任务同主题去重，单轮上限 8 条。
@@ -100,10 +100,10 @@ description: 将用户明确的长期偏好、重复纠正、验证过的复用�
 
 用户 2026-11-12 要求：**每轮收尾把自进化建议做成弹窗，给出推荐落点，由用户决定是否新增/更改**。分工不变——采集 hook 只写候选与待弹状态、永远不拦；强制弹窗只由 Stop 门禁承担。
 
-- 采集在写入**本轮新候选**后，把够格的条目写进 `tmp/evolution-capture/pending-<会话前8位>.json`（最多 6 条、24 小时过期）。够格＝用户明确的长期偏好/明确沉淀/重复纠正（一次即可），或能力缺口/重复失败满足 `occurrences ≥ 2` 或跨 ≥2 会话；助手 `已否证：`/`验证结论：` 经验族**只进报告不弹窗**。重复证据、被拒绝过的主题不再弹。
+- 采集在写入**本轮新候选**后，把够格的条目写进 `tmp/evolution-capture/pending-<会话前8位>.json`。前缀冲突时文件名追加会话摘要，每个会话最多 6 条、24 小时过期。用户明确的长期偏好/明确沉淀/重复纠正一次即可，能力缺口/重复失败需 `occurrences ≥ 2` 或跨 ≥2 会话。助手 `已否证：`/`验证结论：` 经验族**只进报告不弹窗**。重复证据、被拒绝过的主题不再弹。
 - **每轮最多问一次**：本轮已经弹过自进化建议卡，就不再追加 pending，避免「刚问完又被拦」。
 - Stop 门禁 `R19-evolution-suggestion-not-asked`：存在未过期 pending 且本轮没问过建议卡 → 拦下收尾，reason 里列出主题、证据次数、推荐载体与摘录。只读、仅交接、禁记忆、已暂停的轮次一律放行。
-- 弹窗用 `AskUserQuestion`，卡面必须出现「自进化/沉淀/候选/载体/采纳/学到的」之一（门禁按这些词识别，清理卡与开工卡不算）；三个真实选项＝**采纳并落到推荐载体（推荐）** / 改写后采纳 / 本轮跳过。
+- 弹窗用 `AskUserQuestion`，卡面必须出现「自进化/进化建议/沉淀/学到的」之一。提供三个选项，**采纳并落到推荐载体（推荐）** / 改写后采纳 / 本轮跳过。
 - **采纳才动载体**，且仍需当轮授权与证据门槛：先 `carrier-preflight` 查重、按备份纪律留回滚点、最小差异修改、实际验证，再用 `evolution.js record` 留证据。弹窗本身不是授权，用户没选就不写任何规则/技能/MCP/hook/记忆。
 - **在当前端登记跳过**：`node scripts/evolution-capture.cjs --decline <主题>`（可一次给多个）。拒绝表 `evolution/suggestions-declined.json` 只过滤后续弹窗，**inbox 证据保留**，周期报告仍能看到。
 - 兜底与可观测：R19 在 30 分钟滑动窗口内最多拦 2 次，超限写 `R19-...-SUPPRESSED` 台账后**可见放行**（不静默摘守卫）；hook 全链 fail-open，不替代平台权限。

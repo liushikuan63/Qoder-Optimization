@@ -293,6 +293,30 @@ try { mixed = JSON.parse(malformedReport.stdout); } catch {}
 check('⑭ 空值不打断报告，非法会话不触发跨会话弹窗', mixed?.crossSessionTopics.length === 0 && !pendingOf('aaaaaaaa'));
 
 reset();
+const colliding = 'aaaaaaaa-another-session';
+const otherKey = 'aaaaaaaa-' + crypto.createHash('sha256').update(colliding).digest('hex').slice(0, 16);
+const askedTurn = [userLine('继续处理'), askLine('already', EVOLUTION_CARD)];
+runHook(stopInput(transcript([userLine('以后都用中文。')])));
+const firstOwner = sha(pendingPath('aaaaaaaa'));
+const originalTopic = pendingOf('aaaaaaaa').items[0].topic;
+write(LOCK, 'other-session');
+const lockedDecline = spawnSync(process.execPath, [SCRIPT, '--decline', originalTopic], { encoding: 'utf8', timeout: 20000, env: CHILD_ENV });
+check('⑭ 拒绝登记与收尾合并共用锁', lockedDecline.status === 2 && /LOCK_BUSY/.test(lockedDecline.stderr)
+  && !fs.existsSync(path.join(CLIENT, 'evolution', 'suggestions-declined.json')) && pendingOf('aaaaaaaa') && sha(pendingPath('aaaaaaaa')) === firstOwner);
+fs.unlinkSync(LOCK);
+runHook(stopInput(transcript(askedTurn), colliding));
+check('⑭ 同前缀会话已问卡不能消费原会话的建议', pendingOf('aaaaaaaa') && sha(pendingPath('aaaaaaaa')) === firstOwner);
+runHook(stopInput(transcript(gapTwice), colliding));
+check('⑭ 同前缀新建议独立保存', pendingOf('aaaaaaaa') && sha(pendingPath('aaaaaaaa')) === firstOwner
+  && pendingOf(otherKey)?.session === colliding && pendingOf(otherKey).items.every(item => item.kind !== 'long-term-preference'));
+runHook(stopInput(transcript(askedTurn)));
+runHook(stopInput(transcript([userLine('以后都用中文。')]), colliding));
+check('⑭ 短名释放后继续合并到本会话文件', !pendingOf('aaaaaaaa') && pendingOf(otherKey)?.items.some(item => item.kind === 'long-term-preference')
+  && pendingOf(otherKey).items.some(item => item.kind === 'capability-gap'));
+runHook(stopInput(transcript(askedTurn), colliding));
+check('⑭ 已询问清理同前缀会话的独立文件', !pendingOf(otherKey) && !pendingOf('aaaaaaaa'));
+
+reset();
 runHook(stopInput(transcript(POSITIVE_TURN)));
 const firstPending = pendingOf('aaaaaaaa');
 check('⑭ 新候选形成收尾建议', !!firstPending && firstPending.items.length >= 2, JSON.stringify(firstPending && firstPending.items.map(i => i.topic)));
@@ -342,10 +366,12 @@ const pendingC = pendingOf('cccccccc');
 check('⑭ 已拒绝主题在新会话不再弹', !pendingC || !pendingC.items.some(i => i.topic === declinedTopic), JSON.stringify(pendingC && pendingC.items.map(i => i.topic)));
 const declineNoArg = spawnSync(process.execPath, [SCRIPT, '--decline'], { encoding: 'utf8', timeout: 20000, env: CHILD_ENV });
 check('⑭ --decline 缺主题退出 2', declineNoArg.status === 2);
+const declineInvalid = spawnSync(process.execPath, [SCRIPT, '--decline', '--decline', 'never-written'], { encoding: 'utf8', timeout: 20000, env: CHILD_ENV });
+check('⑭ --decline 后接其他开关时整次拒绝，避免部分登记', declineInvalid.status === 2);
 const reportPending = spawnSync(process.execPath, [SCRIPT, '--report', '--json'], { encoding: 'utf8', timeout: 20000, env: CHILD_ENV });
 let reportPendingJson = {};
 try { reportPendingJson = JSON.parse(reportPending.stdout); } catch {}
-check('⑭ --report 暴露 pending 与已拒绝数', reportPending.status === 0 && reportPendingJson.declined >= 1 && Array.isArray(reportPendingJson.pending));
+check('⑭ --report 暴露 pending 与已拒绝数', reportPending.status === 0 && reportPendingJson.declined === 1 && Array.isArray(reportPendingJson.pending));
 const dryPopup = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--transcript', transcript(gapTwice), '--session', 'dry-2', '--cwd', path.join(SB, 'project-alpha')], { encoding: 'utf8', timeout: 20000, env: CHILD_ENV });
 let dryPopupJson = {};
 try { dryPopupJson = JSON.parse(dryPopup.stdout); } catch {}

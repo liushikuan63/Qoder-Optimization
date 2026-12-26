@@ -322,7 +322,7 @@ check('漂移断言能失败（改一个字就不认）', !scopeBlock.replace('�
 check('门禁 R19 复用核的 EVOLUTION_ASK（不另抄一份）', gateSrc.includes('R19-evolution-suggestion-not-asked') && gateSrc.includes('askedAbout(ctx, evolutionSignal.EVOLUTION_ASK)'));
 const stateDirExpr = "process.env.EVOLUTION_CAPTURE_STATE_DIR || path.join(CLIENT_ROOT, 'tmp', 'evolution-capture')";
 check('采集与门禁的 pending 目录解析口径一致', captureSrc.includes(stateDirExpr) && gateSrc.includes(stateDirExpr));
-check('采集与门禁的 pending 有效期一致（24h）', captureSrc.includes('PENDING_TTL_MS = 24 * 60 * 60 * 1000') && gateSrc.includes('PENDING_TTL_MS = 24 * 60 * 60 * 1000'));
+check('采集使用共享 24h 有效期（含临界点）', captureSrc.includes('signal.validPending(') && core.validPending(legacyPending, 's1', now + 86400000));
 check('采集 hook 自己永不拦截（强制弹窗只由门禁承担）', !/decision\s*:\s*['"]block/.test(captureSrc));
 check('采集与门禁都复用核的插话识别（判据只有一份）',
   captureSrc.includes('signal.queuedUserTextOf(entry)') && gateSrc.includes("require('./evolution-signal-core.js').queuedUserTextOf"));

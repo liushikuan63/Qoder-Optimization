@@ -36,10 +36,7 @@ const STATE_DIR = process.env.EVOLUTION_CAPTURE_STATE_DIR || path.join(CLIENT_RO
 const HEARTBEAT = path.join(STATE_DIR, 'heartbeat.log');
 // 收尾建议 pending：采集层写、门禁 R19 读。放机制状态目录，不与 inbox（证据数据）混在一起。
 const DECLINED = path.join(EVOLUTION_DIR, 'suggestions-declined.json');
-const PENDING_TTL_MS = 24 * 60 * 60 * 1000; // 超过 24 小时没问出口的建议作废，避免陈年候选突然弹窗
 const MAX_PENDING_ITEMS = 6;
-const sessionKey = session => String(session || 'unknown').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 8);
-const pendingFile = session => path.join(STATE_DIR, `pending-${sessionKey(session)}.json`);
 
 const DEFAULTS = { enabled: true, tailBytes: 1024 * 1024, backtrackBytes: 8 * 1024 * 1024, maxPerTurn: 8, rotateBytes: 4 * 1024 * 1024, excerptChars: 240 };
 const SHA = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -362,15 +359,23 @@ function readDeclined() {
 }
 
 function readPending(session) {
-  const value = readJson(pendingFile(session), null);
-  if (!value || !Array.isArray(value.items) || !value.items.length) return null;
-  const at = Date.parse(value.at);
-  if (!Number.isFinite(at) || Date.now() - at > PENDING_TTL_MS) return null; // 过期作废，不弹陈年候选
-  return value;
+  // 原短名释放后，本会话仍可能持有带摘要的文件。两个位置都看完再选空位。
+  let available = null;
+  for (const name of signal.pendingNames(session, SHA(session))) {
+    const file = path.join(STATE_DIR, name);
+    const value = readJson(file, null);
+    if (value && (!Object.hasOwn(value, 'session') || value.session === session)) {
+      return { file, previous: signal.validPending(value, session, Date.now()) };
+    }
+    if (!available && !fs.existsSync(file)) available = file;
+  }
+  return { file: available, previous: null };
 }
 
 function clearPending(session) {
-  try { fs.unlinkSync(pendingFile(session)); return true; } catch { return false; }
+  const { file, previous } = readPending(session);
+  if (!previous) return false;
+  try { fs.unlinkSync(file); return true; } catch { return false; }
 }
 
 // 只把"够格当轮弹"的新候选写成建议；已拒绝的主题不再提，助手自述经验只进月报。
@@ -385,7 +390,8 @@ function pendingItems(fresh, sessions) {
 function writePending(session, ctx, fresh, sessions) {
   const items = pendingItems(fresh, sessions);
   if (!items.length) return { pending: 0 };
-  const previous = readPending(session);
+  const { file, previous } = readPending(session);
+  if (!file) return { pending: 0 };
   const merged = new Map();
   // 新项优先：旧项先入 Map 时插入序＝旧项在前，slice(0,6) 会把本轮新候选全截掉 ——
   // 满 6 条后新建议永久饿死，而 at 每轮刷新让 TTL 也清不掉旧项（2026-11-12 第二轮对抗审查实测）。
@@ -402,7 +408,7 @@ function writePending(session, ctx, fresh, sessions) {
   };
   try {
     fs.mkdirSync(STATE_DIR, { recursive: true });
-    fs.writeFileSync(pendingFile(session), JSON.stringify(payload, null, 2));
+    fs.writeFileSync(file, JSON.stringify(payload, null, 2));
     return { pending: list.length, askKey: payload.askKey };
   } catch { return { pending: 0 }; }
 }
@@ -441,6 +447,14 @@ function acquireLock() {
   return false;
 }
 
+// inbox、会话建议及拒绝登记必须串行，避免两次 Stop 同时选中空闲短文件名。
+function withLock(operation) {
+  if (!acquireLock()) return null;
+  try { return operation(); } finally {
+    try { fs.unlinkSync(LOCK); } catch {}
+  }
+}
+
 function inboxFiles() {
   let names = [];
   try { names = fs.readdirSync(EVOLUTION_DIR); } catch { return []; }
@@ -459,24 +473,19 @@ function planCapture(candidates) {
 // 在持锁时去重、轮转与追加，重试同一批证据不轮转。
 function appendCandidates(candidates, cfg) {
   if (!candidates.length) return { written: 0, duplicates: 0, fresh: [], sessions: new Map() };
-  if (!acquireLock()) return { written: 0, duplicates: 0, fresh: [], sessions: new Map(), reason: 'LOCK_BUSY' };
-  try {
-    const plan = planCapture(candidates);
-    if (!plan.fresh.length) return { ...plan, written: 0 };
-    let size = 0;
-    try { size = fs.statSync(INBOX).size; } catch {}
-    if (size > cfg.rotateBytes) {
-      const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-      const base = path.join(EVOLUTION_DIR, 'inbox.archive-' + stamp);
-      let archive = base + '.jsonl';
-      for (let i = 1; fs.existsSync(archive); i++) archive = base + '-' + i + '.jsonl';
-      fs.renameSync(INBOX, archive);
-    }
-    fs.appendFileSync(INBOX, plan.fresh.map(c => JSON.stringify(c)).join('\n') + '\n');
-    return { ...plan, written: plan.fresh.length };
-  } finally {
-    try { fs.unlinkSync(LOCK); } catch {}
+  const plan = planCapture(candidates);
+  if (!plan.fresh.length) return { ...plan, written: 0 };
+  let size = 0;
+  try { size = fs.statSync(INBOX).size; } catch {}
+  if (size > cfg.rotateBytes) {
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const base = path.join(EVOLUTION_DIR, 'inbox.archive-' + stamp);
+    let archive = base + '.jsonl';
+    for (let i = 1; fs.existsSync(archive); i++) archive = base + '-' + i + '.jsonl';
+    fs.renameSync(INBOX, archive);
   }
+  fs.appendFileSync(INBOX, plan.fresh.map(c => JSON.stringify(c)).join('\n') + '\n');
+  return { ...plan, written: plan.fresh.length };
 }
 
 function taskName(cwd, session) {
@@ -499,8 +508,9 @@ function pendingSessions() {
     if (!/^pending-.*\.json$/.test(name)) continue;
     const value = readJson(path.join(STATE_DIR, name), null);
     if (!value || !Array.isArray(value.items) || !value.items.length) continue;
-    const at = Date.parse(value.at);
-    out.push({ session: value.session, task: value.task, items: value.items.length, expired: !Number.isFinite(at) || Date.now() - at > PENDING_TTL_MS });
+    const at = typeof value.at === 'string' ? Date.parse(value.at) : NaN;
+    const now = Date.now();
+    out.push({ session: value.session, task: value.task, items: value.items.length, expired: !Number.isFinite(at) || at > now || now - at > signal.PENDING_TTL_MS });
   }
   return out;
 }
@@ -542,31 +552,42 @@ function skipReason(userText, scope) {
   return '';
 }
 
+function removeDeclined(topics) {
+  if (!fs.existsSync(STATE_DIR)) return 0;
+  let removed = 0;
+  for (const name of fs.readdirSync(STATE_DIR)) {
+    if (!/^pending-.*\.json$/.test(name)) continue;
+    const file = path.join(STATE_DIR, name);
+    const value = readJson(file, null);
+    if (!Array.isArray(value?.items)) continue;
+    const kept = value.items.filter(x => !topics.includes(x?.topic));
+    if (kept.length === value.items.length) continue;
+    removed += value.items.length - kept.length;
+    if (kept.length) fs.writeFileSync(file, JSON.stringify({ ...value, items: kept }, null, 2));
+    else fs.unlinkSync(file);
+  }
+  return removed;
+}
+
 function main() {
   const args = process.argv.slice(2);
   if (args.includes('--report')) { report(args.includes('--json')); return 0; }
 
   if (args.includes('--decline')) {
     const topics = [];
-    for (let i = 0; i < args.length; i++) if (args[i] === '--decline' && args[i + 1]) topics.push(args[i + 1]);
-    if (!topics.length) { console.error('DECLINE_NEEDS_TOPIC'); return 2; }
-    let added;
-    try { added = declineTopics(topics); } catch (error) { console.error('DECLINE_FAILED ' + String((error && error.message) || error)); return 2; }
-    // 已拒绝的主题从 pending 撤下；撤空就删文件，门禁不再为已拒绝的建议拦人。
-    let removed = 0;
-    try {
-      for (const name of fs.readdirSync(STATE_DIR)) {
-        if (!/^pending-.*\.json$/.test(name)) continue;
-        const file = path.join(STATE_DIR, name);
-        const value = readJson(file, null);
-        if (!value || !Array.isArray(value.items)) continue;
-        const kept = value.items.filter(x => !topics.includes(x.topic));
-        if (kept.length === value.items.length) continue;
-        removed += value.items.length - kept.length;
-        if (kept.length) fs.writeFileSync(file, JSON.stringify({ ...value, items: kept }, null, 2));
-        else fs.unlinkSync(file);
+    for (let i = 0; i < args.length; i += 2) {
+      const topic = args[i + 1]?.trim();
+      if (args[i] !== '--decline' || !topic || topic.startsWith('--')) {
+        console.error('DECLINE_NEEDS_TOPIC'); return 2;
       }
-    } catch {}
+      topics.push(topic);
+    }
+    let result;
+    try {
+      result = withLock(() => ({ added: declineTopics(topics), removed: removeDeclined(topics) }));
+      if (!result) throw new Error('LOCK_BUSY');
+    } catch (error) { console.error('DECLINE_FAILED ' + error.message); return 2; }
+    const { added, removed } = result;
     console.log(`declined=${added.length} removed_from_pending=${removed} total=${readDeclined().size}`);
     for (const topic of added) console.log(`  - ${topic}`);
     return 0;
@@ -630,19 +651,21 @@ function main() {
   }
 
   const candidates = candidatesFromTurn(turn, ctx, { scopeUnknown }).map(c => withIdentity(c, ctx));
-  // 本轮已就自进化建议弹过窗 → 建议已交用户拍板，清掉 pending（门禁 R19 随之放行）。
-  if (turn.askedEvolution && clearPending(ctx.session)) heartbeat(`ASKED session=${shortSession} pending=cleared`);
+  const saved = (candidates.length || turn.askedEvolution) && withLock(() => {
+    if (turn.askedEvolution && clearPending(ctx.session)) heartbeat(`ASKED session=${shortSession} pending=cleared`);
+    const result = appendCandidates(candidates, cfg);
+    // 只有本轮新增且尚未弹卡的证据可生成新建议。
+    const suggestion = result.written && !turn.askedEvolution ? writePending(ctx.session, ctx, result.fresh, result.sessions) : { pending: 0 };
+    return { result, suggestion };
+  });
+  if (saved === null) { heartbeat(`SKIP_LOCK_BUSY session=${shortSession} candidates=${candidates.length}`); return 0; }
   if (!candidates.length) {
     // 降级后没有问题族证据：仍按"读不到指令"诚实跳过，带 tail/back 便于诊断（与改前同一 token）。
     if (scopeUnknown) heartbeat(`SKIP_NO_USER_TEXT session=${shortSession} parsed=${turn.parsed} tail=${cfg.tailBytes} back=${cfg.backtrackBytes} degraded=1`);
     else heartbeat(`NO_SIGNAL session=${shortSession} failures=${turn.failures.length}`);
     return 0;
   }
-  const result = appendCandidates(candidates, cfg);
-  if (result.reason) { heartbeat(`SKIP_${result.reason} session=${shortSession} candidates=${candidates.length}`); return 0; }
-  // 只有**本轮新增**且够格的候选才形成收尾建议；重复证据不再弹，助手自述经验只进月报。
-  // 本轮已经弹过建议卡就不再追加（每轮最多问一次），避免"刚问完又拦一次"。
-  const suggestion = result.written && !turn.askedEvolution ? writePending(ctx.session, ctx, result.fresh, result.sessions) : { pending: 0 };
+  const { result, suggestion } = saved;
   const kinds = [...new Set(candidates.map(c => c.kind))].join(',');
   const scopeNote = scopeUnknown ? ` scopeUnknown=${candidates.length}` : '';
   heartbeat(`CAPTURE session=${shortSession} task=${ctx.task} written=${result.written} dup=${result.duplicates} kinds=${kinds} pending=${suggestion.pending}${scopeNote}`);
