@@ -1018,25 +1018,26 @@ const SEDIMENT_NEGATED = /(?:未|尚未|还没|没有|不会|不能|无法|待|�
 let evolutionSignal = null;
 try { evolutionSignal = require('./evolution-signal-core.js'); } catch {}
 const CAPTURE_STATE_DIR = process.env.EVOLUTION_CAPTURE_STATE_DIR || path.join(CLIENT_ROOT, 'tmp', 'evolution-capture');
-const PENDING_TTL_MS = 24 * 60 * 60 * 1000; // 与 evolution-capture.cjs 同口径：陈年建议作废
 
 function pendingSuggestion(ctx) {
-  const session = String(ctx.sessionId || 'unknown').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 8);
-  const value = json(path.join(CAPTURE_STATE_DIR, `pending-${session}.json`));
-  if (!value || !Array.isArray(value.items) || !value.items.length) return null;
+  const session = String(ctx.sessionId || 'unknown');
+  const digest = crypto.createHash('sha256').update(session).digest('hex');
+  let pending = null;
+  for (const name of evolutionSignal.pendingNames(session, digest)) {
+    const value = json(path.join(CAPTURE_STATE_DIR, name));
+    pending = evolutionSignal.validPending(value, session, Date.now());
+    if (pending) break;
+  }
+  if (!pending) return null;
   // A suggestion from before a pause may still be within its 24-hour TTL.
   const control = path.join(CLIENT_ROOT, 'evolution', 'control.json');
-  if (value.session !== undefined && value.session !== ctx.sessionId) return null;
-  if (!value.items.every(item => typeof item?.topic === 'string' && item.topic.trim())) return null;
   try {
     if (!fs.lstatSync(CLIENT_ROOT).isDirectory() || !fs.lstatSync(path.dirname(control)).isDirectory()) return null;
     if (!fs.lstatSync(control).isFile() || !evolutionSignal.parseEvolutionControl(fs.readFileSync(control, 'utf8')).enabled) return null;
   } catch (error) {
     if (error.code !== 'ENOENT') return null;
   }
-  const at = Date.parse(value.at);
-  if (!Number.isFinite(at) || Date.now() - at > PENDING_TTL_MS) return null;
-  return value;
+  return pending;
 }
 
 const CARRIER_LABEL = { memory: '记忆', rules: 'rules 领域规则', agents: 'AGENTS.md', skill: '技能', hook: 'hook 机制', mcp: 'MCP', script: '脚本' };
@@ -1480,13 +1481,11 @@ const RULES = [
       // clear / assumption 已销账就放行；clarify 的 pending 会保留到门禁，必须有弹窗才算闭环。
       return !(resolved && resolved.decisionId === pending.decisionId && resolved.verdict !== 'clarify');
     },
-    reason: (ctx) => {
-      const pending = ambiguityPending(ctx.sessionId);
-      const binding = pending && pending.binding ? pending.binding : '<binding 见注入块>';
-      return '本轮规则初筛判为高置信含混，但尚未留下模型判别记录就直接写入了。开工前运行：'
-        + 'node ~/.qoder/scripts/ambiguity-core.cjs --decision - --binding ' + binding + ' --json，'
-        + 'stdin 传 {"schema":1,"sessionId":"…","decisionId":"…","verdict":"clear|assumption|clarify","reason":"…","sourceRefs":["对象/验收证据"]}；'
-        + '判 clear/assumption 至少给 1 条证据，判 clarify 同时用 AskUserQuestion 给 2–4 个备选。纯讨论没有写入时不需要判别。';
+    reason: () => {
+      const channel = hostHasAskTool() ? '用 AskUserQuestion' : '在正文中';
+      return '高置信含混请求在确认前已有写入。按本轮 AMBIGUITY_COMMAND 的 executable 和 args 运行，'
+        + '填好 AMBIGUITY_INPUT 后经 stdin 提交。clear/assumption 至少给出一条对象和验收证据。'
+        + 'clarify 时' + channel + '给出 2–4 个备选，等用户明确选择再继续。';
     },
   },
   {

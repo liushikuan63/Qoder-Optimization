@@ -551,6 +551,12 @@ function r19Setup(opts = {}) {
       at: opts.at || new Date().toISOString(), askKey: 'fixture', items: opts.items || r19Items,
     }), 'utf8');
   }
+  if (opts.digestItems) {
+    const suffix = require('node:crypto').createHash('sha256').update(session).digest('hex').slice(0, 16);
+    fs.writeFileSync(path.join(R19_STATE, 'pending-' + id + '-' + suffix + '.json'), JSON.stringify({
+      schema: 1, session, at: new Date().toISOString(), items: opts.digestItems,
+    }));
+  }
   if (opts.foreign) {
     fs.writeFileSync(path.join(R19_STATE, 'pending-zzzzzzzz.json'), JSON.stringify({
       schema: 1, session: 'zzzzzzzz-1111', task: 'other', cwd: ROOT, at: new Date().toISOString(), askKey: 'foreign', items: r19Items,
@@ -574,6 +580,9 @@ r19check('R19 负对照：弹窗失败不算已问', { tools: [tool('AskUserQues
 r19check('R19 负对照：没有 pending 就不拦', { items: null }, 'allow');
 r19check('R19 负对照：pending  items 为空不拦', { items: [] }, 'allow');
 r19check('R19 同一文件前缀的另一会话不拦', { colliding: true }, 'allow');
+const ownSuggestion = r19check('R19 前缀冲突后仍读取本会话的独立建议', { colliding: true, digestItems: [null, { topic: 'own-topic' }] }, 'block');
+check('R19 只提示本会话有效主题', ownSuggestion.got.out.includes('own-topic') && !ownSuggestion.got.out.includes('long-term-preference'), true);
+r19check('R19 拒绝未来时间戳', { at: new Date(Date.now() + 3600000).toISOString() }, 'allow');
 r19check('R19 损坏条目不触发收尾建议', { items: [null] }, 'allow');
 const r19Control = path.join(process.env.QODER_HOME, 'evolution', 'control.json');
 fs.mkdirSync(path.dirname(r19Control), { recursive: true });
@@ -677,7 +686,7 @@ function r19Mutant(label, from, to, opts, want) {
 r19Mutant('pending-ignored', 'if (!pendingSuggestion(ctx)) return false;', 'if (true) return false;', {}, 'allow');
 r19Mutant('asked-check-neutered', 'return !askedAbout(ctx, evolutionSignal.EVOLUTION_ASK);', 'return true;',
   { tools: [tool('AskUserQuestion', R19_EVOLUTION_CARD, '{"answers":{"选":"采纳"}}')] }, 'block');
-r19Mutant('ttl-ignored', 'if (!Number.isFinite(at) || Date.now() - at > PENDING_TTL_MS) return null;', 'if (!Number.isFinite(at)) return null;',
+r19Mutant('ttl-ignored', 'pending = evolutionSignal.validPending(value, session, Date.now());', 'pending = value;',
   { at: new Date(Date.now() - 25 * 3600 * 1000).toISOString() }, 'block');
 r19Mutant('scope-ignored', 'if (ctx.scope.readOnly || ctx.scope.handoffOnly || ctx.scope.noMemory) return false;\n      if (!evolutionSignal) return false;', 'if (false) return false;\n      if (!evolutionSignal) return false;',
   { userText: '只读审阅这个方案，不要修改任何文件' }, 'block');
@@ -1074,7 +1083,8 @@ function r12Case(label, { prompt = '帮我优化一下', tools = [], level = 'hi
   if (expected === 'block') check(label + '（原因确为 ' + reason + '）', result.out.includes(reason), true);
   return result;
 }
-r12Case('R12 高置信含混未判别就写入必须拦', { tools: [tool('Edit', { file_path: 'D:/x/a.ts' })], expected: 'block' });
+const r12Missing = r12Case('R12 高置信含混未判别就写入必须拦', { tools: [tool('Edit', { file_path: 'D:/x/a.ts' })], expected: 'block' });
+check('R12 复用客户端注入的命令和输入', r12Missing.out.includes('AMBIGUITY_COMMAND') && r12Missing.out.includes('AMBIGUITY_INPUT') && !r12Missing.out.includes('~/.qoder/'), true);
 r12Case('R12 已有判别记录放行', { tools: [tool('Edit', { file_path: 'D:/x/a.ts' })], resolved: 'clear', expected: 'allow' });
 r12Case('R12 纯讨论无写入放行', { expected: 'allow' });
 r12Case('R12 已弹窗放行', { tools: [tool('AskUserQuestion', { questions: [] }), tool('Edit', { file_path: 'D:/x/a.ts' })], expected: 'allow' });

@@ -120,7 +120,7 @@ function sharedScripts(t) {
   const files = [
     'client-root.js', 'evolution-candidates.cjs', 'evolution-capture.cjs', 'evolution-signal-core.js',
     'hook-crash-guard.js', 'parallel-context-redact.cjs', 'carrier-preflight.cjs',
-    'stop-gate.js', 'stop-gate-text.js', 'kickoff-core.cjs', 'capability-roots.cjs', 'build-skills-index.cjs',
+    'stop-gate.js', 'stop-gate-text.js', 'kickoff-core.cjs', 'capability-roots.cjs', 'build-skills-index.cjs', 'skill-metadata.cjs',
   ];
   for (const file of files) fs.copyFileSync(path.join(path.dirname(scanner), file), path.join(target, file));
   const scripts = path.join(cn, 'scripts');
