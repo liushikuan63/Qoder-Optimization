@@ -171,7 +171,7 @@ The design aims to keep context focused, make mistakes recoverable, and tie comp
 - **Separate responsibilities.** Global rules hold lasting constraints, domain rules load when relevant, skills describe repeatable workflows, and scripts perform deterministic checks. Keep detail out of the always-loaded prompt.
 - **Reuse before expanding.** Follow the project's existing conventions and tools; search the catalog before adding another capability. Install only what is needed; the installer asks whether a selected skill should be resident, and local usage records suggest later promotion or demotion for user approval rather than hardcoding a resident count. Preserve routing cues and unique capabilities when slimming or merging skills.
 - **Keep one source for each fact or check.** Share guard decision logic between pre-call and post-call hooks; derive catalog and manifest data from public sources. Check for drift instead of maintaining competing hand-edited copies.
-- **Treat skill descriptions as a hard budget.** Each shipped description stays within 300 characters; rewrite to keep routing cues and unique boundaries instead of mechanically truncating, and let the user choose resident versus on-demand tiers.
+- **Treat skill descriptions as a hard budget.** The default limit is 300 UTF-16 code units. Skills listed in `DESC_CARRIERS` use their own limits and must retain every required routing cue. Users choose the resident or on-demand tier.
 
 #### Capability layers and boundaries
 
@@ -210,7 +210,7 @@ Details: [installation and tiers](README-安装说明.md), [working rules](Qoder
 
 ### Catalog snapshot
 
-In the catalog generated on 2026-12-26, 5 core skill descriptions total 1,046 characters; all 160 skill descriptions total 33,900 characters. The core descriptions are 3.1% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
+In the catalog generated on 2026-12-26, 5 core skill descriptions total 1,046 characters; all 160 skill descriptions total 34,013 characters. The core descriptions are 3.1% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
 
 ### Requirements and limits
 
@@ -414,7 +414,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 - **职责分层**：全局规则保留长期约束，领域规则按场景加载，技能承载可复用流程，脚本执行确定性检查，不把所有细节塞进每轮提示词。
 - **先复用，再扩展**：沿用项目既有约定和工具，新增能力前先检索目录。只安装需要的内容，高频技能常驻；精简描述或合并技能时，保留触发线索和独有能力。
 - **同一事实或判据只维护一份**：工具调用前后的守卫共享判断逻辑，catalog 与 manifest 从公开源生成；通过漂移检查保持一致，不另养多份手工真源。
-- **技能描述有硬预算**：每个随包技能描述不超过 300 字符；改写要保留路由线索与独有边界，不做机械截断；常驻或按需由使用者选择，不写死常驻数量。
+- **技能描述有硬预算**：默认上限为 300 个 UTF-16 码元。`DESC_CARRIERS` 登记的技能使用各自上限，并保留全部必需路由线索。用户可选常驻或按需。
 
 #### 能力分层与边界
 
@@ -452,7 +452,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 
 ### 目录快照
 
-截至 2026-12-26 生成的目录，5 个常驻技能的描述共 1,046 字符；160 个技能的描述共 33,900 字符。常驻描述占全部技能描述文本的 3.1%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
+截至 2026-12-26 生成的目录，5 个常驻技能的描述共 1,046 字符；160 个技能的描述共 34,013 字符。常驻描述占全部技能描述文本的 3.1%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
 
 ### 环境与限制
 

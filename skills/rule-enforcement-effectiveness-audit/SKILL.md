@@ -16,7 +16,7 @@ description: 只读评估规则强制层/门禁 hooks 是否真的在拦：从�
 ## 1. 盘点层数（接线侧）
 
 1. 读两侧 `settings.json` 的 `hooks` 段，列出「事件 × 命令」集合（UserPromptSubmit / SessionStart / PreToolUse / PostToolUse / Stop）。
-2. 读机制表（`scripts/README-rule-enforcement.md` 一类）核对：机制表里写的每条，接线里应能找到；反之亦然。
+2. 读分享包根目录下的[机制表](../../scripts/README-rule-enforcement.md)核对：机制表里写的每条，接线里应能找到；反之亦然。
 3. 记下每条 hook 的状态文件 / 台账路径（`tmp/<guard>/...`），后面要靠它取真值。
 
 判定：机制表有、接线没有 = **未启用**；接线有、机制表没有 = **黑箱**（后续审计最大盲区）。

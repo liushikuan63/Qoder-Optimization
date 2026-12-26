@@ -127,7 +127,7 @@ node ~/.qoder/scripts/carrier-preflight.cjs --type hook --name <守卫名>
 - **收窄工具面（前置门）与「标记已履行门禁」的先后要单独想一遍**：如果被门排除掉的只读调用，正好就是那一步把状态标成已履行的 actor，状态就永远标不上，门禁每轮重新提醒——表现像「门禁失灵」，实际是**自锁**。动前置门之前先问一句：这条路上负责标记的那一步还在不在门内。
 - 复跑目标客户端 `rules-weekly-audit.js --no-fix`，核实新增告警和悬空引用。
 - 公开仓库中，核心脚本和宿主守卫同批纳入 Git 跟踪、构建与验证。更新 `hooks/hooks.example.json` 和 `hooks/README-hooks.md` 时，核对示例和实际接线。
-- 在仓库根运行 `node scripts/pack-share-extras.cjs . --check` 检查生成物。按 `share-package-release` 从固定提交构建，解包核对入口、配置和实际文件哈希。历史本机导出器的 `SCRIPT_SANITIZE` 属于旧版流程。
+- 在分享包仓库根运行 `node ./scripts/pack-share-extras.cjs . --check` 检查生成物。按 `share-package-release` 从固定提交构建，解包核对入口、配置和实际文件哈希。历史本机导出器的 `SCRIPT_SANITIZE` 属于旧版流程。
 - 回写既有载体：`~/.qoder/scripts/README-rule-enforcement.md` 对应小节就地更新 + `rules-reminder.js` 那条提示词补「已由 `<守卫名>` 按目标硬拦」；**不新建平行文档**。
 - hook 是 **fail-open**，不替代平台权限，也不构成安全边界。
 

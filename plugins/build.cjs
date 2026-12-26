@@ -193,7 +193,7 @@ function skillMarkdown(entry, file, plugin, base) {
   }).replace(/(?:~\/\.qoder|<当前已绑定客户端绝对路径>)\/scripts\/([a-z0-9_.-]+)/g, (match, script) => {
     if (!plugin.components.some(item => item.id === 'script:' + script)) return match;
     return '<插件根>/scripts/' + script;
-  }).replace(/^node scripts\/readiness-report-check\.cjs/gm, 'node <插件根>/scripts/readiness-report-check.cjs');
+  });
   if (file.endsWith('/vibe-coding-workflow/SKILL.md')) {
     text = text.replace(/用 `node ~\/\.qoder\/scripts\/skill-load\.cjs "vibecoding"` 命中主技能后读本页/, '从主技能目录读取本页')
       .replace(/按 `skills-router` 的项目约定入口（先 `node .*?skill-load\.cjs .*?` 命中后读）/, '按当前项目约定');

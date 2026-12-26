@@ -115,7 +115,7 @@
     },
     {
       "name": "qo-desktop",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "桌面应用与 Windows · 更新、WebView2、Electron、PowerShell 和命令行边界。",
       "skills": ["desktop-update-push-triage", "diagnose-windows-webview2-blank-window", "electron-app-stuck-spinner-triage", "powershell-windows-display-interop", "windows-gitbash-command-safety"],
       "scripts": ["capture-window.ps1"]
