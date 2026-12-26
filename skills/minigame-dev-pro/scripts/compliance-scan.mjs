@@ -92,18 +92,21 @@ async function main() {
   // 收集所有JS 文件内容
   const jsFiles = collectJsFiles(projectPath);
   const allCode = jsFiles.map((f) => f.content).join('\n');
+  // 文案类规则也扫描字符串，功能接入类规则只接受代码中的证据。
+  const textFiles = jsFiles.map(f => ({ path: f.path, content: f.content + '\n' + f.literals }));
+  const allText = textFiles.map(f => f.content).join('\n');
 
   const violations = [];
   const warnings = [];
 
   // RULE-008 违规分享奖励
-  checkInduceShare(jsFiles, violations, warnings);
+  checkInduceShare(textFiles, violations, warnings);
   // RULE-011 未授权IP
-  checkUnauthorizedIP(allCode, jsFiles, violations, warnings);
+  checkUnauthorizedIP(allText, jsFiles, violations, warnings);
   // RULE-009 随机抽取概率
   checkGachaProbability(allCode, jsFiles, violations, warnings);
   // RULE-010 虚拟货币回流兑换
-  checkCurrencyExchange(jsFiles, violations, warnings);
+  checkCurrencyExchange(textFiles, violations, warnings);
   // RULE-012 广告频次
   checkAdFrequency(allCode, jsFiles, violations, warnings);
   // RULE-005 未成年人保护
@@ -111,7 +114,7 @@ async function main() {
   // RULE-013 敏感内容
   checkSensitiveContent(allCode, jsFiles, violations, warnings);
   // SCAN-01 广告法禁用词
-  checkAdLawWords(allCode, jsFiles, violations, warnings);
+  checkAdLawWords(allText, jsFiles, violations, warnings);
   // SCAN-02 第三方支付
   checkThirdPartyPayment(allCode, jsFiles, violations, warnings);
   // SCAN-03 用户数据明文
@@ -146,6 +149,8 @@ async function main() {
   }
 
   const status = violations.length === 0 ? 'pass' : 'fail';
+  // 保留旧的 severity:pass 过滤入口，统计时只计入真正的警告。
+  const totalWarningCount = warnings.filter(w => w.severity === 'warn').length;
 
   outputSuccess({
     action: 'compliance_scan',
@@ -155,14 +160,14 @@ async function main() {
     filterApplied,
     filters: filters.length > 0 ? filters : null,
     violationCount: filteredViolations.length,
-    warningCount: filteredWarnings.length,
+    warningCount: filteredWarnings.filter(w => w.severity === 'warn').length,
     totalViolationCount: violations.length,
-    totalWarningCount: warnings.length,
+    totalWarningCount,
     violations: filteredViolations,
     warnings: filteredWarnings,
     scannedFiles: jsFiles.length,
     recommendation: violations.length === 0
-      ? (warnings.length === 0 ? '合规检查通过' : `${warnings.length} 个警告项建议修复`)
+      ? (totalWarningCount === 0 ? '合规检查通过' : `${totalWarningCount} 个警告项建议修复`)
       : `${violations.length} 个违规项必须修复`,
   }, args.json);
 }
@@ -228,9 +233,7 @@ function collectJsFiles(projectPath) {
         } else if (['.js', '.mjs', '.ts'].includes(extname(entry).toLowerCase())) {
           try {
             const content = readFileSync(full, 'utf-8');
-            // 剥离注释和字符串字面量，降低误报率
-            const cleanContent = stripCommentsAndStrings(content);
-            results.push({ path: full, content: cleanContent, rawContent: content });
+            results.push({ path: full, ...splitCodeAndLiterals(content) });
           } catch (_) { /* ignore */ }
         }
       }
@@ -256,7 +259,7 @@ function checkInduceShare(jsFiles, violations, warnings) {
   const patterns = [
     /share.*?(reward|奖励|获得|赠送|金币|钻石)/gi,
     /转发.*?(得|送|奖励|金币|钻石)/g,
-    /分享.*?(得|送)/g,
+    /分享.*?(得|送|领|奖励)/g,
   ];
   let hits = [];
   for (const p of patterns) hits = hits.concat(findInFiles(jsFiles, p));
@@ -457,11 +460,12 @@ function checkPlainStorage(jsFiles, violations, warnings) {
 }
 
 /**
- * 剥离 JS/TS 代码中的注释和字符串字面量，降低合规扫描的误报率（注释里的分享得金币不应触发违规）
- * 策略：用占位符替换字符串和注释，保留代码结构
+ * 分离代码与字符串字面量。逐条保留文案，避免把相邻字符串拼成一条命中。
  */
-function stripCommentsAndStrings(code) {
+function splitCodeAndLiterals(code) {
   let result = '';
+  const literals = [];
+  let stringStart = 0;
   let i = 0;
   let inString = false;
   let stringChar = '';
@@ -510,7 +514,7 @@ function stripCommentsAndStrings(code) {
     }
 
     // 正则字面量（区分除法：仅在正则上下文出现时才视为正则）
-    if (!inString && !inLineComment && !inBlockComment && ch === '/' && isRegexContext(lastSignificant, result)) {
+    if (!inString && !inRegex && ch === '/' && isRegexContext(lastSignificant, result)) {
       inRegex = true;
       result += '__REGEX__';
       i++;
@@ -542,6 +546,7 @@ function stripCommentsAndStrings(code) {
     if (!inString && !inBlockComment && !inRegex && (ch === '"' || ch === "'" || ch === '`')) {
       inString = true;
       stringChar = ch;
+      stringStart = i + 1;
       result += '__STR__';
       i++;
       continue;
@@ -552,6 +557,8 @@ function stripCommentsAndStrings(code) {
         continue;
       }
       if (ch === stringChar) {
+        literals.push(code.slice(stringStart, i));
+        lastSignificant = ch;
         inString = false;
       }
       i++;
@@ -563,7 +570,7 @@ function stripCommentsAndStrings(code) {
     i++;
   }
 
-  return result;
+  return { content: result, literals: literals.join('\n') };
 
   /**
    * 判断 / 是正则开头还是除法

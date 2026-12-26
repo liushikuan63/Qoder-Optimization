@@ -55,6 +55,9 @@ test('compliance-scan', async (t) => {
     const passBody = JSON.parse(pass.stdout);
     assert.equal(passBody.status, 'pass');
     assert.equal(passBody.totalViolationCount, 0);
+    assert.equal(passBody.totalWarningCount, 0);
+    assert.equal(passBody.warningCount, 0);
+    assert.equal(passBody.recommendation, '合规检查通过');
     assert.equal(passBody.scannedFiles, 1);
 
     const dirty = project('dirty', 'wx.checkIsUserAdvisedToRest({});\nfunction shareReward() { return 1; }\n');
@@ -68,13 +71,30 @@ test('compliance-scan', async (t) => {
     assert.match(failBody.recommendation, /必须修复/);
   });
 
-  await t.test('known gap F30: share-reward wording inside a string literal is stripped and missed', () => {
-    // 这不是"工具应该放行"的断言，而是把已知盲区钉住：collectJsFiles 会剥离注释与字符串字面量，
-    // 于是中文分享奖励文案（真实项目里最常见的形态）检不出来。修掉盲区时本用例会判红，提醒同步更新。
+  await t.test('F30: share incentives in player-facing copy are detected', () => {
     const dir = project('string-only', 'wx.checkIsUserAdvisedToRest({});\nconst tip = "分享得金币";\n');
+    const body = JSON.parse(cli(['--project', dir, '--json']).stdout);
+    assert.equal(body.status, 'fail');
+    assert.deepEqual(body.violations.map(v => v.rule), ['RULE-008']);
+  });
+
+  await t.test('comments and regular expressions do not count as displayed copy', () => {
+    const dir = project('comments', [
+      'wx.checkIsUserAdvisedToRest({});',
+      '// "分享得金币"',
+      '/* 分享送道具 */',
+      'const pattern = /分享得金币/;',
+      'const labels = ["分享", "获得金币"];',
+    ].join('\n'));
     const body = JSON.parse(cli(['--project', dir, '--json']).stdout);
     assert.equal(body.status, 'pass');
     assert.equal(body.totalViolationCount, 0);
+  });
+
+  await t.test('check copy after a regex but never credit an API mentioned in a string', () => {
+    const dir = project('after-regex', 'const pattern = /ab/; const tip = `分享领金币`; const name = "wx.checkIsUserAdvisedToRest";');
+    const body = JSON.parse(cli(['--project', dir, '--json']).stdout);
+    assert.deepEqual(body.violations.map(v => v.rule), ['RULE-008', 'RULE-005']);
   });
 
   await t.test('filters narrow the list but never erase the total', () => {
