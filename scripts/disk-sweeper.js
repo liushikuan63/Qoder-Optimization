@@ -27,6 +27,8 @@
 'use strict'
 
 const fs = require('fs')
+const { createHash } = require('node:crypto')
+const { parseArgs } = require('node:util')
 const os = require('os')
 const path = require('path')
 // 心跳只写本机实际存在的客户端侧：单端装配不为了记一条心跳去新建另一侧目录
@@ -87,9 +89,6 @@ const VISIT_CAP = 60000
 function collectExtras(roots) {
   const out = []
   for (const r of roots) {
-    if (!fs.existsSync(r.dir) || denied(r.dir)) {
-      continue
-    }
     let files = staleFiles(r.dir, r.maxAgeDays, EXTRA_FILE_CAP)
     const truncated = files.length > EXTRA_FILE_CAP || files.capped === true
     if (truncated) {
@@ -107,12 +106,32 @@ function collectExtras(roots) {
 
 const DENY_SEGMENTS = ['.git', 'memory', 'rules', 'commands', 'scripts', 'credentials', 'agents.md', 'settings.json']
 
-function denied(p) {
-  const segs = p.split(path.sep).map((s) => s.toLowerCase())
-  if (segs.some((s) => /^qoder-[^-]+-cwd$/.test(s))) {
-    return true
+function denied(p, reportSessions = false) {
+  const segs = path.resolve(p).toLowerCase().split(path.sep)
+  return segs.some((s, i) => DENY_SEGMENTS.includes(s) || /^qoder-.+-cwd$/.test(s) ||
+    (!reportSessions && s === 'projects' && /^\.qoder(?:-cn)?$/.test(segs[i - 1])))
+}
+
+function within(root, file) {
+  const relative = path.relative(root, file)
+  return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
+}
+
+// 归档目的可能尚未创建，按实际存在的上级目录识别 junction 别名。
+function physical(file) {
+  const absolute = path.resolve(file)
+  let ancestor = absolute
+  while (!fs.lstatSync(ancestor, { throwIfNoEntry: false })) {
+    const parent = path.dirname(ancestor)
+    if (parent === ancestor) throw new Error('无法定位目录：' + absolute)
+    ancestor = parent
   }
-  return segs.some((s) => DENY_SEGMENTS.includes(s))
+  return path.resolve(fs.realpathSync.native(ancestor), path.relative(ancestor, absolute))
+}
+
+function pathKey(file) {
+  const absolute = path.resolve(file)
+  return process.platform === 'win32' ? absolute.toLowerCase() : absolute
 }
 
 function freeBytes(dir) {
@@ -133,7 +152,7 @@ function dirBytes(dir, cap) {
     }
     for (const e of entries) {
       const full = path.join(cur, e.name)
-      if (denied(full)) {
+      if (denied(full, true)) {
         continue
       }
       if (e.isDirectory()) {
@@ -155,6 +174,17 @@ function dirBytes(dir, cap) {
 
 function staleFiles(dir, maxAgeDays, limit) {
   const out = []
+  const sessionDirs = new Set([...tier2Roots().map(r => r.dir), path.join(CLIENT_ROOT, 'projects')])
+  const protectedRoots = [...sessionDirs].filter(d => fs.existsSync(d)).map(physical)
+  const protectedKeys = new Set(protectedRoots.map(pathKey))
+  let root
+  try {
+    if (denied(dir) || !fs.lstatSync(dir).isDirectory()) return out
+    root = physical(dir)
+    if (denied(root) || protectedRoots.some(d => within(d, root))) return out
+  } catch {
+    return out
+  }
   const cutoff = Date.now() - maxAgeDays * DAY
   const stack = [dir]
   let visited = 0
@@ -175,20 +205,20 @@ function staleFiles(dir, maxAgeDays, limit) {
     }
     for (const e of entries) {
       const full = path.join(cur, e.name)
-      if (denied(full)) {
-        continue
-      }
+      const resolved = path.join(root, path.relative(dir, full))
+      if (denied(full) || (root !== dir && denied(resolved))) continue
       if (e.isDirectory()) {
-        stack.push(full)
+        if (!protectedKeys.has(pathKey(resolved))) stack.push(full)
         continue
       }
       if (!e.isFile()) {
         continue
       }
       try {
-        const st = fs.statSync(full)
-        if (st.mtimeMs < cutoff) {
-          out.push({ path: full, bytes: st.size, ageDays: Math.floor((Date.now() - st.mtimeMs) / DAY) })
+        const st = fs.lstatSync(full)
+        if (st.isFile() && st.mtimeMs < cutoff) {
+          out.push({ path: full, bytes: st.size, ageDays: Math.floor((Date.now() - st.mtimeMs) / DAY),
+            key: pathKey(resolved), snapshot: fileStamp(st) })
         }
       } catch (e) {
         /* 忽略 */
@@ -199,24 +229,25 @@ function staleFiles(dir, maxAgeDays, limit) {
 }
 
 function parse(argv) {
-  const o = { apply: false, json: false, check: false, verbose: false, simulate: null, roots: [],
-    archive: null, restore: null, purge: false, applyExtra: null, extraRoots: [] }
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]
-    if (a === '--apply') { o.apply = true }
-    else if (a === '--json') { o.json = true }
-    else if (a === '--read-only') { o.readOnly = true }
-    else if (a === '--check') { o.check = true }
-    else if (a === '--verbose') { o.verbose = true }
-    else if (a === '--purge') { o.purge = true }
-    else if (a === '--simulate-free') { o.simulate = Number(argv[++i]) }
-    else if (a === '--apply-extra') { o.applyExtra = String(argv[++i] || '').split(',').map((s) => s.trim()).filter(Boolean) }
-    else if (a === '--root') { o.roots.push(path.resolve(argv[++i])) }
-    else if (a === '--extra-root') { o.extraRoots.push(path.resolve(argv[++i])) }
-    else if (a === '--archive') { o.archive = path.resolve(argv[++i]) }
-    else if (a === '--restore') { o.restore = path.resolve(argv[++i]) }
+  // 拼错 --archive 或漏传 --root 的值，不能退化成对默认目录执行直删。
+  const flag = { type: 'boolean', default: false }
+  const value = { type: 'string' }
+  const roots = { type: 'string', multiple: true, default: [] }
+  const { values: opt } = parseArgs({ args: argv, options: {
+    apply: flag, json: flag, check: flag, verbose: flag, purge: flag, 'read-only': flag,
+    root: roots, 'extra-root': roots, archive: value, restore: value, 'simulate-free': value, 'apply-extra': value,
+  } })
+  for (const arg of Object.values(opt).flat()) {
+    if (typeof arg === 'string' && !arg.trim()) throw new Error('参数值不能为空')
   }
-  return o
+  const applyExtra = opt['apply-extra']?.split(',').map(s => s.trim()) ?? null
+  if (applyExtra?.includes('')) throw new Error('--apply-extra 需要有效的 id')
+  if (opt.purge && !opt.restore) throw new Error('--purge 必须与 --restore 同用')
+  const simulate = opt['simulate-free'] === undefined ? null : Number(opt['simulate-free'])
+  if (simulate !== null && (!Number.isFinite(simulate) || simulate < 0)) throw new Error('无效的 --simulate-free')
+  return { ...opt, readOnly: opt['read-only'], applyExtra, simulate,
+    archive: opt.archive && path.resolve(opt.archive), restore: opt.restore && path.resolve(opt.restore),
+    roots: opt.root.map(dir => path.resolve(dir)), extraRoots: opt['extra-root'].map(dir => path.resolve(dir)) }
 }
 
 /**
@@ -246,36 +277,62 @@ function suggestArchiveRoot(minFreeGb) {
   return cands.length ? path.join(cands[0].dir, 'qoder-archive') : null
 }
 
-function slug(p) {
-  return p.replace(/^[A-Za-z]:/, '').replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '') || 'root'
+function fileStamp(st) {
+  return [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs].join(':')
 }
 
-/**
- * 归档：复制 → **逐文件核字节** → 才删源；任何一步不过就把源留下并记失败。
- * 顺序不能反：先删后拷等于把"清理"做成"丢数据"。
- */
+function verifySource(file) {
+  const st = fs.lstatSync(file.path)
+  const actual = physical(file.path)
+  if (!st.isFile() || denied(file.path) || denied(actual) || st.size !== file.bytes ||
+      (file.key && file.key !== pathKey(actual)) || (file.snapshot && file.snapshot !== fileStamp(st))) {
+    throw new Error('扫描后源文件或路径已改变：' + file.path)
+  }
+  return st
+}
+
+function fileDigest(file, bytes) {
+  const st = fs.lstatSync(file)
+  if (!st.isFile() || st.size !== bytes) throw new Error('文件类型或字节数不符：' + file)
+  const hash = createHash('sha256')
+  const buffer = Buffer.allocUnsafe(128 * 1024)
+  const fd = fs.openSync(file, 'r')
+  try {
+    let count
+    while ((count = fs.readSync(fd, buffer)) > 0) hash.update(buffer.subarray(0, count))
+    if (fileStamp(st) !== fileStamp(fs.fstatSync(fd))) throw new Error('校验期间文件已变化：' + file)
+    return hash.digest('hex')
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+/** 每批和每项独占落点。按清单可回取之后才动源文件，避免低水位写清单失败时丢失映射。 */
 function archiveFiles(files, destBase) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-  const runDir = path.join(destBase, stamp)
+  fs.mkdirSync(destBase, { recursive: true })
+  const runDir = fs.mkdtempSync(path.join(destBase, stamp + '-'))
+  const manifestPath = path.join(runDir, 'manifest.json')
   const moved = []
   const failed = []
-  for (const f of files) {
-    const target = path.join(runDir, slug(f.group || path.dirname(f.path)), path.basename(f.path))
+  const sources = new Map()
+  for (const [index, f] of files.entries()) {
+    const target = path.join(runDir, String(index + 1), path.basename(f.path))
     try {
-      fs.mkdirSync(path.dirname(target), { recursive: true })
-      fs.copyFileSync(f.path, target)
-      if (fs.statSync(target).size !== f.bytes) {
-        throw new Error('落盘字节数与源不一致')
-      }
-      fs.rmSync(f.path, { force: true })
-      moved.push({ from: f.path, to: target, bytes: f.bytes, ageDays: f.ageDays,
-        mtime: new Date(Date.now() - (f.ageDays || 0) * DAY).toISOString() })
+      const st = verifySource(f)
+      fs.mkdirSync(path.dirname(target))
+      fs.copyFileSync(f.path, target, fs.constants.COPYFILE_EXCL)
+      const sha256 = fileDigest(target, f.bytes)
+      if (fileDigest(f.path, f.bytes) !== sha256) throw new Error('副本与源内容不一致')
+      moved.push({ from: f.path, to: target, bytes: f.bytes, sha256, ageDays: f.ageDays, mtime: st.mtime.toISOString() })
+      sources.set(f.path, { ...f, snapshot: fileStamp(st) })
     } catch (e) {
       failed.push({ from: f.path, error: e.message })
     }
   }
   if (moved.length) {
-    fs.writeFileSync(path.join(runDir, 'manifest.json'), JSON.stringify({ kind: 'qoder-disk-archive', schema: 1, moved, failed, at: new Date().toISOString() }, null, 2))
+    const manifest = { kind: 'qoder-disk-archive', schema: 1, moved, failed, at: new Date().toISOString() }
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), { flag: 'wx', flush: true })
     const bytes = moved.reduce((n, m) => n + m.bytes, 0)
     const lines = [
       `# 归档清单 ${stamp}`,
@@ -305,55 +362,112 @@ function archiveFiles(files, destBase) {
       '```',
       '',
     ]
-    fs.writeFileSync(path.join(runDir, 'INDEX.md'), lines.join('\n'))
+    fs.writeFileSync(path.join(runDir, 'INDEX.md'), lines.join('\n'), { flag: 'wx' })
+    for (const entry of moved) {
+      try {
+        if (fileDigest(entry.to, entry.bytes) !== entry.sha256) throw new Error('清单落盘后归档副本已变化')
+        verifySource(sources.get(entry.from))
+        fs.unlinkSync(entry.from)
+      } catch (err) {
+        entry.sourceRetained = true
+        failed.push({ from: entry.from, error: err.message })
+      }
+    }
+    if (moved.some(entry => entry.sourceRetained)) {
+      const tmp = manifestPath + '.tmp'
+      fs.writeFileSync(tmp, JSON.stringify(manifest, null, 2), { flag: 'wx', flush: true })
+      fs.renameSync(tmp, manifestPath)
+    }
   }
-  return { runDir, moved, failed }
+  return { runDir, moved: moved.filter(entry => !entry.sourceRetained), failed }
 }
 
-/** 清理归档副本前的边界校验：只允许清理本工具生成、且所有归档项都落在该目录内的清单。 */
-function archiveBoundary(manifestPath, m) {
-  const dir = path.resolve(path.dirname(manifestPath))
-  if (path.basename(manifestPath) !== 'manifest.json') return { ok: false, why: '清单文件名不是 manifest.json' }
-  if (m.kind !== undefined && m.kind !== 'qoder-disk-archive') return { ok: false, why: '清单标记不符' }
-  if (m.kind === undefined && !/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}$/.test(path.basename(dir))) return { ok: false, why: '旧清单所在目录不像归档目录' }
-  if (!Array.isArray(m.moved) || !m.moved.length) return { ok: false, why: '清单没有可核对的归档项' }
+/** 旧批次可能让多个同名文件共用一个落点，不能把剩下的一份当成所有原件。 */
+function validateManifest(manifestPath, m) {
+  const dir = path.dirname(manifestPath)
+  if (path.basename(manifestPath) !== 'manifest.json' || !fs.lstatSync(manifestPath).isFile()) throw new Error('清单文件无效')
+  if (m.kind !== undefined && m.kind !== 'qoder-disk-archive') throw new Error('清单标记不符')
+  if (m.kind === undefined && !/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}$/.test(path.basename(dir))) throw new Error('旧清单所在目录不像归档目录')
+  if (!Array.isArray(m.moved) || !m.moved.length) throw new Error('清单没有可核对的归档项')
+  const root = physical(dir)
+  const sources = new Set()
+  const copies = new Set([pathKey(path.join(root, 'manifest.json')), pathKey(path.join(root, 'INDEX.md'))])
   for (const e of m.moved) {
-    const fromAbsolute = typeof e?.from === 'string' && (path.win32.isAbsolute(e.from) || path.posix.isAbsolute(e.from))
-    if (!fromAbsolute || typeof e.to !== 'string' || !Number.isFinite(e.bytes) || e.bytes < 0) return { ok: false, why: '清单条目字段无效' }
-    const to = path.resolve(e.to)
-    if (to !== dir && !to.startsWith(dir + path.sep)) return { ok: false, why: '归档路径不在清单目录内' }
+    if (!path.isAbsolute(e.from) || !path.isAbsolute(e.to) || !Number.isSafeInteger(e.bytes) || e.bytes < 0) {
+      throw new Error('清单条目字段无效')
+    }
+    const from = physical(e.from)
+    const to = physical(e.to)
+    if (!within(dir, e.to) || !within(root, to) || within(root, from) || denied(from) || denied(e.from)) {
+      throw new Error('归档路径或回取目标超出允许范围')
+    }
+    if (sources.has(pathKey(from)) || copies.has(pathKey(to))) throw new Error('清单含重复或冲突的文件路径')
+    sources.add(pathKey(from))
+    copies.add(pathKey(to))
   }
-  return { ok: true }
 }
 
-/** 回取：复制回原路径，**默认不动归档副本**（回取往往正因为还要用）。 */
+// 只清理清单拥有的文件和空目录，保留用户另外放入的文件。
+function purgeCopies(manifestPath, entries) {
+  const dir = path.dirname(manifestPath)
+  const dirs = new Set([dir])
+  for (const e of entries) {
+    if (fileDigest(e.from, e.bytes) !== e.sha256 || fileDigest(e.to, e.bytes) !== e.sha256) {
+      throw new Error('清理前文件已变化，保留归档')
+    }
+  }
+  for (const e of entries) {
+    fs.unlinkSync(e.to)
+    for (let parent = path.dirname(path.resolve(e.to)); !dirs.has(parent) && within(dir, parent); parent = path.dirname(parent)) {
+      dirs.add(parent)
+    }
+  }
+  const index = path.join(dir, 'INDEX.md')
+  if (fs.lstatSync(index, { throwIfNoEntry: false })?.isFile() && fs.readFileSync(index, 'utf8').startsWith('# 归档清单 ')) {
+    fs.unlinkSync(index)
+  }
+  fs.unlinkSync(manifestPath)
+  for (const folder of [...dirs].sort((a, b) => b.length - a.length)) {
+    if (!fs.readdirSync(folder).length) fs.rmdirSync(folder)
+  }
+}
+
 function restoreFiles(manifestPath, purge) {
+  manifestPath = path.resolve(manifestPath)
   const m = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
-  const boundary = archiveBoundary(manifestPath, m)
-  if (purge && !boundary.ok) throw new Error('拒绝清理：' + boundary.why)
+  validateManifest(manifestPath, m)
   const restored = []
   const failed = []
-  for (const e of (m.moved || [])) {
+  for (const e of m.moved) {
     try {
-      fs.mkdirSync(path.dirname(e.from), { recursive: true })
-      fs.copyFileSync(e.to, e.from)
-      if (fs.statSync(e.from).size !== e.bytes) {
-        throw new Error('回写字节数与归档不一致')
+      const digest = fileDigest(e.to, e.bytes)
+      if (e.sha256 !== undefined && digest !== e.sha256) throw new Error('归档副本摘要不符')
+      e.sha256 = digest // 兼容只有字节数的旧清单，清理前再核对本次实际回取内容。
+      if (!fs.existsSync(e.from)) {
+        fs.mkdirSync(path.dirname(e.from), { recursive: true })
+        fs.copyFileSync(e.to, e.from, fs.constants.COPYFILE_EXCL)
       }
+      if (fileDigest(e.from, e.bytes) !== digest) throw new Error('目标文件与归档不同，保留两份：' + e.from)
       restored.push(e.from)
     } catch (err) {
       failed.push({ to: e.to, error: err.message })
     }
   }
   if (purge && failed.length) throw new Error('有 ' + failed.length + ' 个文件未回取成功，拒绝清理归档副本')
-  if (purge && restored.length) {
-    fs.rmSync(path.dirname(manifestPath), { recursive: true, force: true })
-  }
+  if (purge) purgeCopies(manifestPath, m.moved)
   return { restored, failed }
 }
 
 function main(argv) {
-  const opt = parse(argv)
+  try {
+    return execute(parse(argv))
+  } catch (err) {
+    process.stderr.write('disk-sweeper: ' + err.message + '\n')
+    return 2
+  }
+}
+
+function execute(opt) {
   if (opt.readOnly && (opt.apply || opt.restore || opt.applyExtra || opt.purge || opt.archive)) {
     console.error('--read-only cannot be combined with write operations')
     return 2
@@ -370,7 +484,7 @@ function main(argv) {
     for (const f of r.failed.slice(0, 5)) {
       process.stdout.write(`  ${f.to}：${f.error}\n`)
     }
-    return r.failed.length ? 1 : 0
+    return r.failed.length ? 2 : 0
   }
   const probe = opt.roots.length ? opt.roots[0] : os.homedir()
   let free
@@ -389,20 +503,19 @@ function main(argv) {
   }
 
   const t1 = []
-  for (const r of (opt.roots.length ? opt.roots.map((d) => ({ dir: d, maxAgeDays: 30, what: '显式指定' })) : tier1Roots())) {
-    if (!fs.existsSync(r.dir) || denied(r.dir)) {
-      continue
-    }
+  const seen = new Set()
+  const roots = opt.roots.length ? opt.roots.map(dir => ({ dir, maxAgeDays: 30, what: '显式指定' })) : tier1Roots()
+  for (const r of roots) {
     for (const f of staleFiles(r.dir, r.maxAgeDays)) {
+      if (seen.has(f.key)) continue
+      seen.add(f.key)
       t1.push({ ...f, group: r.dir, what: r.what })
     }
   }
   const t1Bytes = t1.reduce((n, f) => n + f.bytes, 0)
   const t2 = []
   for (const r of tier2Roots()) {
-    if (!fs.existsSync(r.dir) || denied(r.dir)) {
-      continue
-    }
+    if (!fs.existsSync(r.dir) || denied(r.dir, true)) continue
     const bytes = dirBytes(r.dir, free * 2)
     if (bytes > 100 * 1024 * 1024) {
       t2.push({ dir: r.dir, bytes, what: r.what })
@@ -425,44 +538,43 @@ function main(argv) {
   let extraDeleted = 0
 
   // 一档只在低水位时动；三档要**逐条点名**才动（点名本身就是用户已经答过第二问）
-  const targets = []
+  const targets = new Map()
+  const selectedRoots = new Set()
+  const extraFiles = new Set()
   if (opt.apply && level !== 'ok') {
-    targets.push(...t1)
+    for (const f of t1) targets.set(f.key, f)
+    for (const r of roots) selectedRoots.add(r.dir)
   }
   if (opt.applyExtra !== null) {
-    if (!opt.apply) {
-      process.stderr.write('disk-sweeper: --apply-extra 必须与 --apply 同时给出（避免只打了 id 就误删）\n')
-      return 2
-    }
-    const known = new Map(extras.map((e) => [e.id, e]))
-    const unknown = opt.applyExtra.filter((id) => !known.has(id))
-    if (unknown.length) {
-      process.stderr.write(`disk-sweeper: 三档 id 不存在或本轮没有可清理内容：${unknown.join(', ')}（可点名清单见报告"三档"段）\n`)
-      return 2
-    }
+    if (!opt.apply) throw new Error('--apply-extra 必须与 --apply 同时给出')
     for (const id of new Set(opt.applyExtra)) {
-      extraDeleted += known.get(id).count
-      targets.push(...known.get(id).files.map((f) => ({ ...f, group: id })))
+      const entries = extras.filter(e => e.id === id)
+      if (entries.length !== 1) throw new Error('三档 id 重复、不存在或本轮没有可清理内容：' + id)
+      selectedRoots.add(entries[0].dir)
+      for (const f of entries[0].files) {
+        targets.set(f.key, f)
+        extraFiles.add(f.path)
+      }
     }
   }
-  if (targets.length) {
-    if (opt.archive) {
-      // 归档到别处再删源：清单留着，日后能整批取回
-      if (denied(opt.archive) || targets.some((f) => f.group && opt.archive.startsWith(f.group + path.sep))) {
-        process.stderr.write('disk-sweeper: 归档目标落在被清理范围内或被否决名单里，拒绝执行\n')
-        return 2
-      }
-      archived = archiveFiles(targets, opt.archive)
-      deleted = archived.moved.length
-      failed = archived.failed.length
-    } else {
-      for (const f of targets) {
-        try {
-          fs.rmSync(f.path, { force: true })
-          deleted += 1
-        } catch (e) {
-          failed += 1
-        }
+  if (targets.size && opt.archive) {
+    const dest = physical(opt.archive)
+    if (denied(opt.archive) || denied(dest) || [...selectedRoots].some(dir => within(dir, opt.archive) || within(physical(dir), dest))) {
+      throw new Error('归档目标落在被清理范围内或被否决名单里，拒绝执行')
+    }
+    archived = archiveFiles([...targets.values()], opt.archive)
+    deleted = archived.moved.length
+    failed = archived.failed.length
+    extraDeleted = archived.moved.filter(entry => extraFiles.has(entry.from)).length
+  } else {
+    for (const f of targets.values()) {
+      try {
+        verifySource(f)
+        fs.unlinkSync(f.path)
+        deleted++
+        if (extraFiles.has(f.path)) extraDeleted++
+      } catch {
+        failed++
       }
     }
   }
