@@ -123,3 +123,57 @@ test('DOCX validation rejects mismatched XML tags', async t => {
   await writeDocx(file, '<w:p><w:r></w:p>');
   run('docx-surgery.js', ['validate', file], 1);
 });
+
+async function documentXml(file) {
+  const zip = await require('jszip').loadAsync(fs.readFileSync(file));
+  return zip.file('word/document.xml').async('string');
+}
+
+test('chapter breaks apply to later top-level headings in all themes', async t => {
+  const file = fixture(t);
+  fs.writeFileSync(file('brief.md'), '# Alpha\n## Beta\n# Gamma');
+  for (const name of ['business', 'minimal', 'gongwen']) {
+    run('office-styles.js', ['render', '--md', file('brief.md'), '--theme', name, '--chapter-break', '-o', file('brief.docx')]);
+    const xml = await documentXml(file('brief.docx'));
+    const headings = xml.match(/<w:p>[^]*?<\/w:p>/g).filter(p => /Alpha|Beta|Gamma/.test(p));
+    assert.deepEqual(headings.map(p => p.includes('<w:pageBreakBefore/>')), [false, false, true], name);
+  }
+});
+
+test('numbered headings increment, reset per parent and preserve title digits', t => {
+  const file = fixture(t);
+  fs.writeFileSync(file('brief.md'), '# 一、甲\n## 组\n### 1. 项\n### 2. 项\n## 组\n# 二、乙\n## 组\n# 3.14 方案');
+  run('office-styles.js', ['render', '--md', file('brief.md'), '--theme', 'gongwen', '--no-toc', '-o', file('brief.docx')]);
+  const text = JSON.parse(run('office.js', ['read-docx', file('brief.docx'), '--json'])).map(b => b.text);
+  assert.deepEqual(text, ['一、甲', '（一）组', '1.项', '2.项', '（二）组', '二、乙', '（一）组', '三、3.14 方案']);
+});
+
+test('Markdown paths are relative to the source and images retain aspect ratio in both renderers', async t => {
+  const file = fixture(t);
+  const { Jimp } = require('jimp');
+  await new Jimp({ width: 80, height: 20, color: 0x111122ff }).write(file('wide.png'));
+  fs.writeFileSync(file('brief.md'), '![banner](wide.png "40")');
+  for (const [script, command] of [['office-styles.js', 'render'], ['office.js', 'write-docx']]) {
+    run(script, [command, '--md', file('brief.md'), '-o', file('brief.docx')]);
+    const xml = await documentXml(file('brief.docx'));
+    const dims = xml.match(/<wp:extent cx="(\d+)" cy="(\d+)"/);
+    assert.ok(dims, script);
+    assert.deepEqual(dims.slice(1).map(Number), [40 * 9525, 10 * 9525], script);
+  }
+});
+
+test('custom themes retain zero spacing and validate every heading and margin', async t => {
+  const file = fixture(t);
+  fs.writeFileSync(file('brief.md'), '# First\n## Second');
+  const args = ['render', '--md', file('brief.md'), '--theme-json', file('theme.json'), '-o', file('report.docx')];
+  fs.writeFileSync(file('theme.json'), JSON.stringify({ headings: [{}, { before: 0, after: 0 }] }));
+  run('office-styles.js', args);
+  const xml = await documentXml(file('report.docx'));
+  const second = xml.match(/<w:p>[^]*?<\/w:p>/g).find(p => p.includes('Second'));
+  assert.match(second, /w:before="0"/);
+  assert.match(second, /w:after="0"/);
+  for (const theme of [{ headings: [{}, { size: -1 }] }, { margin: { right: -1 } }, { headings: [] }, { body: null }]) {
+    fs.writeFileSync(file('theme.json'), JSON.stringify(theme));
+    run('office-styles.js', args, 2);
+  }
+});

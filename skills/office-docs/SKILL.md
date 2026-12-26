@@ -118,7 +118,7 @@ node scripts/office.js set-xlsx 报表.xlsx 数据 B2 99
 node scripts/office.js write-docx --md 周报.md -o 周报.docx
 ```
 
-粗体、链接和代码块按普通文本写入。
+图片相对路径先按 Markdown 所在目录解析，再尝试命令工作目录。粗体、链接和代码块按普通文本写入。
 
 ## 改既有 DOCX
 

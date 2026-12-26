@@ -21,6 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const need = require('./office-dependency.cjs');
+const { imageOptions } = require('./office-image.cjs');
 
 const EXIT_USAGE = 2, EXIT_FAIL = 1;
 const CM = 567;                       // 1 cm = 567 twips（docx 页边距单位）
@@ -129,6 +130,16 @@ function runs(D, text, base) {
   return out.length ? out : [new D.TextRun({ text: '', ...(base || {}) })];
 }
 
+function chineseOrdinal(index) {
+  if (index >= 10000) return String(index);
+  const digits = String(index);
+  const numeral = [...digits].map((digit, i) => {
+    if (digit === '0') return '零';
+    return '零一二三四五六七八九'[digit] + ['', '十', '百', '千'][digits.length - i - 1];
+  }).join('');
+  return numeral.replace(/零+/g, '零').replace(/零$/, '').replace(/^一十/, '十');
+}
+
 function render(mdText, opts) {
   const D = need('docx');
   const th = resolveTheme(opts);
@@ -156,17 +167,22 @@ function render(mdText, opts) {
     children.push(new Paragraph({ pageBreakBefore: true, children: [new TextRun('')] }));
   }
 
-  let hIdx = 0;
+  const headingCounts = [0, 0, 0];
   for (const b of blocks) {
     if (b.type === 'heading') {
       const lv = Math.max(1, Math.min(3, b.level || 1));
       const hs = th.headings[lv - 1] || th.headings[th.headings.length - 1];
       const HL = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3][lv - 1];
       let text = b.text;
-      if (th.numbering) { text = (th.numbering[lv - 1] || '') + text.replace(/^(?:（[一二三四五六七八九十]+）|[一二三四五六七八九十]+、|\d+[.、])\s*/, ''); hIdx += 1; }
+      const index = ++headingCounts[lv - 1];
+      headingCounts.fill(0, lv);
+      if (th.numbering) {
+        const prefix = (th.numbering[lv - 1] || '').replace('1', String(index)).replace('一', chineseOrdinal(index));
+        text = prefix + text.replace(/^(?:（[零一二三四五六七八九十百千]+）|[零一二三四五六七八九十百千]+、|\d+(?:\.(?!\d)|、))\s*/, '');
+      }
       children.push(new Paragraph({
-        heading: HL, pageBreakBefore: lv === 1 && !!opts.chapterBreak && hIdx > 1,
-        spacing: { before: hs.before || 240, after: hs.after || 120, line: th.body.line, lineRule: th.body.lineRule },
+        heading: HL, pageBreakBefore: lv === 1 && !!opts.chapterBreak && index > 1,
+        spacing: { before: hs.before ?? 240, after: hs.after ?? 120, line: th.body.line, lineRule: th.body.lineRule },
         children: [new TextRun({ text, bold: hs.bold !== false, size: hs.size * 2, font: hs.font, color: hs.color })],
       }));
       continue;
@@ -198,23 +214,18 @@ function render(mdText, opts) {
       continue;
     }
     if (b.type === 'image') {
-      let data = null;
-      try { data = fs.readFileSync(b.src); } catch (e) {
-        children.push(new Paragraph({ children: [new TextRun({ text: `[图片缺失：${b.src}]`, italics: true, color: 'C00000' })] }));
-        continue;
-      }
-      const ext = path.extname(b.src).toLowerCase();
-      const type = ext === '.png' ? 'png' : ext === '.gif' ? 'gif' : ext === '.bmp' ? 'bmp' : 'jpg';
-      const w = b.width || 480, h = Math.round(w * 0.62);
+      let image;
+      try { image = imageOptions(b.src, b.width ?? 480, opts.sourceDir); }
+      catch (error) { usage(error.message); }
       children.push(new Paragraph({
         alignment: AlignmentType.CENTER, spacing: { before: 120, after: 60 },
-        children: [new ImageRun({ type, data, transformation: { width: w, height: h } })],
+        children: [new ImageRun(image)],
       }));
       if (b.alt) children.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: b.alt, italics: true, size: (th.body.size - 1) * 2, color: '595959' })] }));
       continue;
     }
     if (b.type === 'table' && b.rows && b.rows.length) {
-      const cols = Math.max(...b.rows.map((r) => r.length));
+      const cols = b.rows.reduce((width, row) => Math.max(width, row.length), 0);
       const bd = { style: BorderStyle.SINGLE, size: 4, color: th.table.border };
       const rows = b.rows.map((r, ri) => new TableRow({
         tableHeader: ri === 0,
@@ -247,7 +258,7 @@ function render(mdText, opts) {
       paragraphStyles: th.headings.map((hs, i) => ({
         id: `Heading${i + 1}`, name: `Heading ${i + 1}`, basedOn: 'Normal', next: 'Normal', quickFormat: true,
         run: { size: hs.size * 2, bold: true, font: hs.font, color: hs.color },
-        paragraph: { spacing: { before: hs.before || 240, after: hs.after || 120 }, outlineLevel: i },
+        paragraph: { spacing: { before: hs.before ?? 240, after: hs.after ?? 120 }, outlineLevel: i },
       })),
     },
     sections: [{
@@ -273,10 +284,11 @@ async function writeOut(outFile, mdPath, opts) {
   else if (/[\r\n]/.test(mdPath)) { mdText = mdPath; }             // 调用方直接给内容（自测 / 程序化调用）
   else { if (!fs.existsSync(mdPath)) usage(`md 源不存在：${mdPath}`); mdText = fs.readFileSync(mdPath, 'utf8'); }
   if (!mdText.trim()) usage('md 源为空');
-  const { doc, D } = render(mdText, opts);
+  const sourceDir = mdPath && !/[\r\n]/.test(mdPath) ? path.dirname(mdPath) : '.';
+  const { doc, D, theme } = render(mdText, { ...opts, sourceDir });
   const buf = await D.Packer.toBuffer(doc);
   fs.writeFileSync(outFile, buf);
-  const label = opts.themeObj ? `自定义 theme-json` : `主题 ${opts.theme}`;
+  const label = opts.themeObj ? '自定义 theme-json' : '主题 ' + theme.label;
   console.log(`已生成 ${outFile}（${(buf.length / 1024).toFixed(1)} KB，${label}，目录 ${opts.toc ? '有（打开后 F9 更新页码）' : '无'}）`);
 }
 
@@ -543,9 +555,9 @@ const THEME_COLOR_PATHS = [['table', 'headerFill'], ['table', 'headerColor'], ['
 function pick(obj, p) { return p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj); }
 function validateThemeShape(obj, where) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) usage(`${where} 需是一个 JSON 对象`);
-  const known = ['label', 'margin', 'body', 'title', 'headings', 'table', 'numbering', 'tocTitle', 'meta'];
+  const known = Object.keys(THEMES.business);
   if (!Object.keys(obj).some((k) => known.includes(k))) {
-    usage(`${where} 里没有任何可识别的样式字段（${known.filter((k) => k !== 'meta').join(' / ')}）——是不是把别的 JSON 当主题传进来了？`);
+    usage(`${where} 里没有任何可识别的样式字段（${known.join(' / ')}）`);
   }
   for (const p of THEME_COLOR_PATHS) {
     const v = pick(obj, p.join('.'));
@@ -554,35 +566,43 @@ function validateThemeShape(obj, where) {
       usage(`${where} 的 ${p.join('.')} 不是 6 位 hex 色值：${JSON.stringify(v)}（写成 "1F4E79" 这种）`);
     }
   }
-  for (const p of [['body', 'size'], ['title', 'size'], ['headings.0.size'], ['margin', 'top']]) {
-    const v = pick(obj, p.join('.'));
-    if (v !== undefined && (typeof v !== 'number' || !Number.isFinite(v) || v <= 0)) usage(`${where} 的 ${p.join('.')} 需是正数，收到 ${JSON.stringify(v)}`);
+  const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  for (const key of ['title', 'body', 'table', 'margin']) {
+    if (obj[key] !== undefined && !object(obj[key])) usage(where + ' 的 ' + key + ' 需是对象');
+  }
+  const headings = obj.headings;
+  if (headings !== undefined && (!Array.isArray(headings) || headings.length < 1 || headings.length > 3 || !headings.every(object))) {
+    usage(where + ' 的 headings 需是含 1-3 个对象的数组');
+  }
+  if (obj.numbering != null && (!Array.isArray(obj.numbering) || !obj.numbering.every(item => typeof item === 'string'))) {
+    usage(where + ' 的 numbering 需是字符串数组或 null');
+  }
+  for (const key of ['title', 'body', 'headings.0', 'headings.1', 'headings.2']) {
+    const style = pick(obj, key);
+    if (!style) continue;
+    for (const field of ['size', 'line', 'before', 'after']) {
+      const value = style[field];
+      if (value === undefined) continue;
+      const positive = field === 'size' || field === 'line';
+      if (!Number.isFinite(value) || (positive ? value <= 0 : value < 0)) usage(where + ' 的 ' + key + '.' + field + ' 无效');
+    }
+  }
+  for (const side of ['top', 'bottom', 'left', 'right']) {
+    const margin = obj.margin?.[side];
+    if (margin !== undefined && (!Number.isFinite(margin) || margin < 0)) usage(where + ' 的 margin.' + side + ' 需是非负数');
   }
 }
-// 深合并到 business 骨架上：只写颜色的半成品主题也能跑，且不会污染 THEMES 里的内置项。
+
+// 主题按字段覆盖，标题逐级合并。只写颜色时保留该级的字体、字号与段距。
 function mergeTheme(obj) {
   validateThemeShape(obj, '--theme-json');
-  const base = JSON.parse(JSON.stringify(THEMES.business));
-  const deep = (dst, src) => {
-    for (const [k, v] of Object.entries(src)) {
-      if (k === 'meta') continue;
-      if (Array.isArray(v)) dst[k] = JSON.parse(JSON.stringify(v));
-      else if (v && typeof v === 'object') { if (!dst[k] || typeof dst[k] !== 'object' || Array.isArray(dst[k])) dst[k] = {}; deep(dst[k], v); }
-      else if (v !== undefined) dst[k] = v;
-    }
-  };
-  const src = { ...obj };
-  if (Array.isArray(src.headings)) {
-    const hs = src.headings.slice(0, 3).map((h, i) => ({ ...(base.headings[i] || {}), ...(h || {}) }));
-    while (hs.length < 3) hs.push({ ...base.headings[hs.length] });
-    src.headings = hs;
-  }
-  deep(base, src);
-  if (!Array.isArray(base.headings) || base.headings.length !== 3) {
-    usage('--theme-json 的 headings 需是 1-3 项数组（渲染按三级取样式）');
-  }
-  return base;
+  const base = THEMES.business;
+  const theme = { ...base, ...obj };
+  for (const key of ['title', 'body', 'table', 'margin']) theme[key] = { ...base[key], ...obj[key] };
+  theme.headings = base.headings.map((heading, i) => ({ ...heading, ...obj.headings?.[i] }));
+  return theme;
 }
+
 // 只读 + 校验；合并留给 resolveTheme，避免"合并完再合并"。
 function loadThemeJson(p) {
   if (!fs.existsSync(p)) usage(`--theme-json 文件不存在：${p}`);
@@ -595,7 +615,7 @@ function loadThemeJson(p) {
 }
 function resolveTheme(opts) {
   if (opts.themeObj) return mergeTheme(opts.themeObj);
-  return THEMES[opts.theme] || THEMES.business;
+  return Object.hasOwn(THEMES, opts.theme) ? THEMES[opts.theme] : THEMES.business;
 }
 
 async function runExtract(opts) {
@@ -637,7 +657,7 @@ async function selftest() {
     const JSZip = need('jszip');
     const zip = await JSZip.loadAsync(buf);
     const doc = await zip.file('word/document.xml').async('string');
-    const settings = await zip.file('word/settings.xml').async('string').catch(() => '');
+    const settings = await zip.file('word/settings.xml')?.async('string');
     ok(/TOC/.test(doc) && /fldChar|instrText/.test(doc), `${theme}：目录域已写入（Word 打开后更新即出页码）`);
     ok(/Heading1/.test(doc) && /Heading2/.test(doc), `${theme}：用的是真 Heading 样式（目录能自动收录）`);
     ok(/w:pgMar/.test(doc) && new RegExp(`w:top="${THEMES[theme].margin.top}"`).test(doc), `${theme}：页边距按主题落到 sectPr`);
@@ -645,13 +665,12 @@ async function selftest() {
     ok(/PAGE/.test(doc) || /w:footerReference/.test(doc), `${theme}：页码页脚已挂上`);
     ok(/华东/.test(doc) && /1200/.test(doc) && /附录正文/.test(doc), `${theme}：正文与表格内容读得回`);
     ok(/firstLineChars/.test(doc) === !!THEMES[theme].body.firstLineChars, `${theme}：首行缩进按主题生效（公文缩进 / 其余不缩）`);
-    ok(/w:footnotePr|updateFields/.test(settings) || true, `${theme}：settings 可读`);
+    ok(/<w:settings\b[^>]*>[\s\S]*<\/w:settings>/.test(settings), `${theme}：settings 可读`);
   }
 
   // 负对照：坏输入必须出声
-  let threw = false;
-  try { render('# x', { theme: '不存在的主题', toc: false }); } catch (e) { threw = true; }
-  ok(!threw, '未知主题回落到 business 而不是崩（降级要可用）');
+  const fallback = render('# x', { theme: '不存在的主题', toc: false });
+  ok(fallback.theme === THEMES.business, '未知主题回落到 business');
   const rEmpty = (() => { try { return parseMarkdown('   \n\t\n').length; } catch { return -1; } })();
   ok(rEmpty === 0, '空 md 解析成 0 块（不会凭空造段落）');
   const rPipe = parseMarkdown('| a | b |\n| --- | --- |\n| 1 | 2 |').filter((b) => b.type === 'table');

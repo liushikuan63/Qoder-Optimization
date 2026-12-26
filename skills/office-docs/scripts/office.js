@@ -18,6 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const need = require('./office-dependency.cjs');
+const { imgDims, imageOptions } = require('./office-image.cjs');
 
 const EXIT_USAGE = 2, EXIT_FAIL = 1;
 const NUM_REF = 'office-num';   // docx 有序列表引用的编号定义名
@@ -118,38 +119,6 @@ function parseCsv(text) {
   }
   return rows;
 }
-
-// 从 PNG / JPEG 文件头读像素尺寸（md 插图按原尺寸用）；读不出返回 null
-function imgDims(file) {
-  const b = fs.readFileSync(file);
-  if (b.length > 24 && b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG') {
-    return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
-  }
-  if (b.length > 4 && b[0] === 0xFF && b[1] === 0xD8) {   // JPEG：扫描 SOF 段
-    let i = 2;
-    while (i + 9 < b.length) {
-      if (b[i] !== 0xFF) { i++; continue; }
-      const marker = b[i + 1];
-      if (marker >= 0xC0 && marker <= 0xCF && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
-        return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
-      }
-      i += 2 + b.readUInt16BE(i + 2);
-    }
-  }
-  return null;
-}
-
-// 图片尺寸：宽超过上限就等比缩小（避免一页塞不下）；读不出尺寸时给保守默认值
-function fitImage(file, maxW) {
-  const lim = maxW || 600;
-  const d = imgDims(file);
-  if (!d || !d.w || !d.h) return { width: lim, height: Math.round(lim * 0.6) };
-  if (d.w <= lim) return { width: d.w, height: d.h };
-  const k = lim / d.w;
-  return { width: Math.round(d.w * k), height: Math.round(d.h * k) };
-}
-
-const IMG_TYPES = { '.png': 'png', '.jpg': 'jpg', '.jpeg': 'jpg', '.gif': 'gif', '.bmp': 'bmp' };
 
 // 读 Office 文件前的 zip 头预检。不查这一下，JSZip 会抛一句看不懂的
 // "Can't find end of central directory"，排查成本高（2026-09-23 实遇：企业安全软件会把
@@ -422,21 +391,21 @@ async function writeDocxMd(mdPath, outFile) {
   else { console.error(`文件不存在: ${mdPath}`); process.exit(EXIT_USAGE); }
   const blocks = mdToBlocks(md);
   if (blocks.length === 0) { console.error('Markdown 内容为空（只有空行？）'); process.exit(EXIT_USAGE); }
-  await renderDocx(blocks, null, outFile);
+  await renderDocx(blocks, null, outFile, path.dirname(mdPath));
 }
 
-async function renderDocx(blocks, title, outFile) {
+async function renderDocx(blocks, title, outFile, sourceDir) {
   const D = need('docx');
   const { Document, Packer, Paragraph, HeadingLevel, Table, TableRow, TableCell, TextRun, AlignmentType, WidthType, ImageRun, PageBreak } = D;
 
   const children = blocks.map((b) => {
     if (b.type === 'image') {
-      if (!fs.existsSync(b.path)) { console.error(`图片不存在: ${b.path}`); process.exit(EXIT_USAGE); }
-      const ext = IMG_TYPES[path.extname(b.path).toLowerCase()];
-      if (!ext) { console.error(`不支持的图片格式（支持 png / jpg / gif / bmp）: ${b.path}`); process.exit(EXIT_USAGE); }
+      let image;
+      try { image = imageOptions(b.path, b.width ?? 600, sourceDir); }
+      catch (error) { usage(error.message); }
       return new Paragraph({
         alignment: AlignmentType.CENTER,
-        children: [new ImageRun({ data: fs.readFileSync(b.path), transformation: fitImage(b.path, b.width || 600), type: ext })],
+        children: [new ImageRun(image)],
       });
     }
     if (b.type === 'pagebreak') return new Paragraph({ children: [new PageBreak()] });
@@ -655,7 +624,8 @@ async function selftest() {
 
   const png = path.join(tmp, 'dot.png');
   fs.writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
-  ok(imgDims(png) && imgDims(png).w === 1 && imgDims(png).h === 1, `imgDims 读 PNG 尺寸（实得 ${JSON.stringify(imgDims(png))}）`);
+  const size = imgDims(fs.readFileSync(png));
+  ok(size?.w === 1 && size?.h === 1, `imgDims 读 PNG 尺寸（实得 ${JSON.stringify(size)}）`);
   const styleSpecP = path.join(tmp, 's.json');
   const styleDocx = path.join(tmp, 's.docx');
   fs.writeFileSync(styleSpecP, JSON.stringify({ blocks: [
