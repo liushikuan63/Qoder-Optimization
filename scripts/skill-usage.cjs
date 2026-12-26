@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { clientRoot } = require('./client-root.js');
 const { CORE, RESIDENT_FILE, readResident } = require('./tier-skills.cjs');
+const { fileSnapshot, replaceFiles } = require('./skill-metadata.cjs');
 
 const LOG_FILE = 'skills-usage.jsonl';
 const DAY = 86400000;
@@ -67,38 +68,53 @@ function parseArgs(argv) {
 function usageFile(root) { return path.join(root, LOG_FILE); }
 
 function appendUsage(file, skill, source, nowMs = Date.now(), dedupeMinutes = DEDUPE_MINUTES) {
-  const stat = fs.existsSync(file) ? fs.lstatSync(file) : null;
-  if (stat && (!stat.isFile() || stat.isSymbolicLink())) throw new Error('使用记录不是普通文件：' + file);
-  if (stat) {
-    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).slice(-50);
-    for (const line of lines.reverse()) {
-      let item;
-      try { item = JSON.parse(line); } catch { continue; }
-      if (item && item.skill === skill && item.source === source && Number.isFinite(Date.parse(item.ts))
-        && nowMs - Date.parse(item.ts) >= 0 && nowMs - Date.parse(item.ts) < dedupeMinutes * 60000) return false;
-    }
+  const data = readLog(file);
+  for (const { entry } of usageRows(data)) {
+    if (entry && entry.skill === skill && entry.source === source
+      && nowMs >= entry.ms && nowMs - entry.ms < dedupeMinutes * 60000) return false;
   }
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.appendFileSync(file, JSON.stringify({ ts: new Date(nowMs).toISOString(), skill, source }) + '\n', { mode: 0o600 });
+  const separator = data.length && data.at(-1) !== 10 ? '\n' : '';
+  const row = JSON.stringify({ ts: new Date(nowMs).toISOString(), skill, source });
+  fs.appendFileSync(file, separator + row + '\n', { mode: 0o600 });
   return true;
 }
 
-function readUsage(file) {
-  if (!fs.existsSync(file)) return { entries: [], invalid: 0 };
-  const stat = fs.lstatSync(file);
+function readLog(file) {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return Buffer.alloc(0);
   if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('使用记录不是普通文件：' + file);
+  return fs.readFileSync(file);
+}
+
+function parseUsage(line) {
+  let item;
+  try { item = JSON.parse(line); } catch { return null; }
+  const ms = item && Date.parse(item.ts);
+  if (!item || typeof item.skill !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(item.skill)
+    || typeof item.source !== 'string' || !/^[a-z][a-z0-9-]*$/.test(item.source) || !Number.isFinite(ms)) return null;
+  return { ts: new Date(ms).toISOString(), ms, skill: item.skill, source: item.source };
+}
+
+// Only a valid expired line can be removed. Keep unknown fields, malformed
+// records and line endings byte-for-byte so later readers can recover them.
+function* usageRows(data) {
+  let start = 0;
+  while (start < data.length) {
+    const newline = data.indexOf(10, start);
+    const bytes = data.subarray(start, newline < 0 ? data.length : newline + 1);
+    const line = bytes.toString('utf8').trim();
+    yield { bytes, entry: line ? parseUsage(line) : undefined };
+    start += bytes.length;
+  }
+}
+
+function readUsage(file) {
   const entries = [];
   let invalid = 0;
-  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    let item;
-    try { item = JSON.parse(line); } catch { invalid++; continue; }
-    const ms = item && Date.parse(item.ts);
-    if (!item || typeof item.skill !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(item.skill)
-      || typeof item.source !== 'string' || !/^[a-z][a-z0-9-]*$/.test(item.source) || !Number.isFinite(ms)) {
-      invalid++; continue;
-    }
-    entries.push({ ts: new Date(ms).toISOString(), ms, skill: item.skill, source: item.source });
+  for (const { entry } of usageRows(readLog(file))) {
+    if (entry) entries.push(entry);
+    else if (entry === null) invalid++;
   }
   return { entries, invalid };
 }
@@ -194,21 +210,16 @@ function cmdSuggest(options, nowMs) {
 function cmdPrune(options, nowMs) {
   const root = options.client;
   const file = usageFile(root);
-  const { entries } = readUsage(file);
-  const keep = entries.filter(item => nowMs - item.ms <= options.days * DAY);
-  const removed = entries.length - keep.length;
+  const expected = options.apply ? fileSnapshot(file) : null;
+  const keep = [];
+  let removed = 0;
+  for (const { bytes, entry } of usageRows(readLog(file))) {
+    if (entry && nowMs - entry.ms > options.days * DAY) removed++;
+    else keep.push(bytes);
+  }
   if (!options.apply) { console.log(`DRY-RUN prune=${removed} keep=${keep.length} days=${options.days}`); return; }
   if (!removed) { console.log(`PRUNE_NONE keep=${keep.length}`); return; }
-  const stat = fs.lstatSync(file);
-  if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('使用记录不是普通文件：' + file);
-  const temp = file + '.tmp-' + process.pid;
-  try {
-    fs.writeFileSync(temp, keep.map(item => JSON.stringify({ ts: item.ts, skill: item.skill, source: item.source })).join('\n') + (keep.length ? '\n' : ''), { flag: 'wx', mode: 0o600 });
-    fs.renameSync(temp, file);
-  } catch (error) {
-    try { fs.unlinkSync(temp); } catch {}
-    throw error;
-  }
+  replaceFiles([{ file, bytes: Buffer.concat(keep), expected }]);
   console.log(`PRUNED removed=${removed} keep=${keep.length}`);
 }
 

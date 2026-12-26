@@ -5,6 +5,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { createHash } = require('crypto');
 const { clientRoot } = require('./client-root.js');
+const { fileSnapshot, sameFile, publishFile, rollbackFiles, replaceFiles } = require('./skill-metadata.cjs');
 
 // 常驻层与 catalog 的 core 定义同源（2026-11-30 用户定：常驻降到最小集，
 // 其余靠 advisor 路由 + skill-load 按需召回；这里只保护"不能被降层"的常驻入口）。
@@ -24,15 +25,6 @@ function readResident(file) {
   }
   return [...new Set(data.skills)];
 }
-
-function fileSnapshot(file) {
-  let stat;
-  try { stat = fs.lstatSync(file); }
-  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
-  if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('元数据必须是普通文件：' + file);
-  return { ino: stat.ino, dev: stat.dev, hash: createHash('sha256').update(fs.readFileSync(file)).digest('hex') };
-}
-const sameFile = (a, b) => !a || !b ? a === b : a.ino === b.ino && a.dev === b.dev && a.hash === b.hash;
 
 function treeHash(dir) {
   const out = {};
@@ -61,56 +53,9 @@ function moveTree(from, to) {
   fs.rmSync(from, { recursive: true, force: true });
 }
 
-function publishFile(file, staged, expected, stage, applied) {
-  if (!sameFile(fileSnapshot(file), expected)) throw new Error('元数据在规划后已变化：' + path.basename(file));
-  const item = { file, backup: path.join(stage, 'prior-' + applied.length), moved: false, owned: null };
-  applied.push(item);
-  if (expected) {
-    fs.renameSync(file, item.backup); item.moved = true;
-    if (!sameFile(fileSnapshot(item.backup), expected)) throw new Error('元数据在提交时已变化：' + path.basename(file));
-  }
-  // Stage and destination share a volume. Linking publishes exclusively without
-  // replacing a concurrently recreated file or requiring another allocation.
-  const stagedIdentity = fileSnapshot(staged);
-  fs.linkSync(staged, file); item.owned = stagedIdentity;
-}
-
-function rollbackFiles(applied, stage) {
-  const conflicts = [];
-  for (const item of applied.slice().reverse()) {
-    try {
-      if (item.owned) {
-        const current = fileSnapshot(item.file);
-        if (current && !sameFile(current, item.owned)) { conflicts.push(item.file); continue; }
-        if (current) {
-          const withdrawn = path.join(stage, 'withdrawn-' + applied.indexOf(item));
-          fs.renameSync(item.file, withdrawn);
-          if (sameFile(fileSnapshot(withdrawn), item.owned)) fs.unlinkSync(withdrawn);
-          else {
-            try { fs.linkSync(withdrawn, item.file); } catch {}
-            conflicts.push(item.file); continue;
-          }
-        }
-      }
-      if (item.moved) fs.linkSync(item.backup, item.file);
-    } catch { conflicts.push(item.file); }
-  }
-  return conflicts;
-}
-
 function writeResident(file, skills, expected = fileSnapshot(file)) {
-  const stage = fs.mkdtempSync(path.join(path.dirname(file), '.resident-transaction-'));
-  const staged = path.join(stage, 'new.json'), applied = [];
-  let preserve = false;
-  try {
-    fs.writeFileSync(staged, JSON.stringify({ schema: 1, skills: [...new Set(skills)].sort() }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-    publishFile(file, staged, expected, stage, applied);
-  } catch (error) {
-    const conflicts = rollbackFiles(applied, stage);
-    preserve = conflicts.length > 0;
-    if (preserve) error.message += '；保留并发内容与恢复目录：' + stage;
-    throw error;
-  } finally { if (!preserve) fs.rmSync(stage, { recursive: true, force: true }); }
+  const bytes = JSON.stringify({ schema: 1, skills: [...new Set(skills)].sort() }, null, 2) + '\n';
+  replaceFiles([{ file, bytes, expected }]);
 }
 
 function rememberResident(file, names) {

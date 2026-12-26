@@ -299,6 +299,29 @@ test('显式重建同时生成人类可读 SKILLS.md，含触发词与相对路�
   assert.match(catalog, /skills-library\/lib-two\/SKILL.md/);
 });
 
+test('重建预检两个输出，导航路径异常时保留旧机器索引', t => {
+  const f = fixture(t);
+  f.skill('library', 'demo', '本地技能');
+  f.index();
+  const index = path.join(f.q, 'skills-index.json');
+  const before = fs.readFileSync(index);
+  fs.mkdirSync(path.join(f.q, 'SKILLS.md'));
+  const result = f.run('build-skills-index.cjs');
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.deepEqual(fs.readFileSync(index), before);
+});
+
+test('索引重建帮助和拼错的检查参数都不写盘', t => {
+  const f = fixture(t);
+  f.skill('library', 'demo', '本地技能');
+  const before = tree(f.q);
+  const help = f.run('build-skills-index.cjs', ['--help']);
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /--check/);
+  assert.equal(f.run('build-skills-index.cjs', ['--chek']).status, 2);
+  assert.deepEqual(tree(f.q), before);
+});
+
 test('SKILLS.md 过期时 --check 退出 1，重建后退出 0', t => {
   const f = fixture(t);
   f.skill('library', 'demo-skill', '旧描述。触发词：旧词');

@@ -34,7 +34,7 @@ function fixture(t) {
   const env = { ...process.env, HOME: base, USERPROFILE: base, QODER_HOME: client, TEMP: base, TMP: base, TMPDIR: base };
   const run = (script, args) => spawnSync(process.execPath, [path.join(source, script), ...args, '--client-root', client], { env, encoding: 'utf8', timeout: 20000 });
   const runRaw = (script, args) => spawnSync(process.execPath, [path.join(source, script), ...args], { env, encoding: 'utf8', timeout: 20000 });
-  return { base, client, run, runRaw, put };
+  return { base, client, run, runRaw, put, env };
 }
 
 const NOW = '2026-11-04T00:00:00.000Z';
@@ -117,6 +117,53 @@ test('suggest fails on an invalid resident list instead of silently disabling de
   const result = f.run('skill-usage.cjs', ['suggest', '--now', NOW]);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /skills-resident\.json 格式无效/);
+});
+
+test('prune preserves a concurrent usage append between read and commit', t => {
+  const f = fixture(t);
+  const expired = JSON.stringify({ ts: old(500), skill: 'office-docs', source: 'use' }) + '\n';
+  const next = JSON.stringify({ ts: NOW, skill: 'office-docs', source: 'use' }) + '\n';
+  const file = f.put('skills-usage.jsonl', expired);
+  const preload = f.put('race.cjs', `
+    const fs = require('fs'), read = fs.readFileSync;
+    let appended = false;
+    fs.readFileSync = function(p, ...args) {
+      const data = read(p, ...args);
+      if (!appended && p === ${JSON.stringify(file)}) {
+        appended = true;
+        fs.appendFileSync(p, ${JSON.stringify(next)});
+      }
+      return data;
+    };
+  `);
+  f.env.NODE_OPTIONS = '--require ' + JSON.stringify(preload);
+  const result = f.run('skill-usage.cjs', ['prune', '--apply', '--now', NOW]);
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.equal(fs.readFileSync(file, 'utf8'), expired + next);
+});
+
+test('prune only removes expired lines and preserves unreadable rows', t => {
+  const f = fixture(t);
+  const malformed = 'incomplete row\r\n';
+  const current = JSON.stringify({ ts: NOW, skill: 'office-docs', source: 'use', extra: 0 });
+  const expired = JSON.stringify({ ts: old(500), skill: 'office-docs', source: 'use' });
+  const file = f.put('skills-usage.jsonl', expired + '\n' + malformed + current + '\n');
+  const result = f.run('skill-usage.cjs', ['prune', '--apply', '--now', NOW]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(file, 'utf8'), malformed + current + '\n');
+});
+
+test('usage deduplicates even after a burst of records and keeps an unterminated last line intact', t => {
+  const f = fixture(t);
+  const rows = Array.from({ length: 52 }, (_, i) => JSON.stringify({ ts: NOW, skill: 'demo-' + i, source: 'use' }));
+  const file = f.put('skills-usage.jsonl', rows.join('\n'));
+  const duplicate = f.run('skill-usage.cjs', ['log', 'demo-0', '--now', NOW]);
+  assert.match(duplicate.stdout, /SKIP/);
+  const added = f.run('skill-usage.cjs', ['log', 'office-docs', '--now', NOW]);
+  assert.equal(added.status, 0, added.stderr);
+  const after = fs.readFileSync(file, 'utf8').trimEnd().split('\n');
+  assert.equal(after.length, 53);
+  assert.deepEqual(after.slice(0, 52), rows);
 });
 
 test('prune previews and removes only expired entries', t => {

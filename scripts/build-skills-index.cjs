@@ -124,8 +124,18 @@ function renderCatalog(entries, root = Q) {
 module.exports = { collectSkills, renderCatalog, pluginEntries, catalogPath: CATALOG };
 if (require.main === module) {
   try {
+    const args = process.argv.slice(2);
+    if (args.length === 1 && args[0] === '--help') {
+      console.log('用法：build-skills-index.cjs [--check]，默认一起重建索引和导航；--check 只检查 SKILLS.md 是否过期。');
+      return;
+    }
+    if (args.length && (args.length !== 1 || args[0] !== '--check')) throw new Error('仅支持 --check 或 --help');
+    const check = args[0] === '--check';
+    const { fileSnapshot, replaceFiles } = require('./skill-metadata.cjs');
+    const indexBefore = check ? null : fileSnapshot(OUT);
+    const catalogBefore = check ? null : fileSnapshot(CATALOG);
     const entries = collectSkills();
-    if (process.argv.includes('--check')) {
+    if (check) {
       let current = '';
       try { current = fs.readFileSync(CATALOG, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       if (current !== renderCatalog(entries)) {
@@ -144,8 +154,11 @@ if (require.main === module) {
         process.exitCode = 2;
         return;
       }
-      fs.writeFileSync(OUT, JSON.stringify({ generated_at: new Date().toISOString(), count: entries.length, entries, diagnostics: entries.diagnostics }, null, 1));
-      fs.writeFileSync(CATALOG, renderCatalog(entries));
+      const index = { generated_at: new Date().toISOString(), count: entries.length, entries, diagnostics: entries.diagnostics };
+      replaceFiles([
+        { file: OUT, bytes: JSON.stringify(index, null, 1), expected: indexBefore },
+        { file: CATALOG, bytes: renderCatalog(entries), expected: catalogBefore },
+      ]);
       console.log('index=' + entries.length + ' core=' + entries.filter((e) => e.tier === 'core').length + ' library=' + entries.filter((e) => e.tier === 'library').length);
       console.log(OUT);
       console.log(CATALOG);
