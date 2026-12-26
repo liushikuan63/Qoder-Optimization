@@ -83,32 +83,48 @@ function parseRange(spec) {
   if (!m) return null;
   const col = (letters) => [...letters.toUpperCase()].reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0);
   const r1 = Number(m[2]), r2 = Number(m[4]), c1 = col(m[1]), c2 = col(m[3]);
-  if (r1 < 1 || c1 < 1 || r2 < r1 || c2 < c1) return null;
+  if (![r1, c1, r2, c2].every(Number.isSafeInteger) || r1 < 1 || c1 < 1 || r2 < r1 || c2 < c1) return null;
   return { r1, c1, r2, c2 };
 }
 
-// 简版 CSV 解析：支持引号包裹（"" 转义）与字段内换行，够日常数据用。
-// 数字串归一成 Number——否则 CSV 导出的 "12" 与手写 12 在全表里类型不一致。
+// CSV 与 set-xlsx 共用转换规则。编号和数值往返会丢精度的字段按原文写入。
+function spreadsheetValue(value) {
+  if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) return value;
+  const number = Number(value);
+  if (Math.abs(number) > Number.MAX_SAFE_INTEGER) return value;
+  if (!value.includes('.')) return number;
+  const decimal = value.replace(/0+$/, '').replace(/\.$/, '');
+  if (decimal === '-0') return number;
+  // 小数在 1e-6 以下会被 JS 表示成科学计数法，展开后再比较有效数字。
+  const roundTrip = String(number).replace(/^(-?)(\d)\.?(\d*)e-(\d+)$/,
+    (_, sign, first, rest, exponent) => sign + '0.' + '0'.repeat(Number(exponent) - 1) + first + rest);
+  return roundTrip === decimal ? number : value;
+}
+
+// 引号内的换行属于字段。引号外的空记录占一个工作表行号，结尾换行不另开一行。
 function parseCsv(text) {
   const rows = []; let row = [], field = '', inQ = false;
-  const src = String(text).replace(/^\uFEFF/, '');   // 去 BOM（Excel 导出的 CSV 常带）
+  const src = String(text).replace(/^\uFEFF/, '');
   for (let i = 0; i < src.length; i++) {
     const ch = src[i];
     if (inQ) {
       if (ch === '"') { if (src[i + 1] === '"') { field += '"'; i++; } else inQ = false; }
       else field += ch;
     } else if (ch === '"') inQ = true;
-    else if (ch === ',') { row.push(field); field = ''; }
+    else if (ch === ',') { row.push(spreadsheetValue(field)); field = ''; }
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && src[i + 1] === '\n') i++;
-      row.push(field); field = '';
-      if (row.length > 1 || row[0] !== '') rows.push(row);
+      row.push(spreadsheetValue(field)); field = '';
+      rows.push(row);
       row = [];
     } else field += ch;
   }
-  row.push(field);
-  if (row.length > 1 || row[0] !== '') rows.push(row);
-  return rows.map((r) => r.map((v) => (/^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v)));
+  if (inQ) usage('CSV 字段的引号未闭合');
+  if (src && !/[\r\n]$/.test(src)) {
+    row.push(spreadsheetValue(field));
+    rows.push(row);
+  }
+  return rows;
 }
 
 // 从 PNG / JPEG 文件头读像素尺寸（md 插图按原尺寸用）；读不出返回 null
@@ -170,54 +186,57 @@ async function readXlsx(file, opts) {
   const o = opts || {};
   if (!fs.existsSync(file)) { console.error(`文件不存在: ${file}`); process.exit(EXIT_USAGE); }
 
+  const range = o.range ? parseRange(o.range) : null;
+  if (o.range && !range) usage('--range 格式应为 A1:C10（1-based 闭区间），实得 ' + o.range);
+  const { r1 = 1, r2 = Infinity, c1 = 1, c2 = Infinity } = range || {};
+  function selectSheet(name, totalRows, totalColumns, readRow) {
+    const rowCount = Math.max(0, Math.min(r2, totalRows) - r1 + 1);
+    const lastColumn = Math.min(c2, totalColumns);
+    const colCount = rowCount ? Math.max(0, lastColumn - c1 + 1) : 0;
+    const sheet = { name, rowCount, colCount };
+    if (o.listSheets) return sheet;
+    const count = Math.min(rowCount, o.limit || rowCount);
+    sheet.rows = [];
+    for (let row = r1; row < r1 + count; row++) sheet.rows.push(readRow(row, lastColumn));
+    if (count < rowCount) sheet.truncated = rowCount - count;
+    return sheet;
+  }
+
   let result;
   if (/\.csv$/i.test(file)) {
+    const name = path.basename(file, path.extname(file));
+    if (o.sheet && o.sheet !== name) usage('没有名为 ' + o.sheet + ' 的工作表。现有：' + name);
     const rows = parseCsv(fs.readFileSync(file, 'utf8'));
-    result = [{ name: path.basename(file, path.extname(file)), rowCount: rows.length, colCount: Math.max(0, ...rows.map((r) => r.length)), rows }];
+    let columns = 0;
+    for (let i = r1 - 1; i < rows.length && i < r2; i++) columns = Math.max(columns, rows[i].length);
+    result = [selectSheet(name, rows.length, columns, (row, lastColumn) => rows[row - 1].slice(c1 - 1, lastColumn))];
   } else {
     assertOfficeZip(file, 'xlsx');
-    const ExcelJS = need('exceljs', 'exceljs');
+    const ExcelJS = need('exceljs');
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.readFile(file);
     const sheets = o.sheet ? wb.worksheets.filter((w) => w.name === o.sheet) : wb.worksheets;
     if (sheets.length === 0) {
-      console.error(`没有名为 "${o.sheet}" 的工作表。现有：${wb.worksheets.map((w) => w.name).join(' / ')}`);
+      console.error('没有名为 ' + o.sheet + ' 的工作表。现有：' + wb.worksheets.map(w => w.name).join(' / '));
       process.exit(EXIT_USAGE);
     }
-    result = sheets.map((ws) => {
-      const rows = [];
-      ws.eachRow({ includeEmpty: false }, (row) => {
-        const vals = [];
-        // row.values 是 1-based 的稀疏数组：vals[0] 恒为 undefined，必须按列数补齐
-        for (let c = 1; c <= ws.columnCount; c++) {
-          const cell = row.getCell(c);
-          vals.push(o.formulas && cell.formula ? `=${cell.formula.replace(/^=/, '')}` : cellVal(cell.value));
-        }
-        rows.push(vals);
-      });
-      return { name: ws.name, rowCount: rows.length, colCount: ws.columnCount, rows };
-    });
+    // columnCount 要遍历全表一次。按实际行号查找，只提取选中单元格，避免创建空行和空单元格。
+    result = sheets.map(ws => selectSheet(ws.name, ws.rowCount, ws.columnCount, (index, lastColumn) => {
+      const row = ws.findRow(index);
+      const values = [];
+      for (let column = c1; column <= lastColumn; column++) {
+        const cell = row?.findCell(column);
+        const formula = o.formulas && cell?.formula;
+        values.push(formula ? '=' + formula.replace(/^=/, '') : cellVal(cell?.value));
+      }
+      return values;
+    }));
   }
 
-  if (o.range) {
-    const rg = parseRange(o.range);
-    if (!rg) usage(`--range 格式应为 A1:C10（1-based 闭区间），实得 "${o.range}"`);
-    for (const sh of result) {
-      sh.rows = sh.rows.slice(rg.r1 - 1, rg.r2).map((r) => r.slice(rg.c1 - 1, rg.c2));
-      sh.rowCount = sh.rows.length;
-      sh.colCount = Math.max(0, ...sh.rows.map((r) => r.length));
-    }
-  }
   if (o.listSheets) {
-    const meta = result.map(({ name, rowCount, colCount }) => ({ name, rowCount, colCount }));
-    if (o.json) { console.log(JSON.stringify(meta, null, 2)); return; }
-    for (const m of meta) console.log(`${m.name}\t${m.rowCount} 行 × ${m.colCount} 列`);
+    if (o.json) { console.log(JSON.stringify(result, null, 2)); return; }
+    for (const m of result) console.log(`${m.name}\t${m.rowCount} 行 × ${m.colCount} 列`);
     return;
-  }
-  if (o.limit > 0) {
-    for (const sh of result) {
-      if (sh.rows.length > o.limit) { sh.truncated = sh.rows.length - o.limit; sh.rows = sh.rows.slice(0, o.limit); }
-    }
   }
 
   if (o.json) { console.log(JSON.stringify(result, null, 2)); return; }
@@ -254,9 +273,12 @@ async function writeXlsx(specFile, outFile) {
       ws.addRow(columns);
       ws.getRow(1).font = { bold: def.headerBold !== false };
     }
-    for (const r of rows || []) ws.addRow(r);
+    let cols = Math.max(ws.columnCount, 1);
+    for (const row of rows || []) {
+      ws.addRow(row);
+      if (Array.isArray(row)) cols = Math.max(cols, row.length);
+    }
     // 列宽：显式 widths 优先；否则按内容自适应（中文按双宽）
-    const cols = Math.max(ws.columnCount, ...(rows || []).map((r) => r.length), 1);
     for (let c = 1; c <= cols; c++) {
       if (Array.isArray(def.widths) && def.widths[c - 1] > 0) { ws.getColumn(c).width = def.widths[c - 1]; continue; }
       let w = 8;
@@ -298,28 +320,27 @@ async function setXlsx(file, sheet, addr, value) {
   }
   const cell = ws.getCell(addr);
   const before = cellVal(cell.value);
-  cell.value = /^=/.test(value) ? { formula: value.slice(1) } : (/^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value);
+  cell.value = value.startsWith('=') ? { formula: value.slice(1) } : spreadsheetValue(value);
   await wb.xlsx.writeFile(file);
   console.log(`已改 ${ws.name}!${addr}: ${JSON.stringify(before)} → ${JSON.stringify(value)}（${file} 已保存）`);
 }
 
 // ---------- docx ----------
 
-// 取元素数组：fast-xml-parser 遇到单个子元素时给对象、多个才给数组。
-// 注意：裸空元素（如 <w:p/>）会被解析为空字符串 ''，必须视作空数组——
-// 否则 arr('')=[''] 会让 runText 对 '' 反复递归（w:hyperlink 分支）触发栈溢出。
-const arr = (x) => (x === undefined || x === null || x === '' ? [] : Array.isArray(x) ? x : [x]);
+// preserveOrder 让正文、单元格、超链接和行内分隔符都保留原始次序。
+function elements(nodes, name) {
+  return nodes.filter(node => node[name]).map(node => node[name]);
+}
 
-// 递归取 w:t 文本，遇到 w:tab / w:br 补空白
-function runText(node) {
+function runText(nodes) {
   let out = '';
-  for (const r of arr(node && node['w:r'])) {
-    for (const t of arr(r['w:t'])) out += typeof t === 'object' ? s(t['#text']) : s(t);
-    for (const ch of arr(r['w:tab'])) out += '\t';
-    for (const ch of arr(r['w:br'])) out += '\n';
+  for (const node of nodes) {
+    if (node['w:r']) out += runText(node['w:r']);
+    else if (node['w:hyperlink']) out += runText(node['w:hyperlink']);
+    else if (node['w:t']) out += node['w:t'].map(child => child['#text'] ?? '').join('');
+    else if (node['w:tab']) out += '\t';
+    else if (node['w:br'] || node['w:cr']) out += '\n';
   }
-  // 段落里可能直接嵌 hyperlink（w:hyperlink 包着 w:r）
-  for (const h of arr(node && node['w:hyperlink'])) out += runText(h);
   return out;
 }
 
@@ -331,23 +352,24 @@ async function readDocx(file, asJson) {
   const zip = await JSZip.loadAsync(fs.readFileSync(file));
   const docXml = zip.file('word/document.xml');
   if (!docXml) { console.error('不是有效的 .docx（缺 word/document.xml）'); process.exit(EXIT_FAIL); }
-  const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' });
-  const doc = parser.parse(await docXml.async('string'));
-  const body = doc && doc['w:document'] && doc['w:document']['w:body'];
+  const parser = new XMLParser({ preserveOrder: true, parseTagValue: false, trimValues: false });
+  const doc = parser.parse(await docXml.async('string'), true);
+  const document = elements(doc, 'w:document')[0];
+  const body = document && elements(document, 'w:body')[0];
   if (!body) { console.error('document.xml 里没有 w:body'); process.exit(EXIT_FAIL); }
 
   const blocks = [];
-  for (const node of arr(body['w:p'])) {
-    const text = runText(node).trim();
-    if (text) blocks.push({ type: 'paragraph', text });
-  }
-  for (const tbl of arr(body['w:tbl'])) {
-    const rows = arr(tbl['w:tr']).map((tr) => arr(tr['w:tc']).map((tc) => {
-      // 单元格里可能有多个段落与嵌套表；这里只取段落文本并用空格连
-      const parts = arr(tc['w:p']).map((p) => runText(p).trim()).filter(Boolean);
-      return parts.join(' ');
-    }));
-    blocks.push({ type: 'table', rows });
+  for (const node of body) {
+    if (node['w:p']) {
+      const text = runText(node['w:p']).trim();
+      if (text) blocks.push({ type: 'paragraph', text });
+    } else if (node['w:tbl']) {
+      const rows = elements(node['w:tbl'], 'w:tr').map(row => elements(row, 'w:tc').map(cell => {
+        const paragraphs = elements(cell, 'w:p').map(p => runText(p).trim());
+        return paragraphs.filter(Boolean).join(' ');
+      }));
+      if (rows.length) blocks.push({ type: 'table', rows });
+    }
   }
 
   if (asJson) { console.log(JSON.stringify(blocks, null, 2)); return; }
@@ -715,11 +737,17 @@ async function selftest() {
     if (cmd === '--selftest') process.exit(await selftest());
     if (cmd === 'read-xlsx') {
       const file = argv[1]; if (!file) usage('缺少 <file.xlsx>');
-      const oi = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
+      const oi = (k) => {
+        const i = argv.indexOf(k);
+        if (i < 0) return null;
+        if (!argv[i + 1] || argv[i + 1].startsWith('--')) usage(k + ' 缺少参数');
+        return argv[i + 1];
+      };
       const lim = Number(oi('--limit'));
+      if (!Number.isSafeInteger(lim) || lim < 0) usage('--limit 需要非负整数');
       await readXlsx(file, {
         sheet: oi('--sheet'), json: argv.includes('--json'),
-        range: oi('--range'), limit: Number.isFinite(lim) && lim > 0 ? lim : 0,
+        range: oi('--range'), limit: lim,
         listSheets: argv.includes('--list-sheets'), formulas: argv.includes('--formulas'),
       });
     } else if (cmd === 'write-xlsx') {

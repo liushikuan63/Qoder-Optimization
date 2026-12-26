@@ -84,88 +84,63 @@ async function pack(args) {
 }
 
 // ── 跨 run 文本替换 ───────────────────────────────────────────────────────
-// Word 会把「一句话」拆进多个 <w:r><w:t>（改过格式、开过修订、粘贴过都会）。
-// 所以先在单个 <w:t> 里找；找不到再把同一段落（<w:p>）的所有 w:t 拼起来找，命中后
-// 写回第一个 w:t，其余置空——这样保留段落级格式，只牺牲该段内被拆散的局部格式。
-// fast-xml-parser 的 preserveOrder 模式下，元素值会包成数组、文本放进 #text 子节点
-// （<w:t xml:space="preserve">X</w:t> → { 'w:t': [ { '#text': 'X' } ], ':@': {...} }）。
-// 取/写文本都必须兼容「字符串 / 数组 / { '#text' }」三种形状，否则替换会静默 0 命中。
-const getT = (n) => {
-  const v = n['w:t'];
-  if (typeof v === 'string') return v;
-  if (Array.isArray(v)) {
-    return v.map((x) => {
-      if (typeof x === 'string') return x;
-      if (x && typeof x === 'object' && x['#text'] !== undefined) return String(x['#text']);
-      return '';
-    }).join('');
-  }
-  if (v && typeof v === 'object' && v['#text'] !== undefined) return String(v['#text']);
-  return String(v == null ? '' : v);
-};
-const setT = (n, v) => {
-  const cur = n['w:t'];
-  if (typeof cur === 'string') { n['w:t'] = v; return; }
-  if (Array.isArray(cur)) {
-    let wrote = false;
-    for (const item of cur) {
-      if (item && typeof item === 'object' && '#text' in item) { item['#text'] = wrote ? '' : v; wrote = true; }
-    }
-    if (!wrote) n['w:t'] = v;
-    return;
-  }
-  if (cur && typeof cur === 'object' && '#text' in cur) { cur['#text'] = v; return; }
-  n['w:t'] = v;
-};
-
+// 查找使用原文坐标，替换内容只落在命中的首个文本节点。其余节点保留
+// 未命中的前后缀和 run 格式，同一段落可以同时命中单个 run 和跨 run 的文本。
 function replaceInXml(xml, find, repl) {
-  const parser = new XMLParser({ ignoreAttributes: false, preserveOrder: true, trimValues: false });
-  const builder = require('fast-xml-parser').XMLBuilder;
+  const options = { ignoreAttributes: false, preserveOrder: true, trimValues: false, parseTagValue: false };
+  const parser = new XMLParser(options);
   let ast;
-  try { ast = parser.parse(xml); } catch (e) { die(1, 'document.xml 解析失败：' + e.message); }
+  try { ast = parser.parse(xml, true); } catch (e) { die(1, 'XML 解析失败：' + e.message); }
 
   let direct = 0, span = 0;
-  const tNodes = [];
-  (function collect(node) {
-    if (Array.isArray(node)) return node.forEach(collect);
-    if (node && typeof node === 'object') {
-      if (node['w:t'] !== undefined) tNodes.push(node);
-      for (const k of Object.keys(node)) if (k !== ':@') collect(node[k]);
-    }
-  })(ast);
-
-  for (const n of tNodes) {
-    const t = getT(n);
-    if (t.includes(find)) { setT(n, t.split(find).join(repl)); direct++; }
-  }
-  if (direct === 0) {
-    // 段落级兜底：按 <w:p> 聚合
-    const ps = [];
-    (function collectP(node) {
-      if (Array.isArray(node)) return node.forEach(collectP);
-      if (node && typeof node === 'object') {
-        if (node['w:p'] !== undefined) ps.push(node['w:p']);
-        for (const k of Object.keys(node)) if (k !== ':@') collectP(node[k]);
+  const runs = [];
+  function flush() {
+    if (!runs.length) return;
+    const original = runs.map(run => run.text).join('');
+    let match = original.indexOf(find);
+    let offset = 0;
+    let consumed = 0;
+    for (const { node, text } of runs) {
+      const end = offset + text.length;
+      let cursor = Math.max(consumed, offset);
+      let output = '';
+      while (match >= 0 && match < end) {
+        output += original.slice(cursor, match) + repl;
+        consumed = cursor = match + find.length;
+        if (cursor > end) span++; else direct++;
+        match = original.indexOf(find, cursor);
       }
-    })(ast);
-    for (const p of ps) {
-      const ts = [];
-      (function collectT(node) {
-        if (Array.isArray(node)) return node.forEach(collectT);
-        if (node && typeof node === 'object') {
-          if (node['w:t'] !== undefined) ts.push(node);
-          for (const k of Object.keys(node)) if (k !== ':@') collectT(node[k]);
+      output += original.slice(cursor, end);
+      if (output !== text) {
+        node['w:t'] = [{ '#text': output }];
+        if (/^\s|\s$/.test(output)) {
+          node[':@'] ??= {};
+          node[':@']['@_xml:space'] = 'preserve';
         }
-      })(p);
-      const joined = ts.map(getT).join('');
-      if (joined.includes(find) && ts.length) {
-        setT(ts[0], joined.split(find).join(repl));
-        for (let i = 1; i < ts.length; i++) setT(ts[i], '');
-        span++;
       }
+      offset = end;
+    }
+    runs.length = 0;
+  }
+
+  function visit(nodes) {
+    for (const node of nodes) {
+      if (node['w:t']) {
+        const text = node['w:t'].map(child => child['#text'] ?? '').join('');
+        runs.push({ node, text });
+        continue;
+      }
+      if (node['w:br'] || node['w:cr'] || node['w:tab'] || node['w:p']) flush();
+      for (const children of Object.values(node)) {
+        if (Array.isArray(children)) visit(children);
+      }
+      if (node['w:p']) flush();
     }
   }
-  return { xml: new builder({ ignoreAttributes: false, preserveOrder: true, format: false }).build(ast), direct, span };
+  visit(ast);
+  flush();
+  const { XMLBuilder } = require('fast-xml-parser');
+  return { xml: new XMLBuilder(options).build(ast), direct, span };
 }
 
 async function replace(args) {
@@ -174,6 +149,7 @@ async function replace(args) {
   if (!src || !out || fi < 0 || ri < 0) die(2, '用法：replace <in.docx> <out.docx> --find "旧" --replace "新"');
   const find = args[fi + 1], repl = args[ri + 1];
   if (!find) die(2, '--find 不能为空');
+  if (repl === undefined) die(2, '--replace 缺少替换内容');
   const zip = await loadDocx(src);
   const targets = Object.keys(zip.files).filter((n) => /^word\/(document|header\d*|footer\d*)\.xml$/.test(n));
   if (!targets.length) die(1, '包内没有可替换的正文/页眉页脚 XML');
@@ -203,7 +179,7 @@ async function validate(args) {
   for (const n of names) {
     if (!n.endsWith('.xml') && !n.endsWith('.rels')) continue;
     const text = await zip.file(n).async('string');
-    try { parser.parse(text); xmlOk++; } catch (e) { problems.push('XML 解析失败：' + n + ' — ' + e.message); }
+    try { parser.parse(text, true); xmlOk++; } catch (e) { problems.push('XML 解析失败：' + n + ' — ' + e.message); }
   }
   console.log(`要件 ${names.length} 个，XML 可解析 ${xmlOk} 个`);
   if (problems.length) { problems.forEach((p) => console.error('  ✗ ' + p)); return 1; }
