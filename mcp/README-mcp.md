@@ -20,11 +20,11 @@
 install-mcp.cmd --dry-run      :: 只预览，不运行组件/npm，不改配置
 install-mcp.cmd                :: 装 dbhub + 合并 context7/dbhub（已装 cua-driver 时一并注册）
 install-mcp.cmd --skip-cua     :: 不探测、安装或注册 cua-driver
-install-mcp.cmd --wire-guard   :: 同时接线鼠标抢占守卫（需先把 scripts/ 复制到 ~/.qoder/scripts/）
+install-mcp.cmd --wire-guard   :: 同时接线鼠标抢占守卫，需先在目标客户端安装守卫脚本和依赖
 ```
 
-- 幂等：已存在的条目不会覆盖；改 `settings.json` 前自动备份到 `<配置目录>/.backups/`。
-- 无效参数、损坏 JSON、非对象的配置根、`mcpServers` / `hooks` 或非数组的 hook 事件会在安装及写入前拒绝，保留原文件。`--wire-guard` 只接受完整 Node/守卫两参数命令、正确 type、matcher 与 timeout 的唯一接线；仅含脚本名、错误命令或重复条目会作为冲突拒绝，无关 hook 保留。
+- 已注册服务会跳过。改 `settings.json` 前自动备份到 `<配置目录>/.backups/`。无效参数、损坏 JSON、非对象的配置根、`mcpServers` / `hooks` 或非数组的 hook 事件会在安装及写入前拒绝。
+- `--wire-guard` 分别核对 Pre、Post 的 Node 命令、原生参数或完整工作流的客户端绑定。每个事件只补缺少的守卫，已有完整安装可直接复用。仅对守卫独占且与旧版模板完全一致的 matcher 扩展服务名。检测到 dispatcher、重复、命令冲突或自定义 matcher 时停止接线并保留原配置。请从完整的解压目录运行，以便读取 `scripts/hook-targets.cjs` 校验绑定。
 - 生成 `dbhub.toml` 模板（连接串自己填，**只写本机**）。
 - 不写入任何凭据。
 
@@ -38,16 +38,16 @@ install-mcp.cmd --wire-guard   :: 同时接线鼠标抢占守卫（需先把 scr
 - 随包与官方 `cua-driver` 资产仅支持 **Windows x64**；其他平台会前置拒绝，不下载也不注册。
 - 核心 ZIP 不携带离线二进制。需要离线安装时，另取同版本 `Qoder-Optimization-<版本>-offline.zip` 及其 `.sha256`，校验后与核心包解压到同一目录；资产会落在 `mcp/offline/`。包含 cua-driver 0.44.0（MIT，含 `SHA256SUMS` 与许可证）和 dbhub tgz，安装前仍会校验组件 SHA256。
 - 联网安装走 GitHub release（`trycua/cua`），下载后同样校验 SHA256；GitHub 不通时直接选离线。联网失败不再静默跳过。
-- 无控制台 / 自动化示例：`install-mcp.cmd --yes --cua register --dbhub skip`（仅注册已装版本）；离线安装：`--yes --cua offline --install-dir D:\Program Files\Cua\cua-driver\bin --dbhub skip`。
+- 无控制台 / 自动化示例：`install-mcp.cmd --yes --cua register --dbhub skip`（仅注册已装版本）；离线安装：`--yes --cua offline --install-dir "D:\Program Files\Cua\cua-driver\bin" --dbhub skip`。
 - 离线版装完会问「是否设置开机自启（启动文件夹 VBS）」；不自启就每次手动 `cua-driver serve`。
 
 ## 三、cua-driver（可选，桌面自动化增强）
 
 1. 安装二进制：优先官方安装器；网络受限时走 `api.github.com` 资产通道下载 zip + `SHA256SUMS` 校验（直连 github.com 常被阻断）。
 2. 启动 daemon：`cua-driver serve`；Windows 把启动项放「启动」文件夹 VBS（窗口样式 0），计划任务需要管理员。
-3. 注册 MCP：server 名统一用 `cua-computer-use`，command 指向 `cua-driver.exe`、args 为 `["mcp"]`（stdio）；**两侧** `~/.qoder` 与 `~/.qoder-cn` 各注册一次，写完重开会话才出现工具。
-4. 接守卫：`scripts/cua-cursor-guard.js` 挂到 `hooks.PreToolUse` + `hooks.PostToolUse`，matcher 用 `mcp_call|mcp__cua[_-]?driver__.*|^Bash$`。
-   - 为什么不能用 `mcp__cua[_-]?(?:driver|computer[_-]?use)__.*`：MCP 懒加载下真实 tool_name 是元工具 `mcp_call`，server 名会被规范化成下划线，只写前者会一个都不匹配、守卫静默失效。
+3. 注册 MCP：server 名用 `cua-computer-use`，command 指向 `cua-driver.exe`、args 为 `["mcp"]`（stdio）。按需用 `--config-dir` 指定客户端目录，旧名 `cua-driver` 已注册时直接复用，写完重开会话。
+4. 独立接线时将 `scripts/cua-cursor-guard.js` 挂到 `hooks.PreToolUse` 与 `hooks.PostToolUse`，matcher 用 `mcp_call|mcp__cua[_-]?(?:driver|computer[_-]?use)__.*|^Bash$`。
+   - 懒加载使用元工具 `mcp_call`，直连工具名可能保留连字符或转成下划线，命令行调用走 `Bash`。
    - 它拦的是鼠标抢占：`move_cursor scope:"desktop"` / `click delivery_mode:"foreground"` 会把真实指针搬走且驱动不还原；守卫在动作前快照、动作后还原并复验。
    - 自检：`node <配置目录>/scripts/cua-cursor-guard.test.js`（50 条，含安全路径放行对照）。
 5. 验证：`cua-driver --version`、`cua-driver status`、MCP 工具能列出。

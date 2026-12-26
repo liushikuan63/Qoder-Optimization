@@ -74,29 +74,54 @@ function validateHooks(hooks) {
     }
   }
 }
-const CUA_GUARD_MATCHER = 'mcp_call|mcp__cua[_-]?driver__.*|^Bash$';
+const OLD_CUA_GUARD_MATCHER = 'mcp_call|mcp__cua[_-]?driver__.*|^Bash$';
+const CUA_GUARD_MATCHER = 'mcp_call|mcp__cua[_-]?(?:driver|computer[_-]?use)__.*|^Bash$';
 function guardCommandPaths(command) {
   const match = String(command || '').match(/^\s*(?:"([^"\r\n]+)"|([^\s"'`|&;<>$()]+))\s+(?:"([^"\r\n]+)"|([^\s"'`|&;<>$()]+))\s*$/);
   return match ? [match[1] || match[2], match[3] || match[4]] : null;
 }
 function sameGuardPath(actual, expected) {
+  if (typeof actual !== 'string' || !path.isAbsolute(actual)) return false;
   const canonical = value => { const resolved = path.resolve(value); try { return fs.realpathSync(resolved); } catch { return resolved; } };
   const left = canonical(actual), right = canonical(expected);
   return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
 }
+function isGuardInvocation(hook, event, guard) {
+  const parts = [hook.command, ...(Array.isArray(hook.args) ? hook.args : [hook.args])];
+  const references = pattern => parts.some(value => typeof value === 'string' && pattern.test(value));
+  const conflict = () => new Error('hooks.' + event + ' 已有守卫或 dispatcher 接线冲突，原配置未修改');
+  if (references(/(?:pre|post)-tool-dispatcher\.js/i)) throw conflict();
+  if (references(/run-package-hook\.cjs/i)) {
+    // The complete profile keeps the target in a client-bound launcher payload.
+    const { packageHook } = require('../scripts/hook-targets.cjs').inspectHookTargets(hook);
+    if (!packageHook || /(?:pre|post)-tool-dispatcher\.js/i.test(packageHook.script)) throw conflict();
+    if (packageHook.script !== 'cua-cursor-guard.js') return false;
+    const launcher = path.join(CONFIG, 'scripts/run-package-hook.cjs');
+    if (!Array.isArray(hook.args) || !sameGuardPath(hook.command, process.execPath)
+      || !sameGuardPath(hook.args[0], launcher) || !fs.existsSync(launcher)
+      || !sameGuardPath(packageHook.client, CONFIG) || packageHook.event !== event || packageHook.args.length
+      || (packageHook.timeout !== undefined && packageHook.timeout !== hook.timeout)) throw conflict();
+    return true;
+  }
+  if (!references(/cua-cursor-guard\.js/i)) return false;
+  const paths = hook.args === undefined ? guardCommandPaths(hook.command) : parts;
+  if (!paths || paths.length !== 2 || (hook.args !== undefined && !Array.isArray(hook.args))
+    || !sameGuardPath(paths[0], process.execPath) || !sameGuardPath(paths[1], guard)) throw conflict();
+  return true;
+}
 function guardWiring(settings, guard) {
   return ['PreToolUse', 'PostToolUse'].map(event => {
-    const entries = settings.hooks?.[event] || [];
-    const existing = entries.filter(entry => entry.hooks.some(hook => /cua-cursor-guard\.js/i.test(String(hook.command || ''))));
-    if (existing.length) {
-      const entry = existing[0], hook = entry.hooks[0];
-      const paths = guardCommandPaths(hook.command);
-      const valid = existing.length === 1 && entry.hooks.length === 1 && entry.matcher === CUA_GUARD_MATCHER
-        && hook.type === 'command' && hook.timeout === 10 && paths
-        && sameGuardPath(paths[0], process.execPath) && sameGuardPath(paths[1], guard);
-      if (!valid) throw new Error('hooks.' + event + ' 已有 cua-cursor-guard 条目但 type/完整命令/matcher/timeout 不匹配，原配置未修改');
+    let existing;
+    for (const entry of settings.hooks?.[event] || []) for (const hook of entry.hooks) {
+      if (!isGuardInvocation(hook, event, guard)) continue;
+      if (existing || entry.hooks.length !== 1 || ![undefined, OLD_CUA_GUARD_MATCHER, CUA_GUARD_MATCHER].includes(entry.matcher)
+        || hook.type !== 'command' || hook.env || hook.shell || !Number.isSafeInteger(hook.timeout)
+        || hook.timeout < 10 || hook.timeout > Math.floor(0x7fffffff / 1000)) {
+        throw new Error('hooks.' + event + ' 已有 cua-cursor-guard 条目但 type/完整命令/matcher/timeout 不匹配，原配置未修改');
+      }
+      existing = entry;
     }
-    return { event, exists: existing.length === 1 };
+    return { event, existing };
   });
 }
 function backup(p) {
@@ -438,11 +463,14 @@ async function main() {
     if (!fs.existsSync(guard)) warn(`守卫脚本不存在: ${guard}（先把包内 scripts/ 复制过去）`);
     else {
       settings.hooks = settings.hooks || {};
-      for (const { event: evt, exists } of guardWiring(settings, guard)) {
+      for (const { event: evt, existing } of guardWiring(settings, guard)) {
         settings.hooks[evt] = settings.hooks[evt] || [];
-        if (!exists) {
+        if (!existing) {
           settings.hooks[evt].push({ matcher: CUA_GUARD_MATCHER, hooks: [{ type: 'command', command: `"${process.execPath}" "${guard}"`, timeout: 10 }] });
           planned.push(`hooks.${evt}（cua-cursor-guard）`);
+        } else if (existing.matcher === OLD_CUA_GUARD_MATCHER) {
+          existing.matcher = CUA_GUARD_MATCHER;
+          planned.push('hooks.' + evt + '（扩展 cua-computer-use 匹配）');
         } else log(`- hooks.${evt} 已接线，跳过`);
       }
     }
