@@ -354,6 +354,54 @@ for (const options of [
   }, { t, nonSystem: options.includes('offline') }));
 }
 
+test('MCP menu accepts a quoted Cua directory and handles closed input before writing', t => fixture(f => {
+  const install = path.join(f.base, '本地 driver');
+  const preview = input => spawnSync(process.execPath, [path.join(source, 'mcp/install-mcp.cjs'), '--dry-run'], {
+    env: f.env, input, encoding: 'utf8', timeout: 20000,
+  });
+  for (const choice of ['1', '2']) {
+    const result = preview([choice, '"' + install + '"', '3', 'n', 'n', ''].join('\r\n'));
+    assert.equal(result.status, 0, spawnDetails(result));
+    assert.ok(result.stdout.includes(install), result.stdout);
+    assert.doesNotMatch(result.stdout, /mcpServers\.(?:context7|dbhub)/);
+  }
+  const closed = preview('1\n');
+  assert.equal(closed.status, 1, spawnDetails(closed));
+  assert.match(closed.stderr, /输入已结束/);
+  assert.equal(fs.existsSync(install), false);
+  assert.equal(fs.existsSync(f.client), false);
+}, { t, nonSystem: true }));
+
+test('MCP core menu defaults to skipping absent offline drivers and rejects unknown choices', () => fixture(f => {
+  const script = path.join(f.base, 'install-mcp.cjs');
+  fs.copyFileSync(path.join(source, 'mcp/install-mcp.cjs'), script);
+  const preview = input => spawnSync(process.execPath, [script, '--dry-run', '--skip-dbhub'], {
+    env: f.env, input, encoding: 'utf8', timeout: 20000,
+  });
+  const skipped = preview('\nn\n');
+  assert.equal(skipped.status, 0, spawnDetails(skipped));
+  assert.doesNotMatch(skipped.stdout, /mcpServers\./);
+  const invalid = preview('9\n');
+  assert.equal(invalid.status, 1, spawnDetails(invalid));
+  assert.match(invalid.stderr, /选项应为/);
+  assert.equal(fs.existsSync(f.client), false);
+}));
+
+test('MCP Windows launcher preserves installer failures without pausing CLI calls', { skip: process.platform !== 'win32' }, () => fixture(f => {
+  const launch = args => spawnSync(process.env.ComSpec, ['/d', '/c', 'install-mcp.cmd ' + args], {
+    cwd: path.join(source, 'mcp'), env: f.env, input: '', encoding: 'utf8', timeout: 20000,
+  });
+  const invalid = launch('--yes --dry-run --invalid-option');
+  assert.equal(invalid.status, 2, spawnDetails(invalid));
+  assert.equal(invalid.stdout, '');
+  const missingDir = launch('--yes --dry-run --cua offline --skip-dbhub');
+  assert.equal(missingDir.status, 1, spawnDetails(missingDir));
+  assert.match(missingDir.stderr, /--install-dir/);
+  const valid = launch('--yes --dry-run --skip-cua --skip-dbhub');
+  assert.equal(valid.status, 0, spawnDetails(valid));
+  assert.equal(fs.existsSync(f.client), false);
+}));
+
 for (const options of [['--cua', 'unknown'], ['--dbhub', 'unknown'], ['--config-dir'], ['--not-a-real-option']]) {
   test('MCP invalid options stop before effects: ' + options.join(' '), () => fixture(f => {
     const stub = path.join(f.base, 'no-effects.cjs');

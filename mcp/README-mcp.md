@@ -14,15 +14,18 @@
 
 本节适用于由用户手动管理本地配置文件的宿主，不代表 Qoder Desktop 的连接已被批准或装载。Agent 在 Qoder Desktop 中须使用平台管理通道及其确认流程，不得借本脚本直接写配置绕过审批。
 
-双击 `install-mcp.cmd`，或命令行：
+双击 `install-mcp.cmd` 按菜单选择组件。也可在解压包的 `mcp` 目录执行以下命令。
 
 ```bat
-install-mcp.cmd --dry-run      :: 只预览，不运行组件/npm，不改配置
-install-mcp.cmd                :: 装 dbhub + 合并 context7/dbhub（已装 cua-driver 时一并注册）
-install-mcp.cmd --skip-cua     :: 不探测、安装或注册 cua-driver
-install-mcp.cmd --wire-guard   :: 同时接线鼠标抢占守卫，需先在目标客户端安装守卫脚本和依赖
+rem 交互预览，核对选项和配置目录
+install-mcp.cmd --dry-run
+rem 跳过 cua-driver，继续选择 dbhub 和 context7
+install-mcp.cmd --skip-cua
+rem 接线已安装的鼠标抢占守卫
+install-mcp.cmd --wire-guard
 ```
 
+- 用 `--config-dir "<客户端目录>"` 指定 Qoder 或 Qoder CN。只存在一侧时默认选该侧，其他情况默认 `~/.qoder`。命令行调用保留安装器退出码，错误返回非零。
 - 已注册服务会跳过。改 `settings.json` 前自动备份到 `<配置目录>/.backups/`。无效参数、损坏 JSON、非对象的配置根、`mcpServers` / `hooks` 或非数组的 hook 事件会在安装及写入前拒绝。
 - `--wire-guard` 分别核对 Pre、Post 的 Node 命令、原生参数或完整工作流的客户端绑定。每个事件只补缺少的守卫，已有完整安装可直接复用。仅对守卫独占且与旧版模板完全一致的 matcher 扩展服务名。检测到 dispatcher、重复、命令冲突或自定义 matcher 时停止接线并保留原配置。请从完整的解压目录运行，以便读取 `scripts/hook-targets.cjs` 校验绑定。
 - 生成 `dbhub.toml` 模板（连接串自己填，**只写本机**）。
@@ -34,12 +37,12 @@ install-mcp.cmd --wire-guard   :: 同时接线鼠标抢占守卫，需先在目�
 - **dbhub**：`1) 联网安装最新版` / `2) 用包内 tgz`（依赖仍需网络）/ `3) 跳过`。
 - 显式选择 `--dbhub tgz` 时，离线目录必须有唯一 tgz 和匹配的 SHA256；缺包、缺校验或字节不符会报错，不自动转为联网安装。预览也会校验该 tgz，但不执行 npm。
 - npm 由当前 Node 直接调用 `npm-cli.js`，参数不经过 shell；安装失败或入口文件缺失时退出非零，不写入 MCP 配置。
-- **cua-driver 安装**必须显式给 `--install-dir` 指定**非系统盘**本地空目录；不再默认回退到 `%LOCALAPPDATA%`。已有安装或非空目录不覆盖，缺目录、系统盘、网络盘路径、校验失败、归档缺可执行文件或版本不一致都会失败退出，且不写 `settings.json`。
+- 安装 **cua-driver** 时，菜单会询问非系统盘上的本地空目录，可填写尚未创建的目录。也可提前传 `--install-dir`。使用 `--yes` 安装时须在命令行给出目录。安装器会拒绝系统盘、UNC 路径和非空目标，校验归档与可执行文件版本后再写入 `settings.json`。
 - 随包与官方 `cua-driver` 资产仅支持 **Windows x64**；其他平台会前置拒绝，不下载也不注册。
 - 核心 ZIP 不携带离线二进制。需要离线安装时，另取同版本 `Qoder-Optimization-<版本>-offline.zip` 及其 `.sha256`，校验后与核心包解压到同一目录；资产会落在 `mcp/offline/`。包含 cua-driver 0.44.0（MIT，含 `SHA256SUMS` 与许可证）和 dbhub tgz，安装前仍会校验组件 SHA256。
 - 联网安装走 GitHub release（`trycua/cua`），下载后同样校验 SHA256；GitHub 不通时直接选离线。联网失败不再静默跳过。
-- 无控制台 / 自动化示例：`install-mcp.cmd --yes --cua register --dbhub skip`（仅注册已装版本）；离线安装：`--yes --cua offline --install-dir "D:\Program Files\Cua\cua-driver\bin" --dbhub skip`。
-- 离线版装完会问「是否设置开机自启（启动文件夹 VBS）」；不自启就每次手动 `cua-driver serve`。
+- 使用 `--yes` 自动运行时，缺少的 context7 会一并注册。`install-mcp.cmd --yes --cua register --dbhub skip` 复用已装驱动。离线安装示例见离线包中的 `mcp/offline/README-offline.md`。
+- 交互安装离线版后会问「是否设置开机自启（启动文件夹 VBS）」；不自启就每次手动 `cua-driver serve`。
 
 ## 三、cua-driver（可选，桌面自动化增强）
 
@@ -49,13 +52,13 @@ install-mcp.cmd --wire-guard   :: 同时接线鼠标抢占守卫，需先在目�
 4. 独立接线时将 `scripts/cua-cursor-guard.js` 挂到 `hooks.PreToolUse` 与 `hooks.PostToolUse`，matcher 用 `mcp_call|mcp__cua[_-]?(?:driver|computer[_-]?use)__.*|^Bash$`。
    - 懒加载使用元工具 `mcp_call`，直连工具名可能保留连字符或转成下划线，命令行调用走 `Bash`。
    - 它拦的是鼠标抢占：`move_cursor scope:"desktop"` / `click delivery_mode:"foreground"` 会把真实指针搬走且驱动不还原；守卫在动作前快照、动作后还原并复验。
-   - 自检：`node <配置目录>/scripts/cua-cursor-guard.test.js`（50 条，含安全路径放行对照）。
+   - 在完整解压包根目录运行 `node scripts/cua-cursor-guard.test.js`，用模拟光标校验拦截、放行与还原。
 5. 验证：`cua-driver --version`、`cua-driver status`、MCP 工具能列出。
 
 ## 四、dbhub（多库只读）
 
 1. 依赖：`npm install -g @bytebase/dbhub --registry=https://registry.npmmirror.com`（脚本会自动装）。
-2. 连接串写在 `~/.qoder/dbhub.toml` 的 `[[sources]]`（`id` / `dsn` / `lazy` / `connection_timeout` / `query_timeout`），每个源只读。
+2. 连接串写在 `<配置目录>/dbhub.toml` 的 `[[sources]]`（`id` / `dsn` / `lazy` / `connection_timeout` / `query_timeout`），每个源只读。
 3. 验证：工具名形如 `execute_sql_<source>`，能列出并跑一条只读查询即接线成功。
 
 ## 五、自建 MCP（如 workflow-ops）

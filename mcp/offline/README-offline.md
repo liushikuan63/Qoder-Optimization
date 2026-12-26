@@ -9,18 +9,26 @@
 
 ## 用法
 
-双击 `install-mcp.cmd` → 在 cua-driver 菜单选 `1) 用包内离线版本`，并用 `--install-dir` 指定非系统盘目录。脚本会：
+将同版本核心包和离线包解压到同一目录。在 `mcp` 目录双击 `install-mcp.cmd`，选择 `1) 用包内离线版本`，按提示输入非系统盘本地空目录。
+
+也可以从 `mcp` 目录执行以下预览。按需添加 `--config-dir "<客户端目录>"`，核对后去掉 `--dry-run` 执行。`--yes` 会一并注册缺少的 context7。
+
+```bat
+install-mcp.cmd --dry-run --yes --cua offline --install-dir "D:\Program Files\Cua\cua-driver\bin" --dbhub skip
+```
+
+安装步骤如下。
 
 1. 校验 zip 的 SHA256；
 2. 只在 Windows x64 上安装；安装目录必须在非系统盘本地路径，且为空或尚不存在；缺失或非法路径直接失败，不写配置；
 3. 在目标目录同盘的暂存目录解压，确认存在 `cua-driver.exe` 且版本与包名一致后才复制到目标；
 4. 实测 `cua-driver --version` 复核版本；
-5. 询问是否设置开机自启（启动文件夹 VBS）；
-6. 注册到 `~/.qoder/settings.json` 的 `mcpServers`（改前自动备份）。
+5. 交互模式下询问是否设置开机自启（启动文件夹 VBS）；
+6. 注册到 `<配置目录>/settings.json` 的 `mcpServers`（改前自动备份）。
 
 任一校验或版本复核失败都会退出非零、清理暂存目录、保留原配置。
 
 ## 不含
 
 - 任何凭据、连接串、机器标识。
-- 其他平台的二进制（macOS/Linux 请联网安装）。
+- 其他平台的二进制。此安装器的离线和联网驱动安装均限 Windows x64。
