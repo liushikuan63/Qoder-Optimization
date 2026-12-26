@@ -2,8 +2,8 @@
 """
 Terraform Scaffolder
 Generates provider-specific Terraform module skeletons (main.tf, variables.tf,
-outputs.tf, versions.tf) and optionally runs `terraform fmt`/`validate` when the
-terraform binary is available.
+outputs.tf, versions.tf) and runs fmt, init and validate in sequence when the
+Terraform binary is available.
 """
 
 import argparse
@@ -383,33 +383,35 @@ MODULE_FILES: Dict[str, Dict[str, str]] = {
 }
 
 
-def run_terraform_checks(module_dir: Path, verbose: bool) -> Dict:
-    """Run terraform fmt/validate when the binary exists; otherwise skip."""
-    checks = {"terraform_available": False, "fmt": "skipped", "validate": "skipped"}
-    if not shutil.which("terraform"):
+def run_terraform_checks(module_dir: Path, verbose: bool, check_only: bool = False) -> Dict:
+    """Check the module in order. A failed prerequisite leaves later steps skipped."""
+    checks = {"terraform_available": False, "fmt": "skipped", "init": "skipped", "validate": "skipped"}
+    binary = shutil.which("terraform")
+    if not binary:
         if verbose:
-            print("ℹ️  terraform binary not found — skipping fmt/validate")
+            print("Terraform not found, skipping fmt/init/validate", file=sys.stderr)
         return checks
 
     checks["terraform_available"] = True
-    fmt = subprocess.run(
-        ["terraform", "fmt", "-recursive", str(module_dir)],
-        capture_output=True, text=True,
-    )
-    checks["fmt"] = "passed" if fmt.returncode == 0 else f"failed: {fmt.stderr.strip()}"
-
-    init = subprocess.run(
-        ["terraform", f"-chdir={module_dir}", "init", "-backend=false", "-input=false"],
-        capture_output=True, text=True,
-    )
-    if init.returncode == 0:
-        validate = subprocess.run(
-            ["terraform", f"-chdir={module_dir}", "validate"],
-            capture_output=True, text=True,
-        )
-        checks["validate"] = "passed" if validate.returncode == 0 else f"failed: {validate.stderr.strip()}"
-    else:
-        checks["validate"] = f"init failed: {init.stderr.strip()}"
+    steps = {
+        "fmt": ["-check"] if check_only else [],
+        "init": ["-backend=false", "-input=false"],
+        "validate": [],
+    }
+    for step, options in steps.items():
+        try:
+            result = subprocess.run(
+                [binary, f"-chdir={module_dir}", step, *options],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+        except OSError as exc:
+            checks[step] = f"failed: {exc}"
+            break
+        if result.returncode:
+            detail = result.stderr or result.stdout or f"exit {result.returncode}"
+            checks[step] = f"failed: {detail.strip()}"
+            break
+        checks[step] = "passed"
     return checks
 
 
@@ -418,11 +420,13 @@ def scaffold(target: Path, provider: str, module: str, force: bool, verbose: boo
     if provider != expected_provider:
         raise ValueError(
             f"Module '{module}' targets provider '{expected_provider}', not '{provider}'. "
-            f"Valid pairs: " + ", ".join(f"{m} → {p}" for m, p in MODULE_PROVIDERS.items())
+            "Valid pairs: " + ", ".join(f"{m} -> {p}" for m, p in MODULE_PROVIDERS.items())
         )
 
     module_dir = target / "modules" / module
     module_dir.mkdir(parents=True, exist_ok=True)
+    # fmt rewrites unrelated files too. Only format in place for a fresh module.
+    check_only = any(module_dir.iterdir())
 
     files = dict(MODULE_FILES[module])
     files["versions.tf"] = VERSIONS[provider]
@@ -433,21 +437,23 @@ def scaffold(target: Path, provider: str, module: str, force: bool, verbose: boo
         if path.exists() and not force:
             skipped.append(str(path))
             if verbose:
-                print(f"⏭️  Exists, skipping (use --force to overwrite): {path}")
+                print(f"Exists, skipping (use --force to overwrite): {path}", file=sys.stderr)
             continue
         path.write_text(content, encoding="utf-8")
         written.append(str(path))
         if verbose:
-            print(f"✓ Wrote {path}")
+            print(f"Wrote {path}", file=sys.stderr)
 
+    checks = run_terraform_checks(module_dir, verbose, check_only)
+    failed = checks["terraform_available"] and checks["validate"] != "passed"
     return {
-        "status": "success",
+        "status": "failed" if failed else "success",
         "provider": provider,
         "module": module,
         "module_dir": str(module_dir),
         "files_written": written,
         "files_skipped": skipped,
-        "checks": run_terraform_checks(module_dir, verbose),
+        "checks": checks,
     }
 
 
@@ -467,23 +473,28 @@ def main():
     parser.add_argument("--output", "-o", help="Write JSON results to this file")
     args = parser.parse_args()
 
-    print(f"🚀 Scaffolding {args.provider}/{args.module} module under {args.target} ...")
     try:
         results = scaffold(Path(args.target), args.provider, args.module, args.force, args.verbose)
     except ValueError as exc:
-        print(f"❌ Error: {exc}", file=sys.stderr)
+        print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    print(f"✅ Module ready: {results['module_dir']} "
-          f"({len(results['files_written'])} written, {len(results['files_skipped'])} skipped)")
+    checks = results["checks"]
+    if not args.json:
+        print(f"Module: {results['module_dir']} "
+              f"({len(results['files_written'])} written, {len(results['files_skipped'])} skipped)")
+        for step in ("fmt", "init", "validate"):
+            print(f"Terraform {step}: {checks[step]}")
 
     if args.json or args.output:
         output = json.dumps(results, indent=2)
         if args.output:
             Path(args.output).write_text(output, encoding="utf-8")
-            print(f"Results written to {args.output}")
-        else:
+            print(f"Results written to {args.output}", file=sys.stderr)
+        if args.json:
             print(output)
+    if results["status"] == "failed":
+        sys.exit(1)
 
 
 if __name__ == "__main__":

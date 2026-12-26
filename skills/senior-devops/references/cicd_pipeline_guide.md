@@ -1,103 +1,14 @@
-# Cicd Pipeline Guide
+# CI/CD 流水线生成与核对
 
-## Overview
+从技能目录执行，项目路径指向已有目录。
 
-This reference guide provides comprehensive information for senior devops.
-
-## Patterns and Practices
-
-### Pattern 1: Best Practice Implementation
-
-**Description:**
-Detailed explanation of the pattern.
-
-**When to Use:**
-- Scenario 1
-- Scenario 2
-- Scenario 3
-
-**Implementation:**
-```typescript
-// Example code implementation
-export class Example {
-  // Implementation details
-}
+```bash
+python scripts/pipeline_generator.py ./app --platform=github --stages=build,test,security --json
+python scripts/pipeline_generator.py ./app --platform=circleci --stages=build,test --output=ci.json
 ```
 
-**Benefits:**
-- Benefit 1
-- Benefit 2
-- Benefit 3
+- GitHub Actions 写入 `.github/workflows/ci.yml`，CircleCI 写入 `.circleci/config.yml`。已有文件默认拒绝覆盖，确认差异后可用 `--force`。
+- 默认阶段为 `build,test,deploy`，可加入 `security`。脚本按首次出现的顺序去重，每个任务依赖前一个任务。空列表和未知阶段会失败。
+- 检测顺序为 Node、Python、Go、通用模板。Node 的 `npm ci` 需要锁文件。Python 优先安装 `requirements.txt`，仅有 `pyproject.toml` 时使用 `python -m pip install .`。核对项目可安装性以及测试环境中的 Ruff 和 pytest。
 
-**Trade-offs:**
-- Consider 1
-- Consider 2
-- Consider 3
-
-### Pattern 2: Advanced Technique
-
-**Description:**
-Another important pattern for senior devops.
-
-**Implementation:**
-```typescript
-// Advanced example
-async function advancedExample() {
-  // Code here
-}
-```
-
-## Guidelines
-
-### Code Organization
-- Clear structure
-- Logical separation
-- Consistent naming
-- Proper documentation
-
-### Performance Considerations
-- Optimization strategies
-- Bottleneck identification
-- Monitoring approaches
-- Scaling techniques
-
-### Security Best Practices
-- Input validation
-- Authentication
-- Authorization
-- Data protection
-
-## Common Patterns
-
-### Pattern A
-Implementation details and examples.
-
-### Pattern B
-Implementation details and examples.
-
-### Pattern C
-Implementation details and examples.
-
-## Anti-Patterns to Avoid
-
-### Anti-Pattern 1
-What not to do and why.
-
-### Anti-Pattern 2
-What not to do and why.
-
-## Tools and Resources
-
-### Recommended Tools
-- Tool 1: Purpose
-- Tool 2: Purpose
-- Tool 3: Purpose
-
-### Further Reading
-- Resource 1
-- Resource 2
-- Resource 3
-
-## Conclusion
-
-Key takeaways for using this reference guide effectively.
+验收时对照 JSON 的 `runtime`、`stages` 和 `config_path` 检查生成文件，在相应平台验证 YAML 和依赖顺序。通用命令、CircleCI 安全检查及部署步骤含示例命令，启用前替换。GitHub 的 `deploy` 阶段会在 main 分支尝试推送镜像，启用前核对镜像仓库、登录步骤与写权限。

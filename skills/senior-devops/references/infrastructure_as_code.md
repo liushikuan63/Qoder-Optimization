@@ -1,103 +1,17 @@
-# Infrastructure As Code
+# Terraform 模块生成与检查
 
-## Overview
+从技能目录执行，选择一组匹配的云平台和模板。
 
-This reference guide provides comprehensive information for senior devops.
-
-## Patterns and Practices
-
-### Pattern 1: Best Practice Implementation
-
-**Description:**
-Detailed explanation of the pattern.
-
-**When to Use:**
-- Scenario 1
-- Scenario 2
-- Scenario 3
-
-**Implementation:**
-```typescript
-// Example code implementation
-export class Example {
-  // Implementation details
-}
+```bash
+python scripts/terraform_scaffolder.py ./infra --provider=aws --module=ecs-service --json
+python scripts/terraform_scaffolder.py ./infra --provider=gcp --module=gke-deployment --json
+python scripts/terraform_scaffolder.py ./infra --provider=azure --module=aks-service --json
 ```
 
-**Benefits:**
-- Benefit 1
-- Benefit 2
-- Benefit 3
+在 `infra/modules/<module>/` 核对 `main.tf`、`variables.tf`、`outputs.tf`、`versions.tf`。已有同名文件列入 `files_skipped`，`--force` 会覆盖。AWS 模板需要 ECS 集群和网络参数，GCP 模板通过 Kubernetes provider 使用已有集群，Azure 模板在已有资源组中定义 AKS 集群。
 
-**Trade-offs:**
-- Consider 1
-- Consider 2
-- Consider 3
+## 验收
 
-### Pattern 2: Advanced Technique
-
-**Description:**
-Another important pattern for senior devops.
-
-**Implementation:**
-```typescript
-// Advanced example
-async function advancedExample() {
-  // Code here
-}
-```
-
-## Guidelines
-
-### Code Organization
-- Clear structure
-- Logical separation
-- Consistent naming
-- Proper documentation
-
-### Performance Considerations
-- Optimization strategies
-- Bottleneck identification
-- Monitoring approaches
-- Scaling techniques
-
-### Security Best Practices
-- Input validation
-- Authentication
-- Authorization
-- Data protection
-
-## Common Patterns
-
-### Pattern A
-Implementation details and examples.
-
-### Pattern B
-Implementation details and examples.
-
-### Pattern C
-Implementation details and examples.
-
-## Anti-Patterns to Avoid
-
-### Anti-Pattern 1
-What not to do and why.
-
-### Anti-Pattern 2
-What not to do and why.
-
-## Tools and Resources
-
-### Recommended Tools
-- Tool 1: Purpose
-- Tool 2: Purpose
-- Tool 3: Purpose
-
-### Further Reading
-- Resource 1
-- Resource 2
-- Resource 3
-
-## Conclusion
-
-Key takeaways for using this reference guide effectively.
+1. 检查 `checks.terraform_available`。找不到 Terraform 时，模块文件仍可生成，三个检查都标记为 `skipped`。
+2. 已安装 Terraform 时，新目录执行 `fmt`，已有内容的目录执行 `fmt -check`。随后执行 `init -backend=false -input=false` 和 `validate`。初始化可能下载 provider。任一步失败会返回 `status=failed` 和退出码 1，后续步骤标为 `skipped`，生成文件保留供检查。
+3. 对照失败步骤的诊断修正格式、provider 版本或模块参数。可在模块目录依次复跑以上三条 Terraform 命令。需要查看实际资源变化时，在配置好 provider 和模块输入的根工程单独执行并审查 `terraform plan`。
