@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // internal-consistency.mjs — 内部矛盾/冗余/冲突拦截（1.0.5）
-// 扫描 references 是否残留历史矛盾标记（软著必须/建议并存、流量主个人可、iOS已开放、小程序API误用等）。
-// 出现任一即 fail，确保 skill 内部零冲突、零冗余、零 BUG。
+// 检查已知错误口径。微信小游戏道具直购可使用 wx.requestMidasPaymentGameItem，iOS 依签约状态核实。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,9 +11,9 @@ const ROOT = path.join(__dirname, '..');
 const FORBIDDEN = [
   '软著是瓶颈',
   '个人/企业均可开通流量主',
-  'iOS 虚拟支付已开放',
+  'iOS 虚拟支付仅 Android',
+  'iOS 虚拟支付无需签约',
   '走苹果 IAP',
-  'wx.requestMidasPaymentGameItem',
   'wx.requestVirtualPayment',
   'wx.checkIsSupportMidasPayment',
 ];

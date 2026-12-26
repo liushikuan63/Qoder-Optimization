@@ -19,6 +19,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname, resolve, basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { detectProject } from './lib/project-detector.mjs';
+import { includesIap } from './iap-eligibility.mjs';
 import { outputSuccess, outputError, parseArgs, printHelp } from './lib/output-formatter.mjs';
 
 const VERSION = '1.1.0';
@@ -42,8 +43,9 @@ const HELP = `QA 测试计划生成器（${VERSION}）
   1  参数冲突 / 项目路径不存在`;
 
 const PLATFORM_COMPLIANCE = {
-  wechat: ['实名注册 + 防沉迷时长/充值限额（8 岁以下禁付）', '内容安全服务端接口（gamesecurity.*）', 'iOS 虚拟支付仅 Android 支持，禁止套用小程序 API', '流量主主体闸门（个人不可开通）'],
-  douyin: ['抖音开发者平台资质与类目', '内容合规与未成年人保护', '支付按平台规则（IOS/Android 分流）'],
+  wechat: ['实名注册 + 防沉迷时长/充值限额（8 岁以下禁付）', '服务端内容安全审核（gameMsgSecCheck / gamesecurity.mediaCheck / mediaCheckAsync）',
+    'iOS 虚拟支付须核对签约状态，未开通时隐藏充值和商城等入口，禁止引导外部支付', '按当前账号后台及平台条件核实流量主资格'],
+  douyin: ['抖音开发者平台资质与类目', '服务端文本及图片审核，未成年人保护', '支付按平台规则（iOS/Android 分流）'],
 };
 
 function readProjectState(absProject) {
@@ -80,7 +82,8 @@ function buildPlan(ctx) {
   lines.push(`- [ ] 关卡/模式解锁逻辑正确`);
   lines.push(`- [ ] 货币/道具产出与消耗符合 economy-balance.md 设计`);
   lines.push(`- [ ] 存档/读档（本地 + 云）一致性`);
-  lines.push(`- [ ] 支付链路（${monetization && monetization.includes('iap') ? '含内购' : '无内购'}）`);
+  const purchases = includesIap(monetization) ? '含内购' : monetization === 'iaa' ? '无内购' : '待确认';
+  lines.push(`- [ ] 支付链路（${purchases}）`);
   lines.push('');
 
   // 性能测试
@@ -117,7 +120,7 @@ function buildPlan(ctx) {
     }
   }
   lines.push(`- [ ] 内容安全（无违规词 / 无未授权 IP，见 sensitive-word-gate / ip-compliance-check）`);
-  lines.push(`- [ ] 地图领土合规（含台湾、南海九段线，见 map-territory-check）`);
+  lines.push(`- [ ] 人工核查地图来源、审图要求和领土表示，涉及中国全图时按公开地图规范核对完整性及符号`);
   lines.push(`- [ ] 隐私政策与数据收集告知（见 analytics-ops.md 隐私优先埋点）`);
   lines.push('');
 

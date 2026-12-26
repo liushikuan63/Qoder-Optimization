@@ -1,64 +1,44 @@
 #!/usr/bin/env node
-// iap-eligibility.mjs — 资质/变现可达性唯一机器权威（1.0.8）
-// 输入主体类型 + 变现模式 + 平台 → 输出必办资质 / 流量主可达性 / 虚拟支付能力。
-// 替代"第6引擎 md"，被 compliance-scan / readiness-check 调用（import 或 CLI）。
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// 仅根据平台和变现方式列出材料要求。账号开通状态须在平台后台核实。
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from './lib/output-formatter.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REGISTRY = path.join(__dirname, '..', 'references', 'data', 'spec-registry.json');
-const PLATFORMS = path.join(__dirname, '..', 'references', 'data', 'platforms.json');
-
-function loadJson(p) {
-  try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
+export function includesIap(monetization) {
+  return /\b(iap|hybrid)\b/i.test(String(monetization));
 }
 
-// 软著强制矩阵（platform × monetization）：required / self-declaration / pending
-const SOFT_COPYRIGHT = {
-  wechat: { iaa: 'self-declaration', iap: 'required' },
-  douyin: { iaa: 'required', iap: 'required' },
-  qq: 'pending', kuaishou: 'pending', alipay: 'pending', baidu: 'pending', taobao: 'pending', qgame: 'pending',
-};
-
-// 流量主主体闸门：个人不可
-const TRAFFIC_MASTER_BLOCKED_SUBJECT = ['personal'];
-
 export function evaluate({ platform = 'wechat', subject = 'enterprise', monetization = 'iaa' } = {}) {
-  const reg = loadJson(REGISTRY);
-  const plat = loadJson(PLATFORMS);
-  const sc = SOFT_COPYRIGHT[platform];
-  let softCopyright = 'pending';
-  if (typeof sc === 'object') softCopyright = sc[monetization] || 'pending';
-  else if (sc === 'pending') softCopyright = 'pending';
-
-  const trafficMasterBlocked = TRAFFIC_MASTER_BLOCKED_SUBJECT.includes(subject);
-  const virtualPayment = platform === 'wechat'
-    ? { android: true, ios: false, api: 'wx.requestMidasPayment' }
-    : { android: 'pending', ios: 'pending', api: 'pending-verify' };
-
-  return {
+  const result = {
     platform,
     subject,
     monetization,
-    softCopyright, // required / self-declaration / pending
-    versionNumber: monetization === 'iaa' ? 'not-required' : 'required',
-    trafficMaster: trafficMasterBlocked ? 'blocked-personal' : 'available',
-    virtualPayment,
-    note: 'IOS 虚拟支付以官方小游戏文档为准；Tier-2/3 平台值为 pending-verify，须执行期核实。',
+    softCopyright: 'pending',
+    versionNumber: 'pending',
+    trafficMaster: 'pending',
+    virtualPayment: { android: 'pending', ios: 'pending', api: 'pending-verify' },
+    note: '按主管部门要求核实出版审批、版号和运营资质。按平台规则及账号后台核实流量主与支付权限。',
   };
+  if (platform === 'wechat') {
+    if (includesIap(monetization)) {
+      result.softCopyright = 'required';
+      result.versionNumber = 'required';
+      result.note += '微信含内购的备案须提交网络游戏出版物号核发单和软著登记证书。';
+    } else if (monetization === 'iaa') {
+      result.softCopyright = 'conditional';
+      result.note += '微信 IAA 备案遇名称含英文或“软件”、品牌或公众人物合作等情形须提交软著证书或对应授权材料。';
+    }
+    result.virtualPayment.api = 'wx.requestMidasPayment';
+    result.virtualPayment.itemApi = 'wx.requestMidasPaymentGameItem';
+    result.note += '微信 iOS 虚拟支付须核对签约状态，未开通时隐藏充值和商城等入口，禁止引导外部支付。';
+  } else if (platform === 'douyin') {
+    result.softCopyright = 'required';
+    result.note += '抖音软著材料须与官网登记一致，权利人与平台主体不一致时先提交授权证明。';
+  } else {
+    result.note += '该平台资质要求待核实。';
+  }
+  return result;
 }
 
-function main() {
-  const argv = process.argv.slice(2);
-  const get = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
-  const result = evaluate({
-    platform: get('--platform') || 'wechat',
-    subject: get('--subject') || 'enterprise',
-    monetization: get('--monetization') || 'iaa',
-  });
-  console.log(JSON.stringify(result, null, 2));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  console.log(JSON.stringify(evaluate(parseArgs()), null, 2));
 }
-
-// CLI 模式（有参数时运行），被 import 时仅导出 evaluate
-if (process.argv.length > 2) main();

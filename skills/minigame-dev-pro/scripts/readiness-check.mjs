@@ -8,12 +8,13 @@
  *  - 对照14项上架就绪度清单逐项检查
  *  - 检测配置文件完整性、包体大小、隐私指引、防沉迷等
  *  - 输出结构化报告，标注阻断项和警告项
- *  - 给出预估审核通过率
+ *  - 汇总本地静态检查通过占比
  */
 
 import { existsSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { detectProject } from './lib/project-detector.mjs';
+import { evaluate } from './iap-eligibility.mjs';
 import { outputSuccess, outputError, parseArgs, printHelp } from './lib/output-formatter.mjs';
 
 const HELP = `上架就绪度自检（14项）
@@ -23,6 +24,8 @@ const HELP = `上架就绪度自检（14项）
 
 选项:
   --project <路径>    小游戏项目根目录（必填）
+  --platform <名称>   wechat / douyin（默认 wechat）
+  --monetization <模式>  iaa / iap / hybrid
   --json              以 JSON 格式输出
   --help              显示帮助
 
@@ -56,21 +59,14 @@ async function main() {
   }
 
   const project = detectProject(projectPath);
-  const checks = runAllChecks(projectPath, project);
+  const checks = runAllChecks(projectPath, project, args);
 
   const passed = checks.filter((c) => c.status === 'pass').length;
   const blocked = checks.filter((c) => c.status === 'block');
   const warnings = checks.filter((c) => c.status === 'warn');
 
-  // 预估通过率
-  let passRate;
-  if (passed === 14) passRate = '85-95%';
-  else if (passed >= 12) passRate = '60-75%';
-  else passRate = '<50%';
-
   let recommendation;
-  if (passed === 14) recommendation = '可以提交审核';
-  else if (blocked.length === 0) recommendation = '修复警告项后提交';
+  if (blocked.length === 0) recommendation = '提交前核实警告项、实际运行效果及平台资质';
   else recommendation = `需修复 ${blocked.length} 个阻断项后才能提交`;
 
   outputSuccess({
@@ -78,11 +74,12 @@ async function main() {
     project: projectPath,
     projectName: project.projectName,
     appId: project.appId,
-    totalChecks: 14,
+    totalChecks: checks.length,
     passed,
     blockedCount: blocked.length,
     warningCount: warnings.length,
-    estimatedPassRate: passRate,
+    estimatedPassRate: null, // 兼容旧字段。静态检查无法估算审核通过概率。
+    localPassRate: Math.round(passed * 100 / checks.length) + '%',
     recommendation,
     checks,
     blockedItems: blocked.map((c) => ({ id: c.id, name: c.name, issue: c.issue, fix: c.fix })),
@@ -90,7 +87,7 @@ async function main() {
   }, args.json);
 }
 
-function runAllChecks(projectPath, project) {
+function runAllChecks(projectPath, project, args) {
   return [
     check1Playable(projectPath, project),
     check2FirstExperience(projectPath, project),
@@ -103,7 +100,7 @@ function runAllChecks(projectPath, project) {
     check9Ads(projectPath, project),
     check10Share(projectPath, project),
     check11UserAgreement(projectPath, project),
-    check12Copyright(projectPath, project),
+    check12Copyright(projectPath, args),
     check13SelfReview(projectPath, project),
     check14Account(projectPath, project),
   ];
@@ -258,20 +255,13 @@ function check11UserAgreement(projectPath, project) {
   return makeResult('C11', '用户协议', 'warn', '未检测到用户协议文件', '创建用户协议文档并确保可访问');
 }
 
-function check12Copyright(projectPath, project) {
+function check12Copyright(projectPath, args) {
   const has = existsSync(join(projectPath, '软著'))
     || existsSync(join(projectPath, 'docs', 'software-copyright'))
     || existsSync(join(projectPath, 'copyright.txt'));
-  if (has) return makeResult('C12', '软著/资质', 'pass');
-  // 软著要求因「平台 × 变现模式」而异：微信 IAA 可走《著作权自我声明》非必填；IAP / 抖音必填。
-  // 用 --monetization iaa|iap --platform wechat|douyin 可精确判定；未指定时给矩阵提示，不做一刀切结论。
-  const a = parseArgs();
-  const monet = (a.monetization || '').toLowerCase();
-  const plat = (a.platform || '').toLowerCase();
-  let hint = '软著要求因平台与变现模式而异：微信纯广告(IAA)可走《著作权自我声明》非必填；含内购(IAP)/抖音必填。详见 compliance-rules.md RULE-002';
-  if (monet === 'iap' || plat === 'douyin') hint = '该项目需软著：尽早提交软著申请（周期30-60 天，名称须与游戏名一致）';
-  else if (monet === 'iaa' && plat === 'wechat') hint = '微信纯广告(IAA)软著非必填，可走《著作权自我声明》；如需品牌/含英文名称等情形仍可能需软著';
-  return makeResult('C12', '软著/资质', 'warn', '未检测到软著材料', hint);
+  const { note } = evaluate({ platform: args.platform, monetization: String(args.monetization || '').toLowerCase() });
+  const issue = has ? '已发现材料路径，资质及授权待人工核实' : '未检测到软著材料，须核实适用要求';
+  return makeResult('C12', '软著/资质', 'warn', issue, note);
 }
 
 function check13SelfReview(projectPath, project) {
