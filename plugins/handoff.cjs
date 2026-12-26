@@ -4,13 +4,14 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { archiveEntries } = require('../scripts/archive-entries.cjs');
-const { isPublicFile } = require('../scripts/pack-share-extras.cjs');
-const { loadPlan, payload, validateEntry } = require('./build.cjs');
+const { isDesignAsset, isPublicFile } = require('../scripts/pack-share-extras.cjs');
+const { loadPlan, payload, validateEntry, validateDesignAssets } = require('./build.cjs');
 const { userPlugins, activeProviders } = require('../scripts/plugin-providers.cjs');
 const { treeDigest } = require('../scripts/capability-advisor.cjs');
 const roots = require('../scripts/capability-roots.cjs');
 
 const registryFile = 'plugins/installed_plugins_v2.json';
+const designStarter = 'skills/design-taste-frontend/assets/starter.html';
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const json = value => JSON.stringify(value, null, 2) + '\n';
 
@@ -91,7 +92,12 @@ function readUpdate(file) {
   }
   const commands = components.some(id => id.startsWith('command:'));
   if (manifest.commands !== (commands ? './commands/' : undefined)) throw new Error('插件命令清单不符');
+  if ([...files.keys()].some(isDesignAsset)) validateDesignAssets(files);
   return { name, version, components, files, sha256 };
+}
+
+function losesDesignAssets(current, files) {
+  return current.name === 'qo-design' && !files.has(designStarter) && fs.existsSync(path.join(current.dir, designStarter));
 }
 
 function singleUpdate(plan, previous, file, snapshot) {
@@ -106,6 +112,9 @@ function singleUpdate(plan, previous, file, snapshot) {
   if (!sameMembers(prior.components, components)) throw new Error('插件入口有增减或改名，请用新版完整版迁移：' + name);
   const digest = fingerprint(files);
   const order = version.localeCompare(current.version, 'en', { numeric: true });
+  if (order > 0 && losesDesignAssets(current, files)) {
+    throw new Error('当前设计插件已含素材，请使用带素材的插件 ZIP 或合并同版本 design-assets 附件后用完整版更新');
+  }
   if (order < 0 || (!order && digest !== prior.digest)) throw new Error('拒绝插件降级或同版本替换不同内容：' + name);
   const registry = path.join(client, registryFile);
   const registryBefore = snapshot(registry);
@@ -177,7 +186,7 @@ function candidates(plan, previous, options, snapshot) {
       plan.diagnostics.push('PLUGIN_HELD：' + name + ' 存在项目登记、停用选择或未核验来源，保留现状。');
       continue;
     }
-    const assets = name === 'qo-design' && fs.existsSync(path.join(root, 'skills/design-taste-frontend/assets/starter.html'));
+    const assets = name === 'qo-design' && fs.existsSync(path.join(root, designStarter));
     const files = payload(plugin, { ...bundle, assets });
     const digest = fingerprint(files);
     if (assets && designDigest && digest !== designDigest) throw new Error('设计素材与本版发布清单不符，请核对同版本 design-assets 附件');
@@ -198,12 +207,17 @@ function candidates(plan, previous, options, snapshot) {
           plan.diagnostics.push('PLUGIN_ASSETS_KEPT：沿用已核验的设计素材。');
           continue;
         }
-        if (managed && order > 0 && sameMembers(prior.components, components)) {
-          // A separately delivered patch belongs to the installed plugin.
-          // Replaying an older bundle must not rewrite it or its version.
+        // Keep a separately updated plugin or its verified assets when the
+        // incoming bundle would remove them. Entry changes need a full migration.
+        const keepAssets = managed && order < 0 && losesDesignAssets(current, files);
+        const compatible = managed && sameMembers(prior.components, components);
+        if (keepAssets && !compatible) throw new Error('设计插件入口有变化，请先合并同版本 design-assets 附件再升级');
+        if (compatible && (order > 0 || keepAssets)) {
           state.candidates.push({ name, provider: { ...prior, restore }, dir: current.dir, install: false, current, prior });
           for (const component of components) state.ids.add(component);
-          plan.diagnostics.push('PLUGIN_NEWER：沿用 ' + id + ' ' + current.version + '，随包版本 ' + version);
+          plan.diagnostics.push(keepAssets
+            ? 'PLUGIN_ASSETS_KEPT：沿用 ' + id + ' ' + current.version + ' 及素材，请合并同版本 design-assets 附件后再升级到 ' + version
+            : 'PLUGIN_NEWER：沿用 ' + id + ' ' + current.version + '，随包版本 ' + version);
           continue;
         }
         addAssets = assets && !order && managed && id.endsWith('@local') && records.plugins[id].length === 1 &&
@@ -280,7 +294,7 @@ function select(plan, items, options, snapshot) {
       pending.push({ id, target, before, remove: true, originalDigest: verified.digest });
     }
     const legacyDesign = pending.find(item => item.id === 'skill:design-taste-frontend');
-    if (legacyDesign && candidate.files && !candidate.files.has('skills/design-taste-frontend/assets/starter.html') &&
+    if (legacyDesign && candidate.files && !candidate.files.has(designStarter) &&
         fs.existsSync(path.join(legacyDesign.target, 'assets/starter.html'))) {
       const assetsBase = path.dirname(items.get(legacyDesign.id).baseline.catalogFile);
       const bundle = loadPlan(plan.root);

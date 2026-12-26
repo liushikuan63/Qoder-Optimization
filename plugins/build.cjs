@@ -220,6 +220,12 @@ function clarification(plugin, base) {
   return qualifyCommands(lines.join('\n').trimEnd(), plugin) + '\n';
 }
 
+function validateDesignAssets(files) {
+  for (const asset of ['LICENSE.txt', 'starter.html', 'system.css', 'system.js', 'ui/index.json']) {
+    if (!files.has('skills/design-taste-frontend/assets/' + asset)) throw new Error('请先合并同版本 design-assets 附件，缺少 ' + asset);
+  }
+}
+
 function copyComponent(add, entry, plugin, options) {
   const { name, category, source: file } = entry;
   const markdown = category === 'command' || category === 'agent';
@@ -239,9 +245,7 @@ function copyComponent(add, entry, plugin, options) {
     // skill itself, scripts and generated references always come from base.
     const assetBase = options.assetsBase || base;
     const assets = options.assetsBase ? filesUnder(assetBase, file + '/assets') : files.filter(isDesignAsset);
-    for (const asset of ['LICENSE.txt', 'starter.html', 'system.css', 'system.js', 'ui/index.json']) {
-      if (!assets.includes(file + '/assets/' + asset)) throw new Error('请先合并同版本 design-assets 附件，缺少 ' + asset);
-    }
+    validateDesignAssets(new Set(assets));
     for (const item of assets) add(item, fs.readFileSync(source(item, false, assetBase)));
   }
   for (const item of core) {
@@ -374,7 +378,7 @@ function main(args) {
   console.log('已生成 ' + options.plugins.length + ' 个插件：' + path.resolve(values.out));
 }
 
-module.exports = { plan, loadPlan, payload, buildPlugin, validateEntry };
+module.exports = { plan, loadPlan, payload, buildPlugin, validateEntry, validateDesignAssets };
 if (require.main === module) {
   try { main(process.argv.slice(2)); }
   catch (error) { console.error('PLUGIN_ERROR: ' + error.message); process.exitCode = 2; }

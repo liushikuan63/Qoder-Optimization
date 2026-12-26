@@ -266,6 +266,8 @@ node scripts/install-package.cjs --client-root "$client" --update-plugin "$env:U
 
 安装或升级 `qo-office` 后，使用 `office-docs` 前先在当前插件的 `skills/office-docs` 目录运行 `npm ci --ignore-scripts`。安装器核对插件内容时会跳过该目录下运行时生成的 `node_modules/`，继续核对 `package-lock.json` 和其他随包文件。
 
+已经给 `qo-design` 装过建站素材时，单独升级请用带素材的插件 ZIP。完整版更新时若看到 `PLUGIN_ASSETS_KEPT`，安装器会沿用已核验的插件和素材。提示中的插件版本低于随包版本时，把同版 `*-design-assets.zip` 合并到新版分享包，再运行 `node scripts/install-package.cjs --plugins qo-design --dry-run`。首次补装同版素材会显示 `PLUGIN_ASSETS_ADD`。确认后将 `--dry-run` 换成 `--yes`。
+
 ### 收到了市场 ZIP
 
 把 `qoder-optimization-plugins-<版本>.zip` 解压到一个方便长期保留的目录。找到里面和 `README.md` 同级的 `.qoder-plugin/marketplace.json`。在**要使用插件的项目目录**打开终端，登记这个市场。命令以 Qoder CLI 1.1.65 为例，`--scope local` 只给当前项目的自己使用。

@@ -7,6 +7,7 @@ const path = require('node:path');
 const { choosePlugins, recommend } = require('../plugins/choose.cjs');
 const { buildPlugin, loadPlan, payload } = require('../plugins/build.cjs');
 const { fingerprint } = require('../plugins/handoff.cjs');
+const { zipContents } = require('../scripts/pack-folder.js');
 const { plugins } = require('../plugins/domains.json');
 const { prepare } = require('../scripts/install-package.cjs');
 const { LOG_FILE } = require('../scripts/skill-usage.cjs');
@@ -136,11 +137,46 @@ test('design assets can be added once and survive a lightweight update without r
   assert.throws(preview, /已接续插件内容/);
   fs.rmSync(installPath, { recursive: true });
   buildPlugin(installPath, plugin, expanded);
-  write('package-activation.json', { pluginProviders: plan.handoff.providers });
+  write('package-activation.json', { pluginProviders: plan.handoff.providers, ready: true });
   fs.renameSync(assets, path.join(dir, 'separate-assets'));
   const keep = preview().handoff.candidates[0];
   assert.equal(keep.install, false);
   assert.equal(keep.provider.digest, designPluginDigest);
+
+  // A later light package must also keep the verified cache until its
+  // matching attachment is available. Exercise the single-ZIP path too.
+  const domains = path.join(bundle.base, 'plugins/domains.json');
+  const data = JSON.parse(fs.readFileSync(domains));
+  data.plugins.find(row => row.name === plugin.name).version = '9.8.7';
+  fs.writeFileSync(domains, JSON.stringify(data));
+  const next = loadPlan(bundle.base).plugins.find(row => row.name === plugin.name);
+  const source = path.join(dir, 'qo-design');
+  const updatePlugin = source + '.zip';
+  const single = () => prepare({ client, catalogFile, updatePlugin });
+  buildPlugin(source, next, bundle);
+  fs.writeFileSync(updatePlugin, zipContents(source));
+  assert.throws(single, /design-assets/);
+  const held = preview();
+  assert.ok(held.diagnostics.some(line => line.includes('PLUGIN_ASSETS_KEPT') && line.includes('design-assets')));
+  assert.equal(held.handoff.candidates[0].install, false);
+  assert.equal(held.handoff.providers[0].version, plugin.version);
+  assert.equal(held.handoff.providers[0].digest, designPluginDigest);
+
+  fs.renameSync(path.join(dir, 'separate-assets'), assets);
+  const nextDigest = fingerprint(payload(next, expanded));
+  fs.writeFileSync(path.join(bundle.base, 'edition.json'), JSON.stringify({
+    edition: 'full', version: bundle.version, designPluginDigest: nextDigest,
+  }));
+  const upgrade = preview().handoff.candidates[0];
+  assert.equal(upgrade.install, true);
+  assert.equal(upgrade.provider.digest, nextDigest);
+  const complete = path.join(dir, 'with-assets');
+  buildPlugin(complete, next, expanded);
+  fs.writeFileSync(updatePlugin, zipContents(complete));
+  assert.equal(single().handoff.candidates[0].provider.digest, nextDigest);
+  fs.unlinkSync(path.join(complete, 'skills/design-taste-frontend/assets/system.js'));
+  fs.writeFileSync(updatePlugin, zipContents(complete));
+  assert.throws(single, /design-assets.*system.js/);
 });
 
 test('full edition resolves the interactive choices against actual package contents', async t => {
