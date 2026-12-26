@@ -26,10 +26,10 @@
 | `PreToolUse` | `edit-guard.js` | 10 | 改不可回滚文件前的备份提醒（advisory，不拦截）；命中技能 / 规则 / 记忆 / hook / MCP / agent 等载体目录时追加 `carrier-preflight` 提醒 |
 | `PreToolUse` | `huge-output-guard.js` | 10 | 拦"整读大文件 / 无输出限流"的命令（防大会话被传输层掐断） |
 | `PreToolUse` | `commit-scope-guard.js` | 10 | 拦 **`git commit … -- <路径>` 且这些路径在工作区还有未提交改动**：带 pathspec 的提交取的是工作区内容，会绕过 `git update-index --cacheinfo` 暂存好的 partial blob，把并行会话的在途改动扫进这次提交。`git` 与 `commit` 之间的全局选项（`-C <path>`、`--git-dir=`、`--work-tree=`、`-c k=v`）同样识别，cwd 取 `-C` 指定的路径。**它不管 `git add -A` / `.`**——那条禁令属 AGENTS 与 `ship-clean-pr`，放行是正确行为 |
-| `PreToolUse` | `cua-cursor-guard.js` | 10 | 拦手搓 Win32/SendInput 级桌面原语，改走 CUA 驱动 |
+| `PreToolUse` | `cua-cursor-guard.js` | 10 | 记录输入动作前的光标位置，按配置拦截前台输入、桌面指针移动及直接调用 Win32/SendInput 的命令 |
 | `PreToolUse` | `risky-match-guard.js` | 10 | 拦按模式/镜像名杀进程、无 WHERE 的破坏性 SQL 等匹配型危险操作；**还兼作三个门禁的 Pre 入口**：① 认证锁库（委托 `auth-lock-core.js`；core 缺失时该半边会静默失效，故崩错写进本守卫台账 `auth-lock-pre-error|...`，开关 `~/.qoder/auth-lock-guard.json`）② **记忆优先**（本会话一次记忆都没读过就要动远程 / 数据库 / 服务启停 / 对外部署时，拦一次并给出查记忆指引；每类只提醒一次，读过记忆即静默放行；关：本守卫配置文件写 `{"memoryFirst":false}`，整守卫关是 `{"disabled":true}`）③ **重依赖宽检索**（委托 `grep-scope-core.cjs`，`Grep`/`Glob` 的 path 落在含 `node_modules*` 的根时硬拦并给收窄改法；扫不完/超预算 fail-open，开关 `~/.qoder/grep-scope-guard.json`）。**覆盖面边界（F18c）**：长选项 `rm --recursive --force dir/*` 与 SQL 注释插入 `DELETE /*c*/ FROM t` 已纳入判据；但**变量间接化**（`RM=rm; $RM -rf dir/*`）静态匹配求解不了，属已知边界、会**放行**——这类命令仍须人工先预览命中清单，别把本守卫当完整安全边界 |
 | `PreToolUse` | `win-path-guard.js` | 10 | 拦 Bash 命令里混进 Windows 原生路径（`C:\…` 交给 Git Bash 会变成 `C:…`）与盘符形态误判；命中就给可粘贴的 `/c/…` 改法。本机 matcher `^Bash$` |
-| `PostToolUse` | `cua-cursor-guard.js` | 10 | 同上（提交后再兜一道） |
+| `PostToolUse` | `cua-cursor-guard.js` | 10 | 对比动作前后的光标位置，发生偏移时尝试还原并复验，无法确认还原时提示人工核对 |
 | `PostToolUse` | `auth-lock-guard.js` | 10 | **认证失败计数器**：只看工具返回里的认证/锁定类签名，按目标（服务别名/主机/账号任一相同）累计，满 3 次后由上面那个 Pre 入口硬拦该目标的一切连接动作（防"重试到把数据库账号锁死"——锁定阈值约 10 次，且只能人工解锁）；`--status` 查看、`--clear ALL` 人工解除。可选 `matcher` 缩小触发面（本机用 `^Bash$|mcp_call|mcp__dbhub__.*`） |
 | `PostToolUse` | `attempt-lock-guard.js` | 10 | **同类连败计数器**：判据在 `attempt-lock-core.js`，同一目标（family + 去开关后的前三个词）连续失败 3 次即由 Pre 入口硬拦下一次同类调用，成功一次清零；覆盖构建 / 测试 / 部署，不限于数据库认证。解封 `attempt-lock-guard.js --clear`，关 `~/.qoder/attempt-lock.json`。本机 matcher `^Bash$` |
 | `PostToolUse` | `tool-payload-guard.js` | 10 | **返回侧体积**：单条工具返回 >2MB（`TPG_BYTES`）当场提示改用摘要推进，同会话同工具只提醒一次；补 Pre 守卫拦不住的"返回才知道多大"。本机 matcher `^Bash$|^Read$|^Agent$|^Task$|mcp_call` |
@@ -100,7 +100,8 @@ Qoder Memory 的三个公开工具支持裸名，以及 `mcp__qoder-memory__` �
 | 逐守卫多入口 | 完整安装器生成原生可执行文件 + args 接线 | 默认路径，不经 shell；升级时校验脚本、事件、参数、matcher 与预算 |
 | dispatcher 单入口 | 人工核对后将 `PreToolUse` / `PostToolUse` 各统一为一个对应 dispatcher | 需要串行聚合守卫的现有环境；不自动迁移未知或自定义接线 |
 
-- **覆盖与边界**：dispatcher 串行调用各自 `GUARDS` 表列出的公开守卫，Pre 六项、Post 五项（另有可选 continuity）。通过 catalog 安装时补齐这些静态依赖，包括 Post 的 `image-detail-trigger.js`；缺失项仍记 `skip-missing` 并继续（fail-open），因此必须复核台账，不能把无报错当作所有守卫都在跑。
+- **覆盖与边界**：dispatcher 按 `GUARDS` 表串行调用命中的守卫，Pre 8 项、Post 7 项，另有可选 continuity。Pre 和 Post 均识别 `cua-computer-use`、旧名 `cua-driver` 及其下划线形式。Post 的上下文检查覆盖网页搜索、抓取、浏览器、直连 MCP 和 `mcp_call`。
+- **依赖与降级**：通过 catalog 安装时会补齐守卫依赖。缺失项记 `skip-missing`。受保护的记忆写入在守卫不可用时要求确认，上下文检查不可用时发出告警或按配置阻断。其余缺失项跳过，请复核台账。
 - **升级冲突**：完整安装器识别并升级已验证的 legacy / native argv / 包装器入口；遇到 dispatcher 会明确报冲突并原样保留配置，避免重复调用。不自动删除第三方 hook 或改变自定义 matcher。Stop 只对已校验的两条托管槽位归序，保留其他 hook 的位置和字段。
 - 记忆守卫升级只扩展由相应守卫独占且与历史模板完全相同的 matcher。Pre 支持有 Bash 和无 Bash 两种旧模板，Post 支持旧的上下文审查模板。定制 matcher 或共用旧 matcher 的组进入人工审阅。
 - **continuity 是可选项**：`post-tool-dispatcher.js` 按 `CONTINUITY_CJS` 环境变量或 `<客户端目录>/scripts/continuity.cjs` 解析，**不硬编码任何本机安装路径**；未安装时自动跳过。

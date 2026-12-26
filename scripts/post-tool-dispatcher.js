@@ -26,11 +26,11 @@ const INVALID_INPUT_WARNING = '【上下文安全】PostToolUse 输入格式无�
 // 顺序与原 settings.json 中 PostToolUse 条目顺序一致。
 const GUARDS = [
   { name: 'continuity', file: process.env.CONTINUITY_CJS || path.join(CLIENT_ROOT, 'scripts', 'continuity.cjs'), args: ['hook'], matcher: /^(Write|Edit|Bash)$/ },
-  { name: 'cua-cursor-guard', file: path.join(__dirname, 'cua-cursor-guard.js'), args: [], matcher: /mcp_call|mcp__cua[_-]?driver__.*|^Bash$/ },
+  { name: 'cua-cursor-guard', file: path.join(__dirname, 'cua-cursor-guard.js'), args: [], matcher: /mcp_call|mcp__cua[_-]?(?:driver|computer[_-]?use)__.*|^Bash$/ },
   { name: 'auth-lock-guard', file: path.join(__dirname, 'auth-lock-guard.js'), args: [], matcher: /^Bash$|mcp_call|mcp__dbhub__.*/ },
   { name: 'attempt-lock-guard', file: path.join(__dirname, 'attempt-lock-guard.js'), args: [], matcher: /^Bash$/ },
   { name: 'tool-payload-guard', file: path.join(__dirname, 'tool-payload-guard.js'), args: [], matcher: /^Bash$|^Read$|^Agent$|^Task$|mcp_call/ },
-  { name: 'context-risk-guard', file: path.join(__dirname, 'context-risk-guard.js'), args: [], matcher: /^(Bash|Read|Agent|Task|(?:mcp__qoder-memory__)?(?:GetMemory|SearchMemory))$|mcp_call/ },
+  { name: 'context-risk-guard', file: path.join(__dirname, 'context-risk-guard.js'), args: [], matcher: /^(?:Bash|Read|Agent|Task|web_search|web_fetch|WebSearch|WebFetch|Fetch|Browser|OpenUrl|Search|mcp__.*|GetMemory|SearchMemory)$|mcp_call/ },
   { name: 'secret-leak-guard', file: path.join(__dirname, 'secret-leak-guard.js'), args: [], matcher: /^Bash$|^Read$|mcp_call/ },
   { name: 'image-detail-trigger', file: path.join(__dirname, 'image-detail-trigger.js'), args: [], matcher: /^Read$/ },
 ];

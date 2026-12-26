@@ -513,6 +513,37 @@ test('tool dispatchers', async (t) => {
     assert.ok(!/tool-payload-guard/.test(write.ledger), 'matcher 不命中时台账不得出现该守卫');
   });
 
+  await t.test('web, browser and direct MCP responses reach the context guard', () => {
+    const box = sandbox('post-web-context');
+    const term = 'pending-web-review';
+    fs.writeFileSync(path.join(box.client, 'context-risk-guard.json'), JSON.stringify({ mode: 'block', denyTerms: [term] }));
+    const check = (tool, response) => run(POST, { hook_event_name: 'PostToolUse', tool_name: tool, tool_response: response }, box);
+    for (const tool of ['web_search', 'web_fetch', 'WebSearch', 'WebFetch', 'Browser', 'Fetch', 'OpenUrl', 'Search', 'mcp__fixture__list']) {
+      const result = check(tool, term);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(only(result.stdout).decision, 'block', tool);
+      assert.match(result.stdout, /USER-TERM/, tool);
+    }
+    assert.equal(check('WebSearch', 'ordinary result').stdout, '');
+    assert.equal(check('ProjectSearch', term).stdout, '');
+  });
+
+  await t.test('both CUA service names reach the Pre and Post cursor guard', () => {
+    for (const server of ['cua-computer-use', 'cua_computer_use', 'cua-driver', 'cua_driver']) {
+      const box = sandbox(server);
+      const env = {
+        CUA_GUARD_STATE_DIR: box.client, CUA_GUARD_BIN: path.join(box.dir, 'absent-driver'),
+        CUA_GUARD_TEST_STUBS: '1', CUA_GUARD_TEST_NO_USER32: '1', CUA_GUARD_DEADLINE_MS: '1',
+      };
+      const event = { tool_name: 'mcp__' + server + '__click', tool_input: { delivery_mode: 'foreground' } };
+      const pre = run(PRE, { ...event, hook_event_name: 'PreToolUse' }, box, env);
+      assert.equal(only(pre.stdout).hookSpecificOutput.permissionDecision, 'deny', server);
+      const post = run(POST, { ...event, hook_event_name: 'PostToolUse' }, box, env);
+      assert.equal(post.status, 0, post.stderr);
+      assert.match(fs.readFileSync(path.join(box.client, 'decisions.log'), 'utf8'), /post\|click\|no-snapshot/, server);
+    }
+  });
+
   await t.test('exposed memory tools reach their own guard and unrelated tool names stay quiet', () => {
     const box = sandbox('plugin-memory-tools');
     fs.writeFileSync(path.join(box.client, 'context-risk-guard.json'), JSON.stringify({ denyTerms: ['pending-note-review'] }));
