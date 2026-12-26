@@ -476,6 +476,8 @@ function workflowBinding(context) {
       || !workflowText(context.workspaceKey) || !path.isAbsolute(context.workspaceKey)
       || !/^[a-f0-9]{64}$/.test(context.requestDigest || '')) fail('INVALID_WORKFLOW_CONTEXT', 'current request identity and absolute workspace are required');
   const keys = ['readOnly', ...Object.keys(WORKFLOW_CHOICES)];
+  // 旧请求未携带该限制，保留其绑定。新请求的无卡决定也必须参与校验。
+  if (context.restrictions && Object.hasOwn(context.restrictions, 'kickoff')) keys.push('kickoff');
   workflowObject(context.restrictions, keys, 'INVALID_WORKFLOW_CONTEXT');
   if (keys.some(key => typeof context.restrictions[key] !== 'boolean')) fail('INVALID_WORKFLOW_CONTEXT', 'restrictions must be explicit booleans');
   return crypto.createHash('sha256').update(JSON.stringify([
@@ -483,7 +485,7 @@ function workflowBinding(context) {
     context.requestDigest, keys.map(key => context.restrictions[key]),
   ])).digest('hex');
 }
-function createWorkflowContext(event) {
+function createWorkflowContext(event, { hasCard = true } = {}) {
   if (!event || typeof event.prompt !== 'string' || !event.prompt.trim() || typeof event.cwd !== 'string' || !path.isAbsolute(event.cwd)) fail('INVALID_WORKFLOW_CONTEXT', 'full prompt and absolute cwd are required');
   const decisionId = crypto.randomUUID();
   const context = {
@@ -492,10 +494,12 @@ function createWorkflowContext(event) {
     requestDigest: crypto.createHash('sha256').update(event.prompt).digest('hex'),
     restrictions: workflowRestrictions(event.prompt),
   };
+  if (String(event.permission_mode).toLowerCase() === 'plan') context.restrictions.readOnly = true;
+  if (!hasCard || context.restrictions.readOnly) context.restrictions.kickoff = true;
   workflowBinding(context);
   return context;
 }
-function buildWorkflowNote(context, script) {
+function buildWorkflowNote(context, script, { askTool = true } = {}) {
   const binding = workflowBinding(context);
   if (!workflowText(script, 32768) || !path.isAbsolute(script)) fail('INVALID_WORKFLOW_COMMAND', 'an absolute advisor script is required');
   const command = { executable: process.execPath, args: [script, '--workflow-decision', '-', '--binding', binding, '--json'] };
@@ -505,17 +509,24 @@ function buildWorkflowNote(context, script) {
     ? value => "'" + value.replace(/'/g, "''") + "'"
     : value => "'" + value.replace(/'/g, "'\\''") + "'";
   const shellCommand = (process.platform === 'win32' ? '& ' : '') + [command.executable, ...command.args].map(quote).join(' ');
-  return '\n【工作方式 · 模型判断】由当前主会话模型依据完整用户消息、当前授权和最小只读现场证据，判断并行、目标、验证选档、成文是否值得采用，并把文档/目标/并行结论写入开工确认卡；关键词仅召回候选，不决定启用。hook 不另调模型、不联网。'
+  const { readOnly, kickoff, verification } = context.restrictions;
+  const channel = askTool ? '用 AskUserQuestion' : '在正文中';
+  const approval = kickoff
+    ? channel + '只询问仍需授权的事项（ASK_SEPARATELY），写并行默认串行，须明确选中 opt-in。'
+    : '文档、目标、验证档与并行计划审批全部并入开工确认卡（见 KICKOFF 注入块）：' + (askTool ? '用 AskUserQuestion 一次弹窗' : '正文一次问全')
+      + '、最多 4 问；把 cardPrefill 原样并入卡片作预填推荐。';
+  return '\n【工作方式 · 模型判断】由当前主会话模型依据完整用户消息、当前授权和最小只读现场证据，判断并行、目标、验证选档、成文是否值得采用；关键词仅召回候选，不决定启用。hook 不另调模型、不联网。'
     + '\nWORKFLOW_CONTEXT ' + JSON.stringify(context)
     + '\nWORKFLOW_BINDING ' + binding
     + '\nWORKFLOW_COMMAND ' + JSON.stringify(command)
     + '\nWORKFLOW_SHELL_COMMAND ' + JSON.stringify(shellCommand)
     + '\n结构化输入：{schema:1,context:<上方原样对象>,model:{schema:1,bindingDigest:<上方绑定值>,taskId:<当前任务ID>,intent:question|read-only|execute|continuation|unclear,confidence:low|medium|high,sourceRefs:[<真实来源>],reason:<简短判断>,parallel:assess|skip,goal:recommend|skip,verification:assess|skip,documentation:recommend|skip},parallelPlan?:<parallel-plan 的完整输入>,verificationRequest?:<verification-policy 的完整输入>}。不能编造事实或授权；confidence 是自评，不是正确性证明。'
     + '\n在业务写入或启用额外流程前，按 WORKFLOW_COMMAND 的 executable 和 args 原样调用，结构化输入经 stdin 传入；WORKFLOW_SHELL_COMMAND 是本机 ' + (process.platform === 'win32' ? 'PowerShell' : 'POSIX shell') + ' 的等价命令。只读任务不写请求文件。没有当前身份、结果无效或 NEEDS_FACTS 时不回退成关键词自动启用；保留串行/任务清单及必需验证，补足最小证据后再判断。'
-    + '\n开工自检（模型判断，不等关键词）：① 含混自检：主动判断请求是否存在多种合理解读、对象/范围/验收是否明确；误判会导致返工时，先用 AskUserQuestion 给 2–4 个真实备选（推荐项在前、写清代价）确认后开工；② 能力自检：对照当前任务判断是否需要已安装的专项能力，建议与关键词只是召回线索——命中也要核对适用边界，未命中不代表没有适用能力（可用 skills-router / skill-load 检索）；两项都不得为明确单步请求制造确认门。'
-    + '\n文档、目标、验证档与并行计划审批全部并入开工确认卡（见 KICKOFF 注入块）：一次弹窗、最多 4 问＝计划（含并行）/文档/目标/验证档；把 cardPrefill 原样并入卡片作预填推荐，不另开弹窗。未确认按不建目标、不成文、不启用并行处理，不依据模型建议调用 CreateGoal。只读检查可并行、无需征求；写并行须在计划问里显式选中 opt-in（推荐默认恒为串行），写入收敛单会话；只读任务只展示计划，不写文件、不派发。'
-    + '\n验证选档须给真实 facts/checks/baseline，taskId 绑定当前任务，sessionId/workspaceKey/requestMessageId 与本轮 context 一致；当本请求属于业务写入/执行类且未 veto 选档时，必须在开工前把推荐档与四个选项作为开工卡的「验证档」问取得明确选择（本轮没有开工卡时才单独 AskUserQuestion），facts/checks/baseline 不足时先补最小只读证据，未答复/取消不默认档，同任务不重复询问；没有 resolveAuthority 仍为咨询模式，不调用 applyChoice/beginVerification。skip 只跳过可选选档，不能删除必需验证或降低发布检查。'
-    + '\nfacts.uncertainty 描述动作风险；只是结论尚待取证时写 uncertaintyScope=conclusion（仅本地+可逆+非敏感+低影响低风险免阻断并标注结论待取证，高风险仍 NEEDS_FACTS）。'
+    + '\n只读检查可并行、无需征求；' + (readOnly ? '本轮只展示计划，不启动实施、不派发。' : approval)
+    + '未确认按不建目标、不成文、不启用并行处理，不依据模型建议调用 CreateGoal。'
+    + (readOnly || verification ? '\n保留必需验证，跳过可选选档。'
+      : '\n验证选档须给真实 facts/checks/baseline，taskId 绑定当前任务，sessionId/workspaceKey/requestMessageId 与本轮 context 一致；执行前按裁决展示推荐档与四个选项，取得明确选择，未答复/取消不默认档。没有 resolveAuthority 仍为咨询模式，不调用 applyChoice/beginVerification。skip 不能删除必需验证或降低发布检查。'
+        + '\nfacts.uncertainty 描述动作风险；只是结论尚待取证时写 uncertaintyScope=conclusion（仅本地+可逆+非敏感+低影响低风险免阻断并标注结论待取证，高风险仍 NEEDS_FACTS）。')
     + '\n继续同一任务先核对既有计划、目标和明确答复；已有适用选择不重复询问，拒绝/取消不催问，范围或事实改变重新判断。所有裁决只是建议，不发放创建目标、派发、写入、安装、发布或生产操作权限。';
 }
 function evaluateWorkflowDecision(input, expectedBinding) {
@@ -531,6 +542,9 @@ function evaluateWorkflowDecision(input, expectedBinding) {
       || !Array.isArray(model.sourceRefs) || model.sourceRefs.length > 20 || model.sourceRefs.some(ref => !workflowText(ref, 500))
       || Object.entries(WORKFLOW_CHOICES).some(([key, choices]) => !choices.includes(model[key]))) fail('INVALID_WORKFLOW_MODEL', 'bounded structured model suggestions and source references are required');
   const restrictions = input.context.restrictions;
+  const readOnly = restrictions.readOnly || model.intent === 'read-only';
+  const assessVerification = !readOnly && model.verification === 'assess' && !restrictions.verification;
+  const askAction = restrictions.kickoff ? 'ASK_SEPARATELY' : 'ASK_IN_KICKOFF_CARD';
   const result = {
     schema: 1, taskId: model.taskId, bindingDigest: binding, verdict: 'ADVISORY', authorizesExecution: false,
     parallel: { action: 'SEQUENTIAL' }, goal: { action: 'TASK_LIST' }, documentation: { action: 'NONE' },
@@ -545,7 +559,7 @@ function evaluateWorkflowDecision(input, expectedBinding) {
     const policy = require('./verification-policy.cjs').evaluatePolicy(request);
     const external = ['push', 'pull-request', 'deploy', 'publish'].includes(request.facts.action);
     result.verification = {
-      action: eligible && model.verification === 'assess' && !restrictions.verification ? 'ASK_IN_KICKOFF_CARD' : 'REQUIRED_BASELINE',
+      action: eligible && assessVerification ? askAction : 'REQUIRED_BASELINE',
       mandatoryChecksPreserved: true, policy,
       requiredCheckIds: [...new Set([...policy.mandatoryCheckIds, ...(external ? policy.options.find(option => option.tier === 'deep').checkIds : policy.baselineCheckIds)])].sort(),
     };
@@ -568,7 +582,6 @@ function evaluateWorkflowDecision(input, expectedBinding) {
   if (model.intent === 'unclear' || model.confidence === 'low' || !model.sourceRefs.length) {
     result.verdict = 'NEEDS_FACTS'; result.reasonCodes.push('INSUFFICIENT_MODEL_EVIDENCE'); return result;
   }
-  const readOnly = restrictions.readOnly || model.intent === 'read-only';
   if (model.goal === 'recommend' && !readOnly && !restrictions.goal) result.goal.action = 'CHECK_ACTIVE_GOAL_THEN_ASK_IF_NEEDED';
   if (model.documentation === 'recommend' && !readOnly && !restrictions.documentation) result.documentation.action = 'CHECK_EXISTING_DOCS_THEN_ASK_IF_NEEDED';
   if (model.parallel === 'assess' && !restrictions.parallel) {
@@ -584,10 +597,12 @@ function evaluateWorkflowDecision(input, expectedBinding) {
       }
       else if (plan.verdict === 'BLOCKED_HUMAN') { result.parallel.action = 'BLOCKED_HUMAN'; result.reasonCodes.push(...plan.reasonCodes); }
       else if (plan.requiresPlanApproval) {
-        result.parallel = readOnly
-          ? { action: 'DISPLAY_READ_ONLY_PLAN', planDigest: plan.planDigest, waves: plan.waves, units: plan.units, requiresWriteApproval: true }
-          : { action: 'ASK_IN_KICKOFF_CARD', channel: 'KICKOFF_CARD', plan };
-        if (!readOnly) {
+        if (readOnly) {
+          result.parallel = { action: 'DISPLAY_READ_ONLY_PLAN', planDigest: plan.planDigest, waves: plan.waves, units: plan.units, requiresWriteApproval: true };
+        } else if (restrictions.kickoff) {
+          result.parallel = { action: askAction, plan };
+        } else {
+          result.parallel = { action: askAction, channel: 'KICKOFF_CARD', plan };
           // C1：计划审批折进开工卡的计划问，不再单独弹窗；写并行的 opt-in 仍是独立选项。
           result.cardPrefill = result.cardPrefill || {};
           result.cardPrefill.parallel = {
@@ -601,7 +616,7 @@ function evaluateWorkflowDecision(input, expectedBinding) {
       else result.reasonCodes.push(...plan.reasonCodes);
     }
   }
-  if (!input.verificationRequest && model.verification === 'assess' && !restrictions.verification) {
+  if (!input.verificationRequest && assessVerification) {
     result.verdict = 'NEEDS_FACTS'; result.verification.action = 'NEEDS_CHECKS'; result.reasonCodes.push('VERIFICATION_CHECKS_REQUIRED');
   }
   for (const key of Object.keys(WORKFLOW_CHOICES)) if (restrictions[key]) result.reasonCodes.push('USER_VETO_' + key.toUpperCase());

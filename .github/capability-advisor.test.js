@@ -117,6 +117,48 @@ test('model questions and continuations do not repeat goal or document questions
   }
 });
 
+test('plan mode and read-only decisions keep mandatory checks without requesting a kickoff card', t => {
+  for (const event of [{ permission_mode: 'Plan' }, { prompt: '本次只读审查，不修改文件' }]) {
+    const { input, f } = workflowFixture(t);
+    input.context = workflow.createWorkflowContext({ prompt: '修改接口并发布', session_id: 'current', cwd: f.dir, ...event });
+    assert.equal(input.context.restrictions.readOnly, true);
+    const note = workflow.buildWorkflowNote(input.context, script);
+    assert.doesNotMatch(note, /开工确认卡|KICKOFF|cardPrefill/);
+    const binding = workflow.workflowBinding(input.context);
+    Object.assign(input.model, { bindingDigest: binding, parallel: 'assess', verification: 'assess' });
+    input.parallelPlan = workflowPlan('write');
+    input.verificationRequest = workflowVerification(input.context);
+    const result = workflow.evaluateWorkflowDecision(input, binding);
+    assert.equal(result.parallel.action, 'SEQUENTIAL');
+    assert.equal(result.verification.action, 'REQUIRED_BASELINE');
+    assert.deepEqual(result.verification.requiredCheckIds, ['syntax', 'unit']);
+    assert.equal(result.cardPrefill, undefined);
+  }
+});
+
+test('missing card is bound to the workflow and leaves separate explicit choices available', t => {
+  const { input, f } = workflowFixture(t);
+  input.context = workflow.createWorkflowContext({ prompt: '修改接口并发布', session_id: 'current', cwd: f.dir }, { hasCard: false });
+  const binding = workflow.workflowBinding(input.context);
+  Object.assign(input.model, { bindingDigest: binding, parallel: 'assess', verification: 'assess' });
+  input.parallelPlan = workflowPlan('write');
+  input.verificationRequest = workflowVerification(input.context);
+  const result = workflow.evaluateWorkflowDecision(input, binding);
+  assert.equal(result.parallel.action, 'ASK_SEPARATELY');
+  assert.equal(result.parallel.plan.requiresUserOptIn, true);
+  assert.equal(result.verification.action, 'ASK_SEPARATELY');
+  assert.equal(result.verification.policy.options.length, 4);
+  assert.equal(result.cardPrefill, undefined);
+  assert.equal(result.authorizesExecution, false);
+  for (const askTool of [true, false]) {
+    const note = workflow.buildWorkflowNote(input.context, script, { askTool });
+    assert.doesNotMatch(note, /开工确认卡|KICKOFF|cardPrefill/);
+    assert.equal(note.includes('AskUserQuestion'), askTool);
+  }
+  delete input.context.restrictions.kickoff;
+  assert.throws(() => workflow.evaluateWorkflowDecision(input, binding), { code: 'WORKFLOW_SCOPE_MISMATCH' });
+});
+
 test('clear user opt-outs veto even high-confidence model suggestions', t => {
   const { input, binding } = workflowFixture(t, '不要并行，不创建目标，不选档，不写文档，直接修改这个函数');
   Object.assign(input.model, { parallel: 'assess', goal: 'recommend', verification: 'assess', documentation: 'recommend' });
