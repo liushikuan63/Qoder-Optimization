@@ -9,7 +9,6 @@
 // The reminder text is static on purpose: a stable prefix keeps the prompt cache
 // warm, and a missing reminder in a turn is an obvious drift signal.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 // A custom client must not depend on the host inheriting QODER_HOME. Bind only
 // this hook process, before any helper computes its client-specific paths.
@@ -47,9 +46,6 @@ try { ambiguityCore = require('./ambiguity-core.cjs'); } catch {}
 let kickoffCore = null;
 try { kickoffCore = require('./kickoff-core.cjs'); } catch {}
 
-// 路径从 HOME 派生，不写死用户名：否则换机器 / 换家目录直接失效，
-// 而且这种"个人绝对路径"会把导出包的门禁卡住（2026-09-19 出包时被扫描拦下才发现）。
-const HOME = process.env.HOME || process.env.USERPROFILE || os.homedir();
 const LOG = path.join(CLIENT_ROOT, 'scripts', 'rules-reminder.log');
 const LOG_MAX_BYTES = 64 * 1024;
 const LOG_KEEP_LINES = 200;
@@ -65,17 +61,17 @@ const capabilityDeliveries = [];
 const REMINDER = [
   '【规则提醒 · 每轮生效】',
   '1. 回复用简体中文；commit / PR 说明跟随目标仓库惯例。',
-  '2. 不随意停止：只推进当前获授权任务；除简单纯问答外，可先做只读检查，但必须在同一轮结束前按开工确认卡复述理解（确认理解一次）、列步骤并判断并行/串行，用 AskUserQuestion 确认后执行；未出卡不得直接收尾，未确认不得写入/执行；用户明确说不用确认、同一任务已确认的继续执行可豁免，不重复确认。关键授权或验收缺口才继续澄清。只读审阅交付报告即完成，不接手无关旧待办。失败先区分传输、确定性输入/契约、凭据/配额、环境前置与取消，再按原任务记录使用唯一重试预算；既有 auth/attempt guard 状态与上限优先，不因换方法、空闲或新轮次重置。写入/提交/发布超时先按操作标识只读查回，确认幂等性再补缺失步骤；取消撤销待执行动作，不以重复请求解决凭据或配额问题。',
-  '3. 需拍板时先弹窗给真实备选和推荐项；明确的执行选择在其范围内有效，不重复确认。沉默、取消、仅确认方案不授权写入；平台要求下一轮人工批准时必须保留。可申请扩大任务授权，但不得通过换工具、子代理或新会话绕过平台强制权限。',
+  '2. 不随意停止：只推进当前获授权任务；只读审阅交付报告即完成，不接手无关旧待办。失败先区分传输、确定性输入/契约、凭据/配额、环境前置与取消，沿用原任务的 auth/attempt guard 和唯一重试预算，不因换方法、空闲或新轮次重置。写入/提交/发布超时先按操作标识只读查回，确认幂等性再补缺失步骤；取消撤销待执行动作，不重复请求凭据或配额。',
+  '3. 需拍板时给真实备选和推荐项；明确的执行选择在其范围内有效，不重复确认。沉默、取消、仅确认方案不授权写入；平台要求下一轮人工批准时必须保留。可申请扩大任务授权，但不得通过换工具、子代理或新会话绕过平台强制权限。',
   '4. 验证要能失败；未验证须说明原因。前台完成主张要有本轮真实运行、成功截图及比对证据；推送 / 部署前完整检验，本地小提交按影响面配比。',
   '5. 改已有文件前先备份；凭据 / 内网地址不入源码、日志、记忆摘要与汇报。按匹配定位的风险操作先只读预览命中范围并做负对照；生产、核心服务、破坏性与对外动作保留明确批准。',
   '6. 给出明确结论 / 判断 / 推荐；完成任务不强制造出下一步。权限阻塞只暂停受限动作，继续范围内独立工作。',
-  '7. 开工先判定，Vibecoding 两问与目标并入开工确认卡：先做只读检查，但必须在同一轮结束前完成确认（简单任务只确认理解、步骤与并行判断；中大型、多阶段或审查+成文任务在卡内同轮问文档、目标，一次问全）；只读检查可并行、无需征求；正式开工的并行（尤其并行写入）仍要在卡内加问确认，写入收敛单会话；未出卡不得直接收尾。阶段检查不等于逐阶段批准，显式审批仍等待。目标模式仅在用户或系统/开发者明确要求时创建；目录里有任务包不构成实施授权；只读展示计划，不写计划文件、不派发；并行仍须完整计划与明确 opt-in。',
+  '7. 开工先判定：除简单纯问答外，先做只读检查（可并行、无需征求）。中大型、多阶段或审查+成文任务，按实际需求和已有授权判断 Vibecoding 两问（文档、目标）。目标模式仅在用户或系统/开发者明确要求时创建，目录有任务包不构成实施授权。阶段检查不等于逐阶段批准，显式审批仍等待。只读时只展示计划，不写文件、不派发。正式并行须有完整计划与明确 opt-in，写入收敛单会话。',
   '8. 过程落盘仅适用于获准写入的执行任务：队列写任务ID、责任会话及当前状态 / 下一步 / 阻塞点 / 关键入口，未建路径标待建。只读、评审待批准时零文件写入（含记忆、队列和备份）。收尾文档 / 提交 / 记忆按适用性执行，不适用记 N/A。',
   '9. 记忆**读写两头都要主动**：动手前先在记忆索引按目标查条目（地址 / 端口 / 路径 / 凭据位置 / 启动脚本 / 口径 / 已知坑），**检索 / 探索 / 开工前同样先查记忆与项目 wiki（若存在）并当经验基线**，命中先照记忆做、不重新猜不重复探测，无命中或不可用再自行推理并标注「记忆无此项」，与现场冲突以现场为准并就地更新；**允许质疑，但不能不先看/用就操作**——先查是硬前置，有证据可推翻旧条目，不得以「可能过时」为由跳过查询直接动手，**也不允许不参考就从头探索、浪费额度重复摸索**；保存时只存经核验的长期偏好和非代码可推导事实，重试、临时纠正及审阅发现不单独强制写入。领域与流程纪律按需加载，维护、安装及打包不得成为无关主任务的完成前置。',
   '10. **自进化采集**：用户明确拒绝自进化时跳过本轮建议与采集。其余情况收尾前核对本轮有无用户明确的长期偏好 / 纠正、反复出现的模式、验证过的复用经验；有证据按 self-evolution 证据门槛处理（记忆 / 规则 / 技能 / hook），无则不写日志、不为凑记录而记录；同类问题已被门禁反复拦截时优先补机制，不重复堆提示。',
   '11. 工具按当前步骤定向检索名称/描述，只读必要schema与参考片段；能力不足再扩检，不转储全部工具或环境；**用完即释放**：步骤结束不复述工具输出、大结果落盘只留结论，重工具链交子代理隔离，不再需要的 MCP server 用 /mcp-toggle 禁用（reload/新会话生效）或 includeTools/excludeTools 收窄，不宣称会话内已卸载。真实解释器、argv、锁文件和实际退出码分别核对。分享包验收沿行为→实现→依赖→接线→触发→结果，分别做干净安装/旧环境增量及独立实装，不以文件存在替代效果。',
-  '12. **开工自检（模型判断，不等关键词）**：① **含混自检**：主动判断请求是否存在多种合理解读、对象/范围/验收是否明确；误判会导致返工时，先用 AskUserQuestion 给 2–4 个真实备选（推荐项在前、写清代价）确认后开工；C 档关键歧义且任务中大型/多阶段/要成文时，先 grill（≤3 轮、每轮 ≤4 问）收敛再出卡，grill 轮次不计入卡的预算；② **能力自检**：对照当前任务判断是否需要已安装的专项能力，hook 建议与关键词只是召回线索——命中也要核对适用边界，未命中不代表没有适用能力，可用 skills-router / skill-load 按任务关键词检索技能索引后再决定；③ **开工确认**：除简单纯问答外，先做只读检查（只读可并行、无需征求），但本轮结束前必须复述理解、列步骤、判断并行（复杂任务同轮确认文档/目标；正式开工的并行写入仍要加问），按 KICKOFF 台账取得用户确认后才写入/执行；未出卡不得直接收尾，含混自检与能力自检不得替代或绕过开工确认，也不得为纯问答制造确认门。',
+  '12. 开工自检：① 含混自检：主动判断请求是否存在多种合理解读、对象/范围/验收是否明确。误判会导致返工时先给 2–4 个真实备选（推荐项在前、写清代价）；C 档关键歧义且任务中大型/多阶段/要成文时先 grill（≤3 轮、每轮 ≤4 问）。② 能力自检：hook 建议与关键词只是召回线索，命中也要核对适用边界，未命中可用 skills-router / skill-load 检索。两项自检都不为纯问答制造确认门。',
 ].join('\n');
 
 function heartbeat() {
@@ -149,16 +145,15 @@ function suppressedNote() {
   }
 }
 
-function readPrompt() {
-  if (!raw) return '';
+function readEvent() {
   try {
     const parsed = JSON.parse(raw);
-    if (typeof parsed.prompt === 'string') return parsed.prompt;
-    if (typeof parsed.user_prompt === 'string') return parsed.user_prompt;
+    if (typeof parsed.prompt === 'string') return parsed;
+    if (typeof parsed.user_prompt === 'string') return { ...parsed, prompt: parsed.user_prompt };
   } catch {
     // 非 JSON（旧宿主 / 半截载荷）：落到"未取到"那一行。
   }
-  return '';
+  return { prompt: '' };
 }
 
 // 只对明确复核请求追加；普通轮保持原有注入字节不变（模式隔离）。
@@ -179,7 +174,7 @@ const EVOLUTION_META = evolutionSignal.META;
 
 const evolutionNote = evolutionSignal.preferenceNote;
 
-function toolResearchNote(promptText) {
+function toolResearchNote(promptText, turn) {
   if (typeof promptText !== 'string') return '';
   const text = promptText.normalize('NFKC')
     .replace(/```[\s\S]*?```|`[^`\n]*`|“[^”\n]*”|‘[^’\n]*’|「[^」\n]*」|『[^』\n]*』|"[^"\n]*"|'[^'\n]*'/g, ' ')
@@ -188,8 +183,8 @@ function toolResearchNote(promptText) {
   if (/(?:不要|禁止|不许|无需|不得|不允许).{0,8}(?:联网|上网|网络搜索)|只用本地|仅离线|\b(?:offline only|no network|do not (?:browse|search online))\b/i.test(text)) return '';
   if (!/主动联网|联网(?:搜索|查证|查询)|官方(?:文档|资料|发布)|(?:最新|稳定|当前).{0,12}(?:版本|文档)|版本.{0,12}兼容|工具(?:缺口|缺失|下载)|(?:缺少|缺失|找不到).{0,12}(?:工具|依赖|命令)|下载.{0,12}(?:工具|依赖|CLI)|(?:命令|工具).{0,12}(?:找不到|不可用)|根因不明|\b(?:latest docs?|official docs?|release notes?|command not found|cannot find module|tool downloads?)\b/i.test(text)) return '';
   const research = '\n【主动联网查证】按当前联网授权先复用已有能力，技术不确定、版本敏感或工具缺口时主动查官方原文，不等反复失败；只用必要公开技术词，不外发私有源码、内网地址或凭据。核对适用版本与来源，搜索摘要不是结论。具体流程按已装 skills-router 的“主动联网与工具获取”读取。';
-  if (/只读|仅(?:调研|建议|提供方案)|只(?:提供方案|给建议)|(?:不要|禁止|不许|无需|不得|不允许|不).{0,8}下载|\b(?:read.only|no downloads?|do not download)\b/i.test(text)) return research;
-  return research + '\n【工具获取 · 安装先询问】先确认真实工具缺口与质量收益，再按当前写入授权下载；核对来源/许可/权限、固定版本、非系统盘路径与官方 SHA-256 或签名，下载不等于执行授权。新工具试用/安装/接入先用 AskUserQuestion 主动询问；已有明确同批批准不重复问，拒绝或取消不安装、不反复催问。长期复用获准后固定落盘，实测路径/版本/功能并更新既有资源记忆和相关技能；hook 本身不联网、不下载、不执行安装，不改变平台权限。';
+  if (turn.readOnly || /只读|仅(?:调研|建议|提供方案)|只(?:提供方案|给建议)|(?:不要|禁止|不许|无需|不得|不允许|不).{0,8}下载|\b(?:read.only|no downloads?|do not download)\b/i.test(text)) return research;
+  return research + '\n【工具获取 · 安装先询问】先确认真实工具缺口与质量收益，再按当前写入授权下载；核对来源/许可/权限、固定版本、非系统盘路径与官方 SHA-256 或签名，下载不等于执行授权。新工具试用/安装/接入先' + turn.channel + '主动询问；已有明确同批批准不重复问，拒绝或取消不安装、不反复催问。长期复用获准后固定落盘，实测路径/版本/功能并更新既有资源记忆和相关技能；hook 本身不联网、不下载、不执行安装，不改变平台权限。';
 }
 
 // B05 自动选档触发（2026-11-03）：并入每轮必跑的 rules-reminder，避免再占一条 UserPromptSubmit 接线。
@@ -202,78 +197,86 @@ function verificationEnabled() {
   }
 }
 
-function logVerificationDecision(result, promptText) {
+function logVerificationDecision(result, promptText, sessionId) {
   try {
     if (fs.existsSync(VERIFICATION_LOG) && fs.statSync(VERIFICATION_LOG).size > VERIFICATION_LOG_MAX_BYTES) {
       const kept = fs.readFileSync(VERIFICATION_LOG, 'utf8').split('\n').filter(Boolean).slice(-VERIFICATION_LOG_KEEP_LINES);
       fs.writeFileSync(VERIFICATION_LOG, kept.join('\n') + '\n');
     }
     fs.mkdirSync(path.dirname(VERIFICATION_LOG), { recursive: true });
-    let sessionId = '-';
-    try { sessionId = String(JSON.parse(raw).session_id || '-'); } catch {}
-    fs.appendFileSync(VERIFICATION_LOG, [new Date().toISOString(), sessionId, result.reason, result.signals.join(','), promptText.length].join('|') + '\n');
+    fs.appendFileSync(VERIFICATION_LOG, [new Date().toISOString(), sessionId || '-', result.reason, result.signals.join(','), promptText.length].join('|') + '\n');
   } catch {
     // 日志只用于自证与排查，不能影响注入。
   }
 }
 
-function kickoffNote(promptText) {
-  if (!kickoffCore || !promptText.trim()) return '';
+// 一轮只读一次偏好。确认要求跟随实际生成的绑定，其他建议仍按各自触发条件判断。
+function prepareTurn(event) {
+  const preference = kickoffCore?.readPreference();
+  const askTool = preference?.askTool !== false;
+  const plan = String(event.permission_mode).toLowerCase() === 'plan';
+  const turn = {
+    askTool, channel: askTool ? '用 AskUserQuestion ' : '在正文中',
+    hasCard: false, note: '', readOnly: plan || Boolean(kickoffCore?.isReadOnlyRequest(event.prompt)),
+    reuse: false, verificationEnabled: verificationEnabled(),
+  };
+  if (plan) {
+    turn.note = '\n【计划模式】本轮只规划，待批准后再判断实施和验证选档。';
+    return turn;
+  }
+  if (!kickoffCore || !event.prompt.trim()) return turn;
   try {
-    const event = JSON.parse(raw);
     const result = kickoffCore.prepareKickoff({
       sessionId: event.session_id,
-      prompt: promptText,
+      prompt: event.prompt,
       cwd: event.cwd ?? process.cwd(),
       requestMessageId: event.request_message_id,
-    });
-    if (result.skip) {
-      if (result.reason === 'CONTINUATION') return kickoffCore.buildContinuationNote(result.continuation);
-      if (result.reason === 'USER_SKIP') return '\n【开工确认 · 用户豁免】用户明确说不用确认；本轮可直接执行，但对象、范围或验收变化时仍重新判断。';
-      // 纯审阅/分析请求：不注入开工卡；本轮若出现写入由 stop-gate R16 兜底。
-      if (result.reason === 'READ_ONLY') return '';
-      // 安装时选择不常驻（USER_DISABLED）：不再自动注入开工提示卡；其他提醒保持原样。
-      return '';
+      permissionMode: event.permission_mode,
+    }, preference);
+    if (!result.skip) {
+      turn.hasCard = true;
+      turn.note = '\n本轮按开工确认卡复述理解（确认理解一次）、列步骤并判断并行/串行；自检不替代确认，grill 轮次另计。未出卡不得直接收尾。' + result.note;
+    } else if (result.reason === 'USER_SKIP') {
+      turn.note = '\n【开工确认 · 用户豁免】用户明确说不用确认；仅在已授权范围内执行，对象、范围或验收变化时重新判断。';
+    } else if (result.reason === 'CONTINUATION' || result.reason === 'CONFIRMED_REPLAY') {
+      turn.reuse = true;
+      const confirmed = result.continuation || result.confirmed;
+      if (confirmed.choice === 'proceed') turn.note = kickoffCore.buildContinuationNote(confirmed);
+      else if (confirmed.choice === 'cancel') turn.note = '\n用户已取消本任务，停止执行，不重复询问。';
+      else turn.note = '\n用户要求调整，按反馈修订后重新确认，未获批准不得执行。';
     }
-    return result.note;
   } catch (error) {
     process.stderr.write('KICKOFF_NOTE_UNAVAILABLE: ' + (error.code || error.message) + '\n');
-    return '';
   }
+  return turn;
 }
 
-function workflowNote(promptText) {
-  if (WORKFLOW_MODE !== 'model' || !promptText.trim()) return '';
+function workflowNote(event, turn) {
+  if (WORKFLOW_MODE !== 'model' || !event.prompt.trim() || turn.reuse) return '';
   try {
     if (!capabilityAdvisor?.createWorkflowContext || !capabilityAdvisor?.buildWorkflowNote) throw new Error('WORKFLOW_ADVISOR_UNAVAILABLE');
-    const event = JSON.parse(raw);
-    const context = capabilityAdvisor.createWorkflowContext({ ...event, prompt: promptText, cwd: event.cwd ?? process.cwd() });
-    if (!verificationEnabled()) context.restrictions.verification = true;
-    return capabilityAdvisor.buildWorkflowNote(context, path.join(CLIENT_ROOT, 'scripts', 'capability-advisor.cjs'));
+    const context = capabilityAdvisor.createWorkflowContext({ ...event, cwd: event.cwd ?? process.cwd() }, turn);
+    if (!turn.verificationEnabled) context.restrictions.verification = true;
+    return capabilityAdvisor.buildWorkflowNote(context, path.join(CLIENT_ROOT, 'scripts', 'capability-advisor.cjs'), turn);
   } catch (error) {
     process.stderr.write('WORKFLOW_NOTE_UNAVAILABLE: ' + (error.code || error.message) + '\n');
     return '\n【工作方式 · 模型判断不可绑定】当前身份或决策模块不可用；只做建议，保留串行/任务清单与必需验证，不回退为关键词自动启用，不创建目标或派发并行。';
   }
 }
 
-function goalNoteFor(promptText) {
-  return goalCandidateNote(promptText);
-}
-
-function verificationNote(promptText) {
-  if (!verificationEnabled()) return '';
-  const text = typeof promptText === 'string' ? promptText : '';
-  const result = classifyVerificationTrigger(text);
-  logVerificationDecision(result, text);
+function verificationNote(event, turn) {
+  if (!turn.verificationEnabled || turn.reuse) return '';
+  const result = classifyVerificationTrigger(event.prompt);
+  if (turn.readOnly && result.trigger) return '';
+  logVerificationDecision(result, event.prompt, event.session_id);
   return result.trigger
-    ? buildTriggerNote(result, path.join(CLIENT_ROOT, 'scripts', 'verification-policy.cjs'))
+    ? buildTriggerNote(result, path.join(CLIENT_ROOT, 'scripts', 'verification-policy.cjs'), turn)
     : '';
 }
 
-function ambiguityNote(promptText) {
-  if (!ambiguityCore || typeof promptText !== 'string' || !promptText.trim()) return '';
-  let sessionId = 'unknown';
-  try { sessionId = String(JSON.parse(raw).session_id || 'unknown'); } catch {}
+function ambiguityNote(event, turn) {
+  if (!ambiguityCore || !event.prompt.trim() || turn.reuse) return '';
+  const sessionId = String(event.session_id || 'unknown');
   try {
     if (JSON.parse(fs.readFileSync(AMBIGUITY_CONFIG, 'utf8')).enabled === false) {
       ambiguityCore.clearPending(sessionId);
@@ -283,7 +286,8 @@ function ambiguityNote(promptText) {
     // 缺少配置时默认开启；损坏的开关不能静默关掉提示。
   }
   try {
-    const result = ambiguityCore.classifyAmbiguity(promptText);
+    const result = ambiguityCore.classifyAmbiguity(event.prompt);
+    if (turn.readOnly) return ambiguityCore.buildAmbiguityNote(result, undefined, turn);
     if (result.level === 'high') {
       const context = ambiguityCore.createAmbiguityContext({
         sessionId,
@@ -292,10 +296,10 @@ function ambiguityNote(promptText) {
         signals: result.signals,
       });
       ambiguityCore.writePending(context);
-      return ambiguityCore.buildAmbiguityNote(result, context);
+      return ambiguityCore.buildAmbiguityNote(result, context, turn);
     }
     ambiguityCore.clearPending(sessionId);
-    return ambiguityCore.buildAmbiguityNote(result);
+    return ambiguityCore.buildAmbiguityNote(result, undefined, turn);
   } catch (error) {
     process.stderr.write('AMBIGUITY_NOTE_ERROR: ' + (error && error.message ? error.message : 'unknown') + '\n');
     return '';
@@ -323,9 +327,7 @@ function capabilityEntry(item, catalogFile, installed) {
   return '';
 }
 
-function capabilityClaim(item, promptDigest) {
-  let event;
-  try { event = JSON.parse(raw); } catch {}
+function capabilityClaim(item, promptDigest, event) {
   const session = event?.session_id;
   const requestMessageId = event?.request_message_id;
   const cwd = event?.cwd ?? process.cwd();
@@ -385,7 +387,8 @@ function finishCapabilityDeliveries(delivered) {
   }
 }
 
-function capabilityNote(promptText) {
+function capabilityNote(event, turn) {
+  const promptText = event.prompt;
   if (!capabilityAdvisor || typeof capabilityAdvisor.planCapabilities !== 'function' || !promptText.trim()) return '';
   try {
     try { if (JSON.parse(fs.readFileSync(CAPABILITY_CONFIG, 'utf8')).enabled === false) return ''; } catch {}
@@ -422,7 +425,7 @@ function capabilityNote(promptText) {
         lines.push(`- ${name}（AUTO_LOAD）：已按需发现本地技能，只读加载；现在读取入口 ${reference}，按其适用步骤执行；不得据此安装、更新、发布或扩大操作授权；投递不等于已读取。`);
         continue;
       }
-      if (!capabilityClaim(item, promptDigest)) continue;
+      if (!capabilityClaim(item, promptDigest, event)) continue;
       if (item.action === 'AUTO_USE') {
         lines.push(`- ${name}（AUTO_USE）：已自动触发；现在读取入口 ${reference}，按其判定流程执行。可并行也须先展示计划并取得确认，未确认按顺序执行；不得自动派发 worker。`);
         continue;
@@ -431,7 +434,7 @@ function capabilityNote(promptText) {
       const question = item.action === 'ASK_USE' ? `是否使用 ${name} 来完成当前任务？` : `是否${verb} ${name} 用于当前任务？`;
       const qualifier = item.action === 'REVIEW_UPDATE' ? '本地已有差异，先展示并审查差异，不覆盖本地内容。' : '';
       const localDiff = item.localDiff ? '本地版本与注册包有差异：使用本地版本，更新另行确认，不作为当前任务前置。' : '';
-      lines.push(`- ${name}（${item.action}）：可核对入口 ${reference}。${qualifier}${localDiff}用 AskUserQuestion 提问：${JSON.stringify(question)}，给出“${verb} / 本次不用”选项；用户未明确选择前保留原状态。`);
+      lines.push(`- ${name}（${item.action}）：可核对入口 ${reference}。${qualifier}${localDiff}${turn.channel}提问：${JSON.stringify(question)}，给出“${verb} / 本次不用”选项；用户未明确选择前保留原状态。`);
     }
     return lines.length ? '\n【当前任务能力建议】\n' + lines.join('\n')
       + '\n以上是能力建议或本轮明确指名路由，只作召回线索：模型须自检是否适用当前任务，未命中也可用 skills-router / skill-load 主动检索；自动触发只自动加载与判定，不等于派发授权；投递记录不等于用户批准。已有适用授权不重复询问，能力使用也不扩大安装、发布或生产操作权限。' : '';
@@ -457,21 +460,20 @@ function withResponseStyle(text) {
   return text.replace('\n2. ', '\n' + line + '\n2. ');
 }
 
-function workflowReminder() {
-  if (WORKFLOW_MODE !== 'model') return REMINDER;
-  const original = REMINDER.split('\n').find(line => line.startsWith('7.'));
-  return REMINDER.replace(original, '7. 开工先判定：除简单纯问答外，先做只读检查，但必须在同一轮结束前按开工确认卡复述理解、列步骤并判断并行/串行，再经用户确认；复杂任务在卡内同轮问文档、目标，一次问全；只读检查可并行、无需征求；正式开工的并行（尤其并行写入）仍要在卡内加问确认，写入收敛单会话；未出卡不得直接收尾。Vibecoding 两问按实际需求与已有授权判断；阶段检查不等于逐阶段批准。目标模式仅在用户或系统/开发者明确要求时创建，同意才建，拒绝/取消不催问；目录有任务包不构成授权。只读、只审查或禁止写入时只展示计划，不写计划文件、不派发。');
-}
-
 function emit() {
   if (emitted) return;
   emitted = true;
   if (timer) clearTimeout(timer);
-  const prompt = readPrompt();
+  const event = readEvent();
+  const { prompt } = event;
+  const turn = prepareTurn(event);
+  const goal = turn.readOnly || turn.reuse ? '' : goalCandidateNote(prompt, turn);
   const payload = JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'UserPromptSubmit',
-      additionalContext: withResponseStyle(workflowReminder()) + kickoffNote(prompt) + suppressedNote() + workflowNote(prompt) + goalNoteFor(prompt) + evolutionNote(prompt) + toolResearchNote(prompt) + verificationNote(prompt) + ambiguityNote(prompt) + recheckNoteFor(prompt) + capabilityNote(prompt) + requestEcho(prompt),
+      additionalContext: withResponseStyle(REMINDER) + turn.note + suppressedNote() + workflowNote(event, turn)
+        + goal + evolutionNote(prompt) + toolResearchNote(prompt, turn) + verificationNote(event, turn)
+        + ambiguityNote(event, turn) + recheckNoteFor(prompt) + capabilityNote(event, turn) + requestEcho(prompt),
     },
   });
   process.stdout.write(payload + '\n', (error) => {

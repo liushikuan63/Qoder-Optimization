@@ -25,7 +25,8 @@ const QUESTION_START = /^(?:请问|请解释|请说明|什么是|为什么|怎�
 const ACTION_START = /^(?:帮我|请帮我|麻烦|给我|把|改|修|做|实现|写|删|加|新增|去掉|替换|优化|调整|重构|迁移|部署|发布|安装|升级|提交|推送|执行|检查|分析|审查|审阅|调研|对比|测试|验证|生成|创建|整理|清理|同步|合并|拆分|设计|搭建|接入|联调|打包|构建|启动|停止|修复|排查|定位|诊断|看下|看看|查一下|查查|列一下|列出|给出|输出|补|完善|简化|收敛|瘦身|对接|切换|回滚|备份|恢复|删除|移动|复制|重命名|更新|修改|引入|移除|启用|关闭|处理|推进|落地)/;
 const QUESTION_PHRASE = /(?:做什么|干什么|是什么|怎么写|怎么做|怎么改|怎么修|怎么用|怎么选|怎么弄|怎么处理|如何实现|如何配置|如何设置|为什么|是否|能否|能不能|可不可以|有没有|有什么|什么是|多少|哪里|哪个)/;
 const IMPERATIVE_PREFIX = /^(?:帮我|请帮我|麻烦|给我|把)/;
-const EXPLICIT_SKIP = /(?:不用|无需|不必|免)(?:再)?(?:确认|问|问我)|直接(?:做|执行|开工|改|处理)|别(?:问|确认)|先(?:做|执行)再说/;
+// 只认引用之外的明确指令，不能把“不要直接执行”或文案示例当成豁免。
+const EXPLICIT_SKIP = /^(?:(?:这次|本次|本轮|这个任务|本任务|请(?:你)?|你|现在|就|可以|帮我|麻烦(?:你)?)\s*)*(?:(?:不用|无需|不必|不需要|免)(?:再)?(?:确认|问)|直接(?:做|执行|开工|改|处理)|别(?:问|确认)|先(?:做|执行)再说)/;
 const CONTINUATION = /^(?:继续(?:刚才|之前|上面|原计划)?的?(?:任务|工作|计划)?|接着|按(?:此|计划|刚才|上面|原计划)(?:继续)?|就按(?:这个|此|计划)|开始|执行吧|开工吧|下一步|往下做|继续做|好[的]?[，,]?(?:继续|开工|执行)|可以[，,]?(?:继续|开工|执行)|确认[，,]?(?:继续|执行|开工)|同意[，,]?(?:继续|执行|开工))(?:[。.!！~～])*$/;
 const COMPLEX_MARKERS = /(?:跨模块|跨端|前后端|全链路|全量|重构|迁移|架构|发布|部署|批量|多文件|多模块|多端|系统性|整套|多阶段|长期|长任务|并行|多会话|全部|整体|升级|打包|集成|联调|兼容|回归|灰度|上线|生产|权限|鉴权|计费|安全|性能|并发|缓存|消息队列|分布式|微服务)/g;
 const READONLY_EXPLICIT = /(?:只读|[仅只](?:提供|做|作)?(?:审阅|审查|评审|分析|评估|建议)|[仅只](?:给|提供)(?:方案|建议)|\bread[- ]only\b|\b(?:review only|just review)\b)/i;
@@ -185,9 +186,11 @@ function classifyKickoffTask(prompt) {
   const text = normalize(prompt);
   if (!text) return { profile: 'question', signals: [], explicitSkip: false, text };
   if (/^[/!]/.test(text)) return { profile: 'question', signals: ['命令入口'], explicitSkip: false, text };
-  if (EXPLICIT_SKIP.test(text)) return { profile: 'simple', signals: ['用户显式跳过'], explicitSkip: true, text };
   if (isReadOnlyRequest(prompt)) return { profile: 'simple', signals: ['只读审阅'], explicitSkip: false, readOnly: true, text };
-  const imperative = ACTION_WORDS.test(text);
+  const skip = requestIntentText(prompt).split(/[,。;!]|\.(?=\s|$)/).some(clause =>
+    EXPLICIT_SKIP.test(clause.trim()) && !/(?:吗|是否|能否|可以吗|\?)\s*$/.test(clause));
+  if (skip) return { profile: 'simple', signals: ['用户显式跳过'], explicitSkip: true, text };
+  const imperative = ACTION_WORDS.test(text) || hasExecutionRequest(prompt);
   const clauses = text.split(/[，,。；;！!？?\n]/).map((part) => part.trim()).filter(Boolean);
   const tail = clauses[clauses.length - 1] || text;
   // 业务名词常含动作词（如“诱导发布”），整句含“发布”不等于要执行发布；末句是疑问且不是动作开头时按问答处理。
@@ -258,7 +261,7 @@ function createKickoffContext({ sessionId, prompt, cwd, requestMessageId, profil
 }
 
 function clientDirectory() {
-  try { return require('./client-root.js').clientRoot(); }
+  try { return require('./client-root.js').clientRoot(undefined, process.argv[1]); }
   catch { return path.join(process.env.HOME || process.env.USERPROFILE || '.', '.qoder'); }
 }
 
@@ -782,27 +785,20 @@ function recordConfirmation(input, expectedBinding) {
   };
 }
 
-function quote(value) {
-  return process.platform === 'win32'
-    ? "'" + String(value).replace(/'/g, "''") + "'"
-    : "'" + String(value).replace(/'/g, "'\\''") + "'";
-}
-
 function commandFor(mode, binding) {
-  const script = path.join(__dirname, 'kickoff-core.cjs');
-  const command = { executable: process.execPath, args: [script, '--' + mode, '-', '--binding', binding, '--json'] };
-  const shell = (process.platform === 'win32' ? '& ' : '') + [command.executable, ...command.args].map(quote).join(' ');
-  return { command, shell };
+  // 共用 scripts 联接时 __dirname 指向实体侧，继续用注入端的逻辑路径。
+  const installed = path.join(clientDirectory(), 'scripts', 'kickoff-core.cjs');
+  const script = fs.existsSync(installed) ? installed : __filename;
+  return { executable: process.execPath, args: [script, '--' + mode, '-', '--binding', binding, '--json'] };
 }
 
-function buildKickoffNote(result) {
+function buildKickoffNote(result, { askTool } = readPreference()) {
   const context = result.context;
   const profile = context.profileHint;
   const signals = context.signals.length ? '信号：' + context.signals.join('、') : '画像：模型判断';
   const compose = commandFor('compose', context.binding);
   const record = commandFor('record', context.binding);
   const complex = profile === 'complex';
-  const askTool = readPreference().askTool;
   const confirmation = askTool ? 'AskUserQuestion' : '当前请求真人明确同意（不弹窗）';
   return '\n【开工确认 · 必要项｜' + profile + '】' + signals + '。先只读检查、出示：正文确认卡（理解/步骤/并行/影响与回滚）→ ' + confirmation + ' → record；未确认前不写入、不执行副作用。'
     + '\n多解列 2–4 种解释（首个推荐）。'
@@ -811,14 +807,15 @@ function buildKickoffNote(result) {
     + '\n写并行默认串行，启用须显式 opt-in（optInKind=worktree-write）；验证档＝card.verification{tier,reason,options?}。'
     + '\nKICKOFF_CONTEXT ' + JSON.stringify(context)
     + '\nKICKOFF_BINDING ' + context.binding
-    + '\nKICKOFF_COMPOSE_COMMAND ' + JSON.stringify(compose.command)
-    + '\nKICKOFF_RECORD_COMMAND ' + JSON.stringify(record.command)
+    + '\nKICKOFF_COMPOSE_COMMAND ' + JSON.stringify(compose)
+    + '\nKICKOFF_RECORD_COMMAND ' + JSON.stringify(record)
     + '\n流程：--compose → ' + (askTool ? 'AskUserQuestion' : '正文明确同意') + ' → --record（choice=proceed|adjust|cancel；serial/parallel 可直接回传；复杂卡 selections 必填文档/目标，有验证档必填 verification）→ 执行；见 rules/long-task.md。'
     + '\nWindows 路径 JSON 用 --from-file <path>（等价 stdin）。';
 }
 
-function prepareKickoff({ sessionId, prompt, cwd, requestMessageId }) {
-  if (!kickoffInjectEnabled()) return { skip: true, reason: 'USER_DISABLED' };
+function prepareKickoff({ sessionId, prompt, cwd, requestMessageId, permissionMode }, preference = readPreference()) {
+  if (String(permissionMode).toLowerCase() === 'plan') return { skip: true, reason: 'PLAN_MODE' };
+  if (!preference.inject) return { skip: true, reason: 'USER_DISABLED' };
   if (!validSession(sessionId)) return { skip: true, reason: 'NO_SESSION' };
   const classification = classifyKickoffTask(prompt);
   if (classification.explicitSkip) return { skip: true, reason: 'USER_SKIP' };
@@ -840,10 +837,10 @@ function prepareKickoff({ sessionId, prompt, cwd, requestMessageId }) {
     return { skip: true, reason: 'CONFIRMED_REPLAY', confirmed };
   }
   if (pending && pending.context.binding === context.binding) {
-    return { skip: false, context: pending.context, note: buildKickoffNote({ context: pending.context }) };
+    return { skip: false, context: pending.context, note: buildKickoffNote({ context: pending.context }, preference) };
   }
   writePending(context);
-  return { skip: false, context, note: buildKickoffNote({ context }) };
+  return { skip: false, context, note: buildKickoffNote({ context }, preference) };
 }
 
 function buildContinuationNote(confirmed) {

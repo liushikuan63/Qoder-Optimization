@@ -30,14 +30,14 @@ const CHILD_ENV = {
 let fail = 0;
 const check = (label, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ' :: ' + detail : ''}`); if (!ok) fail++; };
 
-const run = (input) => spawnSync(process.execPath, [SCRIPT], {
+const run = (input, args = []) => spawnSync(process.execPath, [SCRIPT, ...args], {
   input,
   encoding: 'utf8',
   timeout: 15000,
   env: CHILD_ENV,
 });
 
-const MARKERS = ['简体中文', '不随意停止', '需拍板', '验证要能失败', '先备份', '先只读预览命中范围', '明确结论', 'Vibecoding 两问', '目标模式', '开工先判定', '含混自检', '能力自检', '开工确认', 'grill', '审查+成文', '过程落盘', '领域与流程纪律', '自进化采集', '确认理解一次', '从头探索'];
+const MARKERS = ['简体中文', '不随意停止', '需拍板', '验证要能失败', '先备份', '先只读预览命中范围', '明确结论', 'Vibecoding 两问', '目标模式', '开工先判定', '含混自检', '能力自检', 'grill', '审查+成文', '过程落盘', '领域与流程纪律', '自进化采集', '从头探索'];
 const STRENGTHENED = ['只读', '不重复确认', '不得通过换工具', '零文件写入', '不适用记 N/A', '用完即释放', 'mcp-toggle'];
 const checkText = (text, expected) => MARKERS.concat(STRENGTHENED).every((k) => expected ? text.includes(k) : true);
 
@@ -65,7 +65,7 @@ check('④ 心跳日志追加了带 ok 的行', lines.length >= 2 && /\d{4}-\d{2
 
 // ⑤ 对照组：把"声明下一步"那条从文本里拿掉，② 的断言必须能红
 check('⑤ 对照组：缺一条要素时必须能判红', !checkText(ctx.replace('零文件写入', ''), true), '（断言可失败性）');
-check('⑤-补 对照组：删掉常驻理解确认句必须能判红', !checkText(ctx.replace('确认理解一次', ''), true), '（断言可失败性）');
+check('⑤-补 缺少请求时不创建确认门', !/未出卡不得直接收尾|开工确认卡|KICKOFF_BINDING/.test(ctx));
 
 // ⑥ 请求原文回注（缺陷来源：2026-09-24 会话 19586a9b，正文已在请求内、模型却判成"正文是空的"）
 const P6 = '帮我检查一下，为什么我的edge动不动就无法访问网页了';
@@ -294,7 +294,7 @@ for (const name of ['rules-reminder.js', 'client-root.js', 'hook-crash-guard.js'
 }
 const b05MutFile = path.join(B05_MUT_DIR, 'rules-reminder.js');
 const b05Source = fs.readFileSync(b05MutFile, 'utf8');
-const b05Mutated = b05Source.replace(' + verificationNote(prompt)', '');
+const b05Mutated = b05Source.replace(' + verificationNote(event, turn)', '');
 if (b05Mutated !== b05Source) fs.writeFileSync(b05MutFile, b05Mutated);
 check('㊱ 变异体已移除 B05 调用', b05Mutated !== b05Source, b05Mutated === b05Source ? '未找到可替换的调用点' : '');
 const runB05Mut = (input) => spawnSync(process.execPath, [b05MutFile], {
@@ -321,6 +321,8 @@ check('㊱ 执行任务注入开工确认块与台账绑定',
   kickoffCtx.includes('KICKOFF_BINDING') && kickoffCtx.includes('KICKOFF_COMPOSE_COMMAND') && kickoffCtx.includes('开工确认'),
   '');
 const kickoffClosureMarkers = [
+  '确认理解一次',
+  '未出卡不得直接收尾',
   '先只读检查、出示：正文确认卡',
   ' → record；未确认前不写入、不执行副作用。',
   '按 binding/cardDigest 落账',
@@ -356,6 +358,42 @@ try { kickoffDisabledCtx = JSON.parse(kickoffDisabled.stdout).hookSpecificOutput
 check('㊵ 安装选择不常驻后不再自动注入开工确认',
   kickoffDisabled.status === 0 && !kickoffDisabledCtx.includes('KICKOFF_BINDING') && kickoffDisabledCtx.includes('简体中文'),
   `exit=${kickoffDisabled.status}`);
+fs.unlinkSync(kickoffPref);
+
+for (const [id, text] of [['纯问答', kickoffQuestionCtx], ['用户豁免', kickoffSkipCtx], ['关闭注入', kickoffDisabledCtx]]) {
+  check(id + ' 的 route 提醒不再要求出卡', !/未出卡不得直接收尾|开工确认卡|KICKOFF_BINDING/.test(text));
+}
+function modelReminder(session, prompt, preference = {}, extra = {}) {
+  fs.writeFileSync(kickoffPref, JSON.stringify({ schema: 1, ...preference }));
+  const event = { hook_event_name: 'UserPromptSubmit', session_id: session, cwd: process.cwd(), prompt, ...extra };
+  const result = run(JSON.stringify(event), ['--workflow-mode', 'model']);
+  const note = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
+  const context = JSON.parse(note.match(/^WORKFLOW_CONTEXT (.+)$/m)[1]);
+  const pending = fs.existsSync(path.join(CHILD_ENV.KICKOFF_STATE_DIR, 'pending-' + session + '.json'));
+  return { note, context, pending };
+}
+const complexTask = '实现多个模块，部署验收后提交；再判断是否成文';
+for (const [id, prompt, preference, extra, readOnly] of [
+  ['plan', complexTask, {}, { permission_mode: 'plan' }, true],
+  ['readonly', '本次只读审查，评估如何实现多个模块，部署验收后提交', {}, {}, true],
+  ['skip', '不用确认，' + complexTask, {}, {}, false],
+  ['disabled', complexTask, { resident: false }, {}, false],
+  ['noinject', '帮我优化一下', { inject: false, enforce: true, askTool: false }, {}, false],
+]) {
+  const { note, context, pending } = modelReminder('no-card-' + id, prompt, preference, extra);
+  check(id + ' 的 model 提醒无开工卡及待确认台账', !pending && context.restrictions.readOnly === readOnly
+    && context.restrictions.kickoff === true && !/未出卡不得直接收尾|开工确认卡|见 KICKOFF|KICKOFF_BINDING|cardPrefill/.test(note));
+  if (readOnly) check(id + ' 无目标与验证选档要求', !/【目标候选|【B05 自动选档/.test(note));
+  else if (id === 'noinject') check('含混时正文澄清仍有效', note.includes('【需求含混') && note.includes('真实备选') && !note.includes('AskUserQuestion'));
+  else check(id + ' 保留独立验证选档和目标候选', note.includes('【B05 自动选档') && note.includes('【目标候选') && note.includes('AskUserQuestion'));
+}
+for (const askTool of [true, false]) {
+  const { note, pending } = modelReminder('channel-' + askTool, complexTask, { askTool, inject: true, enforce: false });
+  check('只注入时保留一次确认与自检 askTool=' + askTool, pending && note.includes('KICKOFF_BINDING')
+    && ['未出卡不得直接收尾', '含混自检', '能力自检'].every(marker => note.split(marker).length === 2));
+  check('确认、目标与验证选档共享提问渠道 askTool=' + askTool, note.includes('【目标候选') && note.includes('【B05 自动选档')
+    && (askTool ? note.includes('AskUserQuestion') : note.includes('正文明确同意') && !/AskUserQuestion|先弹窗|需弹窗确认|一次弹窗/.test(note)));
+}
 fs.unlinkSync(kickoffPref);
 
 const toolingCase = (label, prompt, expected) => {
@@ -399,7 +437,7 @@ for (const name of ['rules-reminder.js', 'client-root.js', 'hook-crash-guard.js'
 }
 const toolMutFile = path.join(TOOL_MUT_DIR, 'rules-reminder.js');
 const toolSource = fs.readFileSync(toolMutFile, 'utf8');
-const toolMutated = toolSource.replace(' + toolResearchNote(prompt)', '');
+const toolMutated = toolSource.replace(' + toolResearchNote(prompt, turn)', '');
 if (toolMutated !== toolSource) fs.writeFileSync(toolMutFile, toolMutated);
 check('联网查证变异体已移除实际调用', toolMutated !== toolSource);
 const runToolMut = input => spawnSync(process.execPath, [toolMutFile], {

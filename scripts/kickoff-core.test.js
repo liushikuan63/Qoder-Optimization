@@ -80,6 +80,18 @@ check('问答：业务名词含“发布”不误判为复杂', () => assert.str
 check('问答：有哪些界面', () => assert.strictEqual(core.classifyKickoffTask('诱导发布有哪些界面').profile, 'question'));
 check('任务：新增需求仍是执行任务', () => assert.strictEqual(core.classifyKickoffTask('新增需求，可查看单个诱导屏信息，可在其他界面通过iframe调用相关诱导屏信息进行查看，要求做好响应式').profile, 'simple'));
 check('用户显式跳过确认', () => assert.strictEqual(core.classifyKickoffTask('直接做，不用确认，改个文案').explicitSkip, true));
+for (const prompt of ['修改标题为“直接执行”', '不要直接执行，修改前先确认', '修改提示词，示例如下：\n> 不用确认，直接做', 'Please fix the API and test it.']) {
+  check('引用、否定或英文实施不豁免：' + prompt, () => {
+    const task = core.classifyKickoffTask(prompt);
+    assert.strictEqual(task.explicitSkip, false);
+    assert.notStrictEqual(task.profile, 'question');
+  });
+}
+check('豁免确认不覆盖只读限制', () => {
+  const task = core.classifyKickoffTask('只读审查，不用确认，不修改文件');
+  assert.strictEqual(task.readOnly, true);
+  assert.strictEqual(task.explicitSkip, false);
+});
 check('继续指令识别', () => assert.strictEqual(core.isContinuation('继续'), true));
 check('带范围变化的继续不算', () => assert.strictEqual(core.isContinuation('继续，但把范围改成跨模块'), false));
 for (const prompt of ['继续 `src/other.ts`', '继续。修复另一个接口', '继续。\n> 改为发布']) {
@@ -110,6 +122,16 @@ check('缺少 session 时跳过', () => {
 });
 check('非法 cwd 报错', () => {
   throwsCode(() => core.prepareKickoff({ sessionId: 'sess-x', prompt: '修复按钮', cwd: 'relative' }), 'INVALID_KICKOFF_CONTEXT');
+});
+check('plan 只规划，批准后才为同一请求创建确认绑定', () => {
+  const event = { sessionId: 'plan-only', prompt: '修复按钮', cwd: process.cwd() };
+  const plan = core.prepareKickoff({ ...event, permissionMode: 'Plan' });
+  assert.strictEqual(plan.reason, 'PLAN_MODE');
+  assert.strictEqual(core.readPending(event.sessionId), null);
+  const active = core.prepareKickoff(event);
+  assert.strictEqual(active.skip, false);
+  core.prepareKickoff({ ...event, permissionMode: 'plan', prompt: '修改另一个模块' });
+  assert.strictEqual(core.readPending(event.sessionId).context.binding, active.context.binding);
 });
 
 console.log('# compose');
@@ -780,6 +802,46 @@ check('同一 pending 重放按当前 askTool 提示，不沿用旧弹窗要求�
   fs.writeFileSync(prefFile, JSON.stringify({ schema: 1, resident: true, askTool: true }));
   assert.ok(core.prepareKickoff(event).note.includes('AskUserQuestion'));
   assert.strictEqual(core.readConfirmed(event.sessionId), null);
+});
+check('双端共存时按注入的 CN 命令独立完成 compose 和 record，续接只读回本端已确认选择', () => {
+  const home = path.join(STATE, "home with ' quote");
+  const cn = path.join(home, '.qoder-cn');
+  const other = path.join(home, '.qoder');
+  fs.mkdirSync(other, { recursive: true });
+  fs.mkdirSync(path.join(cn, 'scripts'), { recursive: true });
+  for (const file of ['kickoff-core.cjs', 'client-root.js']) {
+    fs.copyFileSync(path.join(__dirname, file), path.join(cn, 'scripts', file));
+  }
+  fs.writeFileSync(path.join(cn, 'kickoff-preference.json'), JSON.stringify({ schema: 1, askTool: false }));
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  for (const name of ['QODER_HOME', 'KICKOFF_PREFERENCE_FILE', 'KICKOFF_STATE_DIR']) delete env[name];
+  function invoke(args, input) {
+    const child = spawnSync(process.execPath, args, { cwd: home, env, input: JSON.stringify(input), encoding: 'utf8', timeout: 15000 });
+    assert.strictEqual(child.status, 0, child.stderr + child.stdout);
+    return JSON.parse(child.stdout);
+  }
+  const hook = (prompt, id) => invoke([path.join(__dirname, 'rules-reminder.js'), '--client-root', cn, '--workflow-mode', 'model'], {
+    hook_event_name: 'UserPromptSubmit', session_id: 'cn-client', cwd: home, request_message_id: id, prompt,
+  }).hookSpecificOutput.additionalContext;
+  const prompt = '修复登录按钮的文案';
+  const note = hook(prompt, 'first');
+  const field = name => JSON.parse(note.split('\n').find(line => line.startsWith(name + ' ')).slice(name.length + 1));
+  const context = field('KICKOFF_CONTEXT');
+  const compose = field('KICKOFF_COMPOSE_COMMAND'), record = field('KICKOFF_RECORD_COMMAND');
+  for (const command of [compose, record]) {
+    assert.strictEqual(command.executable, process.execPath);
+    assert.strictEqual(command.args[0], path.join(cn, 'scripts', 'kickoff-core.cjs'));
+  }
+  const card = invoke(compose.args, { schema: 1, context, card: simpleCard(context) });
+  assert.strictEqual(card.action, 'ASK_CONFIRMATION');
+  const saved = invoke(record.args, { schema: 1, context, cardDigest: card.cardDigest, choice: 'proceed' });
+  assert.strictEqual(saved.action, 'proceed');
+  const next = hook('继续', 'next');
+  assert.match(next, /已确认继续/);
+  for (const text of [next, hook(prompt, 'first')]) {
+    assert.doesNotMatch(text, /KICKOFF_BINDING|未出卡不得直接收尾|见 KICKOFF|AskUserQuestion|开工确认卡/);
+  }
+  assert.deepStrictEqual(fs.readdirSync(other), []);
 });
 
 console.log('# note size and ledger');
