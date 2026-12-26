@@ -36,7 +36,11 @@ ls <包目录>   # 期望：B00 / 总发起指令 / 批次卡 / _FACTS / _AUTHOR
 2. 用脚本列全部引用逐条对照：
 
 ```sh
-node ~/.qoder/skills/vibecoding-batch-append/scripts/line-refs.mjs <包目录>/<新卡>.md
+node "$QODER_HOME/scripts/skill-load.cjs" vibecoding-batch-append
+# QODER_HOME 指向目标客户端，VIBE 取上一步 vibecoding-doc/SKILL.md 所在的绝对目录。
+VIBE="<主技能绝对目录>"
+LINE_REFS="$VIBE/references/vibecoding-batch-append/scripts/line-refs.mjs"
+node "$LINE_REFS" "<包目录>/<新卡>.md"
 ```
 
 输出每条引用的解析路径、文件总行数、`OK/OUT_OF_RANGE/MISSING` 与首末行预览；坏引用退出码 1。
@@ -102,7 +106,7 @@ node <包目录>/scripts/validate.mjs --self-test  # 全部变异分支都必须
 包：`wiki/lite-evolution-vibecoding/`（guanyun Git lite 演进）。流程：四问裁决 → 现读核对 15 条行号引用 → 写卡 → `_FACTS` R04 / 总发起指令 / 路线图 / 台账登记 → 双命令退出 0（20 文档 / 13 批次 / 235 内部链接 / 83 源码引用）→ 本地 3 个提交（`ca4551bc` / `2f1ce6aa` / `a930208b`）。
 
 ```sh
-node ~/.qoder/skills/vibecoding-batch-append/scripts/line-refs.mjs wiki/lite-evolution-vibecoding/B13-进程自启与守护检测及自愈.md
+node "$LINE_REFS" wiki/lite-evolution-vibecoding/B13-进程自启与守护检测及自愈.md
 node wiki/lite-evolution-vibecoding/scripts/validate.mjs
 node wiki/lite-evolution-vibecoding/scripts/validate.mjs --self-test
 ```
