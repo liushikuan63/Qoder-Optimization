@@ -276,6 +276,7 @@ node scripts/run-game.mjs --project <路径> --json          # 运行预览；ge
 node scripts/publish.mjs --project <路径> --version 1.0.0 --confirm yes --json   # 上传发布（发布前必自检）
 node scripts/readiness-check.mjs --project <路径> --json   # 就绪度；compliance-scan / package-analyzer / asset-check 同参数
 node scripts/build.mjs --platform wechat --project <路径> --json   # 本地构建出包（原生离线组装，引擎缺 CLI 优雅降级）
+node scripts/ci-local.mjs --project <路径> --platform wechat --json   # 支持 wechat / douyin。项目模式请核对 gates.warned、gates.skipped 和 gates.failed
 node scripts/playtest-evidence.mjs --project <路径> --json # 可玩性证据聚合；gate-check --scale light|full|auto 门控编排
 node scripts/perf-profiler.mjs --project <路径> --mode inject|read|revert --json   # 性能打点
 node scripts/knowledge-filter.mjs --stage <阶段> --json    # 知识过滤；sop-timeliness-check / fetch-official-docs / verify-specs 均带 --json
@@ -283,7 +284,8 @@ node scripts/knowledge-filter.mjs --stage <阶段> --json    # 知识过滤；so
 
 > 完整 31 个工具的参数与调用协议见 [references/engine/execution-protocol.md](references/engine/execution-protocol.md)。
 
-> 高风险工具自测（门禁/发布/合规类，随技能目录整体打包）：`node --test scripts/release-gate.test.mjs`；同目录另有 `scripts/gate-check.test.mjs`、`scripts/publish.test.mjs`、`scripts/compliance-scan.test.mjs`、`scripts/sensitive-word-scan.test.mjs`、`scripts/copyright-asset-scan.test.mjs`。用例全程用隔离临时目录，**不真上传、不连真机、不外发**；`publish` 用例一律指向不存在的 cli，确保走不到真实上传。
+> 工具回归在技能目录执行 `node --test "scripts/*.test.mjs"`（Node 22+）。用例覆盖数值模拟、CI、门禁、发布和合规，使用隔离临时工程。发布测试指向不存在的 CLI。
+> 核对规则时效时，运行 `node scripts/verify-specs.mjs --json`。逐条检查 status，stale、unknown 或空结果须重核官方资料。易变事实过期及空结果会返回退出码 1。链接探活只检查可达性。
 > 退出码口径：`compliance-scan` 判 fail、`release-gate` 判 complete=false 时**仍 exit 0**，调用方必须读 JSON 的 `status` / `complete` 字段，不能用 `&&` 直接串起发布。
 
 ### 端到端门控链路（空目录 → 可上架）

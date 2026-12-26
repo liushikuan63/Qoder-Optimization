@@ -34,7 +34,8 @@ function hasMetaBlock(content) {
   const m = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!m) return false;
   const body = m[1];
-  return ['last_verified', 'verify_cycle', 'next_verify'].every((k) => body.includes(k));
+  const keys = new Set(body.split(/\r?\n/).map(line => line.match(/^([a-z_]+):\s*\S/)?.[1]));
+  return ['last_verified', 'verify_cycle', 'next_verify', 'primary_source'].every(k => keys.has(k));
 }
 
 function main() {

@@ -149,17 +149,20 @@
 ```
 用户说"数值平衡/经济是否合理/做个测试计划/上线后数据怎么看" →
   AI 自动执行：
-  1. node scripts/balance-check.mjs --model <drop|economy|difficulty> --in <规格> --json
+  1. node scripts/balance-check.mjs --model <drop|economy|difficulty> --in <模型输入.json> --json
      → 产出掉落率/通胀紧缩/难度断崖报告，供决策（不自动改数值）
   2. node scripts/qa-plan.mjs --project <路径> --json
      → 按画像生成 tests/qa-plan.md（功能/性能/兼容/合规/回归五类骨架）
-  3. 数值规格落 production/balance-spec.json 后：
+  3. 将 model、input、thresholds（可选 iter）写入 production/balance-spec.json 后：
+     例 {"model":"economy","input":{"start":0,"sources":[],"sinks":[]},"thresholds":{"maxAbsSlope":0}}
+     maxAbsSlope 对比每步净变化绝对值相对初始余额的比例，初始余额为 0 时直接比较绝对值。
      node tests/balance-gate.mjs --project <路径> --json
      ├── pass → 数值在阈值内
-     └── fail（越阈）→ 列出越阈项，按 economy-balance.md 调整 source/sink 后重跑
+     ├── skip → 未配置规格，先补齐再重跑
+     └── fail → 修正错误规格或核对越阈项，按 economy-balance.md 调整后重跑
   4. 无障碍合规（按需）：
      node tests/accessibility-gate.mjs --project <路径> --json
-     ├── pass → 无障碍静态检查通过
+     ├── skip → 静态检查无警告或缺少依据，仍需真机验证
      └── warn → 色盲风险/清单缺章节，补齐后重跑（真机验证交用户）
   5. 运营复盘：数据异常（留存跌/崩溃涨）→ 交叉 references/knowledge/operations/analytics-ops.md 诊断，回填项目基准
 ```
@@ -189,15 +192,16 @@
      ├── warn → 缺章节，补齐后重跑
      └── skip → 完整/缺失（绝不标"已通过官方审核"）
   4. 本地 CI 等价物（提交/构建前）：
-     node scripts/ci-local.mjs [--project <路径>] --json
+     node scripts/ci-local.mjs [--project <路径> --platform <wechat|douyin>] --json
      → 全量 .mjs 语法 + 确定性闸门（不含需联网的 link-audit），任一失败 exit 1
+     → gates.warned 和 gates.skipped 单列，不计入通过；freshness-gate 失败时运行 node scripts/verify-specs.mjs 查看待重核条目。
 ```
 
-详见 [references/knowledge/operations/localization.md](references/knowledge/operations/localization.md) / [references/knowledge/art-audio/asset-pipeline.md](references/knowledge/art-audio/asset-pipeline.md) / [references/knowledge/operations/release-ops.md](references/knowledge/operations/release-ops.md)。
+详见 [本地化](../knowledge/operations/localization.md) / [资产流程](../knowledge/art-audio/asset-pipeline.md) / [发行复盘](../knowledge/operations/release-ops.md)。
 
 ---
 
-详见 [references/knowledge/gate-pipeline.md](references/knowledge/gate-pipeline.md)（规模路由定义 + 端到端边界表）。
+详见 [质量闸门流程](../knowledge/gate-pipeline.md)（规模路由定义 + 端到端边界表）。
 
 ---
 

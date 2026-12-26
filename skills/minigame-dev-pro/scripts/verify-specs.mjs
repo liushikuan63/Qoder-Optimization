@@ -5,8 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import https from 'node:https';
-import http from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from './lib/output-formatter.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REGISTRY = path.join(__dirname, '..', 'references', 'data', 'spec-registry.json');
@@ -59,29 +59,28 @@ function staleness(spec) {
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
-  const platArg = argv.includes('--platform') ? argv[argv.indexOf('--platform') + 1] : 'all';
-  const layerArg = argv.includes('--layer') ? argv[argv.indexOf('--layer') + 1] : 'all';
-  const live = argv.includes('--live');
+  const { platform = 'all', layer = 'all', live, json } = parseArgs();
 
   const reg = loadRegistry();
   let specs = reg.specs;
-  if (platArg !== 'all') specs = specs.filter((s) => s.platform === platArg);
-  if (layerArg !== 'all') specs = specs.filter((s) => s.layer === layerArg);
+  if (platform !== 'all') specs = specs.filter((s) => s.platform === platform);
+  if (layer !== 'all') specs = specs.filter((s) => s.layer === layer);
 
   const report = [];
-  let fail = false;
+  let fail = specs.length === 0;
+  if (fail && !json) console.error('没有匹配的注册表条目，请核对平台、层级及官方资料。');
   for (const s of specs) {
     const st = staleness(s);
-    if (st === 'unknown') console.log(`  [warn] ${s.id} status=unknown（诚实标注，未核实，不阻断发布；agent 作答须先 WebSearch 重核）`);
+    if (!json && st === 'unknown') console.log(`  [warn] ${s.id} status=unknown（未核实，不阻断发布；作答须先重核官方资料）`);
     if (st === 'stale' && s.volatility === 'volatile') fail = true;
     let link = 'skip';
-    if (live) link = (await linkLiveness(s.sourceUrl)).status;
-    report.push({ id: s.id, platform: s.platform, layer: s.layer, status: st, link });
-    console.log(`[${s.id}] ${s.platform}/${s.layer} status=${st} link=${link}`);
+    if (live === true) link = (await linkLiveness(s.sourceUrl)).status;
+    report.push({ id: s.id, platform: s.platform, layer: s.layer, volatility: s.volatility, status: st, link });
+    if (!json) console.log(`[${s.id}] ${s.platform}/${s.layer} status=${st} link=${link}`);
   }
-  console.log(`\n总计 ${report.length} 条；fail=${fail}`);
-  process.exit(fail ? 1 : 0);
+  if (json) console.log(JSON.stringify({ ok: !fail, total: report.length, report }));
+  else console.log(`\n总计 ${report.length} 条；fail=${fail}`);
+  process.exitCode = fail ? 1 : 0;
 }
 
 main();
