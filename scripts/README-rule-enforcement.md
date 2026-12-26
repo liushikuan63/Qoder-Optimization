@@ -49,7 +49,7 @@ node ~/.qoder/scripts/config-doctor.cjs          # 配置面对齐（周检 3j �
 node ~/.qoder/scripts/attempt-lock-guard.test.js # 阈值 / Pre 硬拦 / 成功清零 / neutral / 跨项目与 workspace 隔离 / 等价目录写法 / 命令引用 / 沙箱隔离；条数以实际输出为准
 node ~/.qoder/scripts/grep-scope-guard.test.js  # 合成仓库正负对照：宽 path 必拦 + 窄 path 放行 + glob 排除 + 非 Grep/Glob 不动 + warn/disabled + 缓存/CLI + maxDepth 变异 + 超预算 fail-open
 node ~/.qoder/scripts/tool-payload-guard.test.js # 7 条：超阈值出声 / 同工具降温 / 换工具再报 / 小返回静默 / 非 Post 事件静默 / 台账 / 沙箱隔离
-node ~/.qoder/scripts/disk-sweeper.test.js      # 47 条（水位三档 + 一档按年龄删对 + 硬否决 survives --apply + 归档→manifest→回取→purge 闭环 + **三档未点名不删 / 缺 --apply 拒绝 / 未知 id 退 2 / 只删超限文件不删目录**）。`--simulate-free` 驱动水位，不需要真把盘填满
+node ~/.qoder/scripts/disk-sweeper.test.js      # 水位三档（同名归档与冲突回取 + 一档按年龄删对 + 硬否决 survives --apply + 归档→manifest→回取→purge 闭环 + **三档未点名不删 / 缺 --apply 拒绝 / 未知 id 退 2 / 只删超限文件不删目录**）。`--simulate-free` 驱动水位，不需要真把盘填满
 node ~/.qoder/scripts/disk-sweeper.js            # 只列清单：一档可清数 / 三档按 id 的体积 / 二档只报 / 建议归档盘；退 1＝该弹窗了
 node ~/.qoder/scripts/edit-guard.test.js        # 19 组（沙箱 HOME）：该提醒的备份/载体预检 + 不该提醒的多类（git 内/小文件/临时路径/备份文件/普通新建/Edit/开关）+ fail-open + 台账
 node ~/.qoder/scripts/rules-weekly-audit.test.js # 组数以实际输出为准（沙箱 HOME）：基线零告警 + **单端（无 ~/.qoder-cn）也必须零告警** + 悬空引用/frontmatter/冲突回归/放宽纪律/hook 缺失/**单边接线**/心跳过期/篇幅/**机制掉了**/耗时超预算/**串行合计越过 hook 超时**/**Stop 顺序颠倒（capture 必须先于 gate）** 逐项植入必红
@@ -312,7 +312,7 @@ Post 是另一个事件面（要看返回），塞进 `risky-match-guard` 就等
 | 分享包产物与旧回滚点永久删除 | `--include-share-package` 默认移入 `<root>/.trash/<时间戳>`，保留 7 天后回收；`--no-trash` 才永久删 | tmp-round-scan 隔离区用例 |
 | 临时根总量失控没有提醒 | SessionStart 调 `tmp-sweeper --usage`，超过 5GB 或 2000 个顶层条目时提醒，24h 节流 | session-budget 水位用例 |
 
-**自测入口**：`node ~/.qoder/scripts/stop-gate.test.js`（658 条）、`tmp-sweeper.test.js`（40 条）、`tmp-round-scan.test.js`（142 条）、`session-budget.test.js`（全过）。
+**自测入口**：`node ~/.qoder/scripts/stop-gate.test.js`（667 条）、`tmp-sweeper.test.js`（40 条）、`tmp-round-scan.test.js`（142 条）、`session-budget.test.js`（全过）。
 
 ## 2026-11-26：R20 —— 断言「不可行 / 做不到 / 需要对方配合」前必须留下三查证据
 

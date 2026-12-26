@@ -827,6 +827,10 @@ function kickoffPending(session) { try { return kickoffCore && kickoffCore.readP
 function kickoffConfirmed(session) { try { return kickoffCore && kickoffCore.readConfirmed(session); } catch { return null; } }
 // 本机是否有 AskUserQuestion 工具：preference askTool=false 表示无弹窗主机，此时接受"已落账 proceed"作为确认证据（默认 true 不变）。
 function hostHasAskTool() { try { return !kickoffCore || !kickoffCore.readPreference || kickoffCore.readPreference().askTool !== false; } catch { return true; } }
+function kickoffReminder(pending) {
+  if (!pending?.context || !kickoffCore?.buildKickoffNote) return '请核对当前开工卡状态后重新确认。';
+  return kickoffCore.buildKickoffNote(pending);
+}
 // 请求绑定优先按 requestId，其次整段摘要，再用 promptKey（前缀+长度）兜底。
 function kickoffMatches(context, ctx, digest) {
   try {
@@ -1022,7 +1026,14 @@ function pendingSuggestion(ctx) {
   if (!value || !Array.isArray(value.items) || !value.items.length) return null;
   // A suggestion from before a pause may still be within its 24-hour TTL.
   const control = path.join(CLIENT_ROOT, 'evolution', 'control.json');
-  if (fs.existsSync(control) && json(control)?.enabled !== true) return null;
+  if (value.session !== undefined && value.session !== ctx.sessionId) return null;
+  if (!value.items.every(item => typeof item?.topic === 'string' && item.topic.trim())) return null;
+  try {
+    if (!fs.lstatSync(CLIENT_ROOT).isDirectory() || !fs.lstatSync(path.dirname(control)).isDirectory()) return null;
+    if (!fs.lstatSync(control).isFile() || !evolutionSignal.parseEvolutionControl(fs.readFileSync(control, 'utf8')).enabled) return null;
+  } catch (error) {
+    if (error.code !== 'ENOENT') return null;
+  }
   const at = Date.parse(value.at);
   if (!Number.isFinite(at) || Date.now() - at > PENDING_TTL_MS) return null;
   return value;
@@ -1044,7 +1055,7 @@ function suggestionReason(ctx) {
       + '采纳前必须先人工确认本轮范围（是否只读 / 仅交接 / 禁记忆）；确认不了就本轮跳过，不得直接落载体。'
     : '';
   return '本轮自进化采集到值得沉淀的新候选，但没有用 AskUserQuestion 把建议交用户拍板。'
-    + '按用户 2026-11-12 的明确要求：每轮收尾要把自进化建议弹窗给出推荐，由用户决定是否新增/更改。\n'
+    + '请列出候选和推荐理由，由当前用户决定是否新增或更改。\n'
     + lines.join('\n')
     + scopeWarning
     + '\n现在用 AskUserQuestion 弹一张卡（问题正文含「自进化」字样），每条候选给真实备选：'
@@ -1515,11 +1526,7 @@ const RULES = [
       if (current && current.choice === 'proceed') {
         return '已有 proceed 记录，但本轮没有 AskUserQuestion 弹窗证据；先弹窗让用户确认，再重新 record，才能继续写入/执行。';
       }
-      const pending = kickoffPending(ctx.sessionId);
-      const binding = pending && pending.context ? pending.context.binding : '<见注入块 KICKOFF_BINDING>';
-      return '本轮属于开工确认覆盖的任务，已出现写入/执行动作但没有有效的用户确认。先运行 node ~/.qoder/scripts/kickoff-core.cjs --compose - --binding ' + binding
-        + '（stdin 传 {schema:1,context:<KICKOFF_CONTEXT>,card:{...}}），用 AskUserQuestion 确认（简单 1 问；复杂计划/文档/目标/并行 4 问），'
-        + '再运行 --record（choice=proceed）落台账后继续。用户选调整则修订重问，选取消则停手；未确认前只做只读调查。';
+      return '已出现写入或执行动作，尚缺有效的用户确认。' + kickoffReminder(kickoffPending(ctx.sessionId));
     },
   },
   {
@@ -1546,16 +1553,13 @@ const RULES = [
       const confirmed = kickoffConfirmed(ctx.sessionId);
       const current = confirmed && confirmed.context && kickoffMatches(confirmed.context, ctx, digest) ? confirmed : null;
       const pending = kickoffPending(ctx.sessionId);
-      const binding = pending && pending.context ? pending.context.binding : '<见注入块 KICKOFF_BINDING>';
       if (current && current.choice === 'proceed') {
         return '已有 proceed 记录，但本轮没有 AskUserQuestion 弹窗证据；先弹窗确认，再重新 record，才能结束本轮。';
       }
       if (current && current.choice === 'adjust') {
-        return '上一轮用户选择了“调整”，本轮必须按调整意见修订卡片后重新 compose + AskUserQuestion + record（proceed 或 cancel），不能直接收尾。';
+        return '用户选择了“调整”，请按意见修订卡片后重新确认。' + kickoffReminder(pending);
       }
-      return '本轮属于开工确认覆盖的任务，但结束前没有完成确认闭环。先运行 node ~/.qoder/scripts/kickoff-core.cjs --compose - --binding ' + binding
-        + '（stdin 传 {schema:1,context:<KICKOFF_CONTEXT>,card:{...}}），用 AskUserQuestion 确认（简单 1 问；复杂计划/文档/目标/并行 4 问），'
-        + '再运行 --record（choice=proceed|adjust|cancel）落台账后收尾。允许先只读检查，但不能不出卡就结束；未确认不得写入/执行。';
+      return '本轮需要开工确认，允许先只读检查，但不能不出卡就结束。' + kickoffReminder(pending);
     },
   },
   {

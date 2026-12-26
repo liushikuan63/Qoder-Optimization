@@ -50,7 +50,7 @@ const RULES = {
 - 开工先检查实际仓库、工具链、Git 状态和已有任务归属；保护他人未提交修改，不 reset、stash、clean 或整仓暂存。
 - 工具按当前步骤定向检索名称/描述，仅读取必要 schema 和参考片段；能力不足再扩检，不反复转储全部工具、环境或日志。用完即释放：步骤结束不复述输出、大结果落盘，重工具链交子代理，不再需要的 MCP server 用 /mcp-toggle 禁用或 includeTools/excludeTools 收窄；宿主不支持会话内卸载。检查真实解释器、锁定版本和 argv；Git Bash、WSL、PowerShell 5.1/7 不互换，不为任务改全局工具链。
 - 按当前任务检索已装 skills 与 skills-library，读取真实入口后采用适用步骤。已明确选择或必要调用直接使用；待选择的相关能力说明用途并询问，拒绝后不催问。
-- 安装包先核对已装/缺失：随包技能按全量装入按需库，由 skills-router/skill-load 按需引用，不再逐条挑选；脚本、命令、agent 与 hook 属代码或接线，仍要逐条明确选择。只有与可信旧包逐字节一致的旧副本可更新，本地定制保留审查。全量安装不改变已有技能层级，也不把本次选择不静默变成长期偏好。
+- 安装包先核对已装/缺失：随包技能按全量装入按需库，由 skills-router/skill-load 按需引用，不再逐条挑选；脚本、命令、agent 与 hook 属代码或接线，仍要逐条明确选择。只有与可信旧包逐字节一致的旧副本可更新，本地定制保留审查。全量安装保留已有技能层级，不把本次选择静默变成长期偏好。
 - 目标仅在用户或系统/开发者明确要求时创建，已有目标不重建。并行先分析依赖、授权和唯一写入权；共享文件/生成物串行，写入使用隔离工作树和逐提交范围核验，实际集成后再验收。
 - 先定位原因再最小修复。完成主张须有本轮可失败证据；测试、构建、真实流程按影响选择，跳过/前置缺失/模拟数据/原生实测分别说明。UI 与实体包需要实际运行验收。
 - 失败先区分传输、确定性输入/契约、凭据/配额、环境前置与取消；沿已有任务记录使用唯一重试预算，尊重现有 guard，不因换工具、空闲或新轮次重置。写入/提交/发布超时先按操作标识只读查回，核对幂等性再补缺失步骤；取消撤销待执行动作。
@@ -234,7 +234,14 @@ function completeSettings(bytes, client) {
         '^Bash$|^Read$|^Agent$|^Task$|mcp_call|^(mcp__qoder-memory__)?(GetMemory|SearchMemory)$',
       ].includes(group.matcher));
     if ((preMemory || legacyMemoryMatcher) && group.hooks.length !== 1) throw new Error('完整工作流 hook 冲突：记忆守卫 matcher 与本地 hook 共组，保留供审阅');
-    if (!valid || owned.has(key) || (group.matcher !== matcher && !legacyMemoryMatcher) || hook.type !== 'command' || hook.env || hook.shell || !(localHookTimeout(hook.timeout, timeout) || (script === 'stop-gate.js' && (hook.timeout === 10 || hook.timeout === 15)))) throw new Error('完整工作流 hook 冲突，保留供审阅：' + event + '/' + script);
+    // --wire-guard 只创建独占组。完整工作流由守卫内部筛选工具，迁移时不能放宽同组的本地 hook。
+    const wireGuard = script === 'cua-cursor-guard.js' && group.hooks.length === 1 && [
+      'mcp_call|mcp__cua[_-]?driver__.*|^Bash$',
+      'mcp_call|mcp__cua[_-]?(?:driver|computer[_-]?use)__.*|^Bash$',
+    ].includes(group.matcher);
+    const validMatcher = group.matcher === matcher || legacyMemoryMatcher || wireGuard;
+    if (!valid || owned.has(key) || !validMatcher || hook.type !== 'command' || hook.env || hook.shell || !(localHookTimeout(hook.timeout, timeout) || (script === 'stop-gate.js' && (hook.timeout === 10 || hook.timeout === 15)))) throw new Error('完整工作流 hook 冲突，保留供审阅：' + event + '/' + script);
+    if (wireGuard) delete group.matcher;
     if (legacyMemoryMatcher) group.matcher = matcher;
     owned.set(key, { group, hook });
   }

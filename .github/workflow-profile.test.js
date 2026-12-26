@@ -393,6 +393,29 @@ test('native argv hooks upgrade once without duplicates and keep private metadat
   assert.ok(fs.readFileSync(file).equals(bytes));
 });
 
+test('completeSettings upgrades dedicated MCP cursor guards without broadening local hooks', t => {
+  const f = fixture(t);
+  const guard = path.join(f.client, 'scripts', 'cua-cursor-guard.js');
+  fs.mkdirSync(path.dirname(guard), { recursive: true });
+  fs.writeFileSync(guard, '');
+  for (const event of ['PreToolUse', 'PostToolUse']) {
+    for (const matcher of ['mcp_call|mcp__cua[_-]?driver__.*|^Bash$', 'mcp_call|mcp__cua[_-]?(?:driver|computer[_-]?use)__.*|^Bash$']) {
+      const group = { matcher, hooks: [{ type: 'command', command: '"' + process.execPath + '" "' + guard + '"', timeout: 10 }] };
+      const upgrade = () => profile.completeSettings(Buffer.from(JSON.stringify({ hooks: { [event]: [group] } })), f.client);
+      const result = upgrade();
+      const upgraded = JSON.parse(result.bytes).hooks[event][0];
+      assert.equal(upgraded.matcher, undefined);
+      assert.equal(upgraded.hooks.length, 1);
+      assert.ok(upgraded.hooks[0].args[0].endsWith('run-package-hook.cjs'));
+      group.hooks.push({ type: 'command', command: 'private' });
+      assert.throws(upgrade, /完整工作流 hook 冲突/);
+      group.hooks.pop();
+      group.matcher += '|private';
+      assert.throws(upgrade, /完整工作流 hook 冲突/);
+    }
+  }
+});
+
 test('completeSettings migrates only exclusive historical matchers for memory writes and reads', t => {
   const f = fixture(t); f.install();
   const baseline = fs.readFileSync(path.join(f.client, 'settings.json'));
