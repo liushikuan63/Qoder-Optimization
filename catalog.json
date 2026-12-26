@@ -8,7 +8,7 @@
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
   "skill": 160,
-  "script": 207,
+  "script": 208,
   "command": 14,
   "agent": 3
  },
@@ -1267,7 +1267,7 @@
    "name": "memory-link-and-credential-audit",
    "status": "shipped",
    "tier": "library",
-   "description": "审计记忆的 [[链接]] 悬空与明文凭据泄露：双解析（文件名+frontmatter name）判悬空，真/假悬空分类 + 候选回溯（编辑距离≤3、包含关系），重指向/项目限定/降级；精确 token 替换、改前备份、正负对照；未在白名单的凭据并入已批准载体，原文件改无秘密指针，全程不回显；最后跑 verify-global-setup 与 rules-weekly-audit。触发词：记忆审计、悬空链接、链接图修复、凭据审计、memory link broken。",
+   "description": "审计记忆的 [[链接]] 悬空与明文凭据泄露。按文件名和 frontmatter name 解析，核对用户及项目作用域，按编辑距离或包含关系查候选，精确重指向或降级。修改前备份，凭据只使用已批准的存储方式，全程不回显。触发词：记忆审计、悬空链接、链接图修复、凭据审计、memory link broken、memory-link-graph-repair、verify-global-setup、rules-weekly-audit。",
    "source": "skills/memory-link-and-credential-audit",
    "install": {
     "mode": "copy-skill",
@@ -2715,7 +2715,9 @@
    "dependencies": [
     "script:capability-roots.cjs",
     "script:client-root.js",
-    "script:plugin-providers.cjs"
+    "script:plugin-providers.cjs",
+    "script:skill-description.cjs",
+    "script:skill-metadata.cjs"
    ]
   },
   {
@@ -3808,6 +3810,7 @@
    },
    "dependencies": [
     "script:kickoff-core.cjs",
+    "script:rules-reminder.js",
     "script:verification-policy.cjs",
     "script:verification-trigger-core.js"
    ]
@@ -4722,6 +4725,19 @@
    "dependencies": []
   },
   {
+   "id": "script:skill-metadata.cjs",
+   "category": "script",
+   "name": "skill-metadata.cjs",
+   "status": "shipped",
+   "source": "scripts/skill-metadata.cjs",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:capability-roots.cjs"
+   ]
+  },
+  {
    "id": "script:skill-reference-allowlist.cjs",
    "category": "script",
    "name": "skill-reference-allowlist.cjs",
@@ -4821,6 +4837,7 @@
    "dependencies": [
     "script:capability-roots.cjs",
     "script:client-root.js",
+    "script:skill-metadata.cjs",
     "script:tier-skills.cjs"
    ]
   },
@@ -4981,7 +4998,8 @@
    "dependencies": [
     "script:build-skills-index.cjs",
     "script:capability-roots.cjs",
-    "script:client-root.js"
+    "script:client-root.js",
+    "script:skill-metadata.cjs"
    ]
   },
   {

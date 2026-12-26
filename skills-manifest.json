@@ -192,7 +192,7 @@
   {
    "name": "excel-export",
    "tier": "library",
-   "files": 4
+   "files": 5
   },
   {
    "name": "falsifiable-partition-assertions",
@@ -417,7 +417,7 @@
   {
    "name": "memory-link-and-credential-audit",
    "tier": "library",
-   "files": 4
+   "files": 5
   },
   {
    "name": "merge-inbound-qoder-package",
@@ -427,7 +427,7 @@
   {
    "name": "minigame-dev-pro",
    "tier": "library",
-   "files": 136
+   "files": 138
   },
   {
    "name": "miniprogram-development",
@@ -492,7 +492,7 @@
   {
    "name": "office-docs",
    "tier": "library",
-   "files": 8
+   "files": 11
   },
   {
    "name": "offline-install-kit",
@@ -637,7 +637,7 @@
   {
    "name": "senior-devops",
    "tier": "library",
-   "files": 7
+   "files": 8
   },
   {
    "name": "setup-windows-selfhosted-runner",
@@ -672,7 +672,7 @@
   {
    "name": "skill-authoring-closure",
    "tier": "library",
-   "files": 15
+   "files": 16
   },
   {
    "name": "skills-router",
@@ -757,7 +757,7 @@
   {
    "name": "verify-ui-in-browser",
    "tier": "core",
-   "files": 18
+   "files": 21
   },
   {
    "name": "verify-windows-cmd-tool",
