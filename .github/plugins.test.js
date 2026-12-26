@@ -101,6 +101,19 @@ test('standalone ZIPs and the marketplace contain the same independent, document
   assert.ok(files.has('plugins/qo-acceptance/scripts/verification-benchmark.cjs'));
   assert.doesNotMatch(get('qo-office/skills/excel-export/SKILL.md'), /~\/\.openclaw/);
   assert.match(get('qo-office/skills/excel-export/SKILL.md'), /<插件根>\/skills\/excel-export\/scripts\/build_xlsx\.py/);
+  const fixture = 'skills/encrypted-office-visual-inspection/scripts/fixture-selftest.ps1';
+  assert.ok(files.has('plugins/qo-office/' + fixture));
+  assert.ok(get('qo-office/skills/encrypted-office-visual-inspection/SKILL.md').includes("$Test = '<插件根>/" + fixture + "'"));
+  const design = 'qo-design/skills/impeccable/';
+  for (const [file, bytes] of files) {
+    if (!file.startsWith('plugins/' + design) || !file.endsWith('.md')) continue;
+    assert.ok(!bytes.toString().includes('.qoder/skills/impeccable/'), file);
+  }
+  assert.ok(files.has('plugins/' + design + 'scripts/impeccable.cmd'));
+  assert.ok(!get(design + 'SKILL.md').includes('Bash(<skill-base-dir>'));
+  assert.ok(get(design + 'SKILL.md').includes('<skill-base-dir>/scripts/impeccable.cmd'));
+  assert.ok(get(design + 'reference/doctor.md').includes('<skill-base-dir>/scripts/impeccable doctor --json'));
+  assert.ok(get(design + 'reference/doctor.md').includes('Qoder plugin adaptation'));
 });
 
 test('selection builds only requested plugins, is repeatable and never overwrites an existing output', t => {

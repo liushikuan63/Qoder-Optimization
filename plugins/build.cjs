@@ -174,8 +174,9 @@ function componentText(entry, text, plugin) {
       .replace(/^npm i exceljs .*$/m, 'npm ci --ignore-scripts')
       .replace(/^\*\*必须带 .*$/m, '依赖按技能目录的 package-lock.json 安装。');
   }
-  if (name === 'impeccable') {
-    body = body.replaceAll('`.qoder/skills/impeccable/', '`<skill-base-dir>/');
+  if (name === 'encrypted-office-visual-inspection') {
+    body = body.replace("Join-Path $HOME '.qoder/skills-library/" + name + "/scripts/fixture-selftest.ps1'",
+      "'<插件根>/" + entry.source + "/scripts/fixture-selftest.ps1'");
   }
   if (name === 'safe-text-editing') {
     body = body.replace(/^- \*\*本类问题已有门禁\*\*：.*win-path-guard\.js.*$/m,
@@ -187,7 +188,16 @@ function componentText(entry, text, plugin) {
 function skillMarkdown(entry, file, plugin, base) {
   const main = file === entry.source + '/SKILL.md';
   let text = read(file, base);
+  let note = '';
   if (main) text = componentText(entry, text, plugin);
+  if (entry.name === 'impeccable' && text.includes('.qoder/skills/impeccable/')) {
+    // The launcher lives inside this plugin. Do not pre-approve a project-local
+    // copy or replace it with a wildcard permission for arbitrary locations.
+    text = text.replace(/^  - Bash\(\.qoder\/skills\/impeccable\/scripts\/impeccable \*\)\r?\n/m, '')
+      .replace(', and `.qoder/skills/impeccable/scripts` is the fallback only when the runtime reports no base directory', '')
+      .replaceAll('.qoder/skills/impeccable/', '<skill-base-dir>/');
+    note = 'Qoder plugin adaptation: resolve `<skill-base-dir>` to the installed Impeccable SKILL.md directory and quote the full launcher path.\n\n';
+  }
   // Merged skills still use their old install names in nested examples.
   // Resolve only packaged tools, leaving user configuration and logs alone.
   text = text.replace(/(?:~|\$HOME)\/\.qoder(?:-cn)?\/skills(?:-library)?\/([a-z0-9-]+)(?=\/|\s|$)/g, (match, skill) => {
@@ -206,8 +216,10 @@ function skillMarkdown(entry, file, plugin, base) {
     text = text.replace(/^公开调用约定见本文件.*$/m, '在 <插件根> 运行以下示例，输入和输出文件使用绝对路径。')
       .replace(/^- `UserPromptSubmit` 的 .*$/m, '- 自动触发由主安装器的 Hook 提供，单独使用本插件时可按需手动选档。');
   }
-  if (!text.includes('<插件根>')) return text;
-  const note = '路径约定：<插件根> 指包含 .qoder-plugin/plugin.json 的本插件目录，执行前替换为实际绝对路径并用引号包住完整路径。\n\n';
+  if (text.includes('<插件根>')) {
+    note += '路径约定：<插件根> 指包含 .qoder-plugin/plugin.json 的本插件目录，执行前替换为实际绝对路径并用引号包住完整路径。\n\n';
+  }
+  if (!note) return text;
   return text.startsWith('---') ? text.replace(/\r?\n---\r?\n/, '\n---\n\n' + note) : note + text;
 }
 
