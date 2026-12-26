@@ -22,7 +22,10 @@ $systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
 $adminsSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
 $acl = [IO.Directory]::GetAccessControl($path)
 $acl.SetAccessRuleProtection($true, $false)
-$acl.SetOwner($currentSid)
+# The creator can protect the DACL without WRITE_OWNER on a Modify-only TEMP.
+if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $currentSid.Value) {
+  $acl.SetOwner($currentSid)
+}
 foreach ($rule in @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))) {
   $acl.RemoveAccessRuleAll($rule)
 }
@@ -36,6 +39,10 @@ foreach ($sid in @($currentSid, $systemSid, $adminsSid)) {
     [Security.AccessControl.AccessControlType]::Allow))
 }
 [IO.Directory]::SetAccessControl($path, $acl)
+$actual = [IO.Directory]::GetAccessControl($path)
+if (!$actual.AreAccessRulesProtected -or $actual.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $currentSid.Value) {
+  throw 'REVIEW_PROFILE_ACL_FAILED'
+}
 `;
   const powershell = process.env.SystemRoot
     ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')

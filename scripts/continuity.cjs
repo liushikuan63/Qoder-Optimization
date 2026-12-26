@@ -691,10 +691,22 @@ function put(ctx, kind, text, source) {
     });
   }
   const id = recordId(body);
-  if (db.prepare('SELECT 1 FROM records WHERE id = ?').get(id)) return;
+  const previous = db.prepare('SELECT * FROM records WHERE id = ?').get(id);
+  const integrity = hash(JSON.stringify(body));
+  if (previous) {
+    // UUID-based identity survives a transcript rewrite. Refresh the reference
+    // while keeping the original capture order and record count.
+    if (source.messageId && previous.integrity !== integrity) {
+      hydrateRecord(previous, ctx.loc);
+      const update = db.prepare('UPDATE records SET source = ?, integrity = ? WHERE id = ? AND integrity = ?')
+        .run(JSON.stringify(source), integrity, id, previous.integrity);
+      if (!update.changes) throw new Error('RECORD_CHANGED');
+    }
+    return;
+  }
   if (result.count >= MAX_RECORDS) throw new Error('RECORD_LIMIT');
   db.prepare('INSERT INTO records (id, kind, text, source, task, session, cwd, captured_at, integrity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, kind, clean, JSON.stringify(source), scope.task, scope.session, scope.cwd, new Date().toISOString(), hash(JSON.stringify(body)));
+    .run(id, kind, clean, JSON.stringify(source), scope.task, scope.session, scope.cwd, new Date().toISOString(), integrity);
   result.count++;
   result.added++;
 }
@@ -703,6 +715,36 @@ function transcriptExcerpt(text) {
   const clean = redact(text);
   const excerpt = clean.length > 6000;
   return { text: excerpt ? clean.slice(0, 6000) : clean, excerpt };
+}
+
+function queueCheckpoint(raw, task, session) {
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
+  const begin = '[continuity:begin ' + task + ' ' + session + ']';
+  const end = '[continuity:end]';
+  const lines = text.split(/\r?\n/);
+  const first = lines.indexOf(begin);
+  if (first < 0 || first !== lines.lastIndexOf(begin)) return null;
+
+  // Capture and recall must agree on both enclosing boundaries, even when
+  // another task changes only the lines preceding this checkpoint.
+  let depth = 0;
+  for (let i = 0; i < first; i++) {
+    if (lines[i].startsWith('[continuity:begin ')) depth++;
+    else if (lines[i] === end && depth) depth--;
+  }
+  const last = lines.indexOf(end, first + 1);
+  const body = lines.slice(first + 1, last);
+  if (depth || last < 0 || body.some(line => line.startsWith('[continuity:begin '))) throw new Error('QUEUE_BOUNDARY_INVALID');
+  for (const [key, value] of [['责任会话：', session], ['任务ID：', task]]) {
+    const fields = body.filter(line => line.startsWith(key));
+    if (fields.length !== 1 || fields[0] !== key + value) return null;
+  }
+  const offsets = [0];
+  for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) offsets.push(at + 1);
+  const start = offsets[first] + begin.length;
+  const section = text.slice(start, offsets[last]);
+  const bytes = Buffer.from(section);
+  return { section, sha256: hash(bytes), byteOffset: Buffer.byteLength(text.slice(0, start)), byteLength: bytes.length };
 }
 
 function captureQueue(ctx) {
@@ -724,33 +766,25 @@ function captureQueue(ctx) {
     throw new Error('QUEUE_LINK_REJECTED');
   }
   if (!verifyTranscriptPathSnapshot(pathSnapshot)) throw new Error('QUEUE_LINK_REJECTED');
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
-  const begin = `[continuity:begin ${scope.task} ${loc.session}]`;
-  const end = '[continuity:end]';
-  const lines = text.split(/\r?\n/);
-  const starts = lines.map((line, index) => line === begin ? index : -1).filter(index => index >= 0);
-  if (starts.length !== 1) { result.warnings.push('QUEUE_OWNER_MISMATCH'); return; }
-  const last = lines.indexOf(end, starts[0] + 1);
-  if (last < 0 || lines.slice(starts[0] + 1, last).some(line => line.startsWith('[continuity:begin '))) throw new Error('QUEUE_BOUNDARY_INVALID');
-  const offsets = [0];
-  for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) offsets.push(at + 1);
-  const startAt = offsets[starts[0]] + begin.length;
-  const endAt = offsets[last];
-  const section = text.slice(startAt, endAt);
-  const sectionLines = section.split(/\r?\n/);
-  if (sectionLines.filter(line => line.startsWith('责任会话：')).length !== 1 || sectionLines.filter(line => line.startsWith('任务ID：')).length !== 1 || !sectionLines.includes('责任会话：' + loc.session) || !sectionLines.includes('任务ID：' + scope.task)) {
-    result.warnings.push('QUEUE_OWNER_MISMATCH');
-    return;
-  }
-  const bytes = Buffer.from(section);
-  put(ctx, 'checkpoint', section, { file, sha256: hash(bytes), byteOffset: Buffer.byteLength(text.slice(0, startAt)), byteLength: bytes.length });
+  const checkpoint = queueCheckpoint(raw, scope.task, loc.session);
+  if (!checkpoint) { result.warnings.push('QUEUE_OWNER_MISMATCH'); return; }
+  const { section, ...source } = checkpoint;
+  put(ctx, 'checkpoint', section, { file, ...source });
+}
+
+function transcriptMetadata(item) {
+  const messageId = typeof item.uuid === 'string' && item.uuid.length <= 128 && /^[A-Za-z0-9._:-]*$/.test(item.uuid) ? item.uuid : '';
+  const timestamp = typeof item.timestamp === 'string' && Number.isFinite(Date.parse(item.timestamp))
+    ? new Date(item.timestamp).toISOString()
+    : '';
+  return { messageId, timestamp };
 }
 
 function selected(item) {
   if (item.isMeta || item.isSidechain || item.isCompactSummary) return [];
   const content = item.message?.content;
   const blocks = Array.isArray(content) ? content : typeof content === 'string' ? [{ type: 'text', text: content }] : [];
-  const text = blocks.filter(block => block.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n');
+  const text = blocks.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n');
   const human = item.humanInput === true || (item.humanInput && typeof item.humanInput === 'object' && item.origin?.kind === 'human');
   if (item.type === 'user' && human) return text ? [{ kind: 'user-request', text }] : [];
   if (item.type !== 'assistant') return [];
@@ -790,6 +824,9 @@ function captureTranscript(ctx, transcript) {
       result.warnings.push('TRANSCRIPT_REWRITTEN');
     }
     const buffer = readRange(fd, cursor.offset, Math.min(SCAN_BYTES, size - cursor.offset));
+    // Stage one bounded scan. A failed descriptor/byte recheck must leave both
+    // prior UUID references and the cursor usable on the next attempt.
+    const pending = [];
     let from = 0;
     let droppingLine = Boolean(cursor.droppingLine);
     let end;
@@ -817,16 +854,14 @@ function captureTranscript(ctx, transcript) {
       }
       if (!item || typeof item !== 'object' || Array.isArray(item)) { result.skipped++; continue; }
       if (item.sessionId !== loc.session || typeof item.cwd !== 'string' || normalize(item.cwd) !== loc.cwd) continue;
-      const messageId = typeof item.uuid === 'string' && item.uuid.length <= 128 && /^[A-Za-z0-9._:-]*$/.test(item.uuid) ? item.uuid : '';
-      const timestamp = typeof item.timestamp === 'string' && Number.isFinite(Date.parse(item.timestamp))
-        ? new Date(item.timestamp).toISOString()
-        : '';
-      for (const entry of selected(item)) {
+      const entries = selected(item);
+      if (!entries.length) continue;
+      const { messageId, timestamp } = transcriptMetadata(item);
+      const sha256 = hash(raw);
+      for (const entry of entries) {
         const prepared = transcriptExcerpt(entry.text);
-        put(ctx, entry.kind, prepared.text, {
-          file, byteOffset: offset, byteLength: raw.length, sha256: hash(raw), messageId,
-          timestamp, excerpt: prepared.excerpt,
-        });
+        const source = { file, byteOffset: offset, byteLength: raw.length, sha256, messageId, timestamp, excerpt: prepared.excerpt };
+        pending.push({ kind: entry.kind, text: prepared.text, source });
       }
     }
     if (droppingLine || (from === 0 && buffer.length === SCAN_BYTES)) {
@@ -836,18 +871,24 @@ function captureTranscript(ctx, transcript) {
     }
     const offset = cursor.offset + from;
     const anchorLength = Math.min(offset, 4096);
+    const nextAnchor = hash(readRange(fd, offset - anchorLength, anchorLength));
     const finalStat = fs.fstatSync(fd);
     const reread = readRange(fd, cursor.offset, buffer.length);
     if (!sameObjectIdentity(finalStat, fileSnapshot.identity) || finalStat.size < size
       || !verifyTranscriptPathSnapshot(pathSnapshot) || !reread.equals(buffer)) {
       throw new Error('TRANSCRIPT_FILE_CHANGED');
     }
-    writeState(db, 'cursor', { file, offset, anchorLength, selectionVersion: 1, droppingLine, anchor: hash(readRange(fd, offset - anchorLength, anchorLength)) });
+    for (const entry of pending) put(ctx, entry.kind, entry.text, entry.source);
+    writeState(db, 'cursor', { file, offset, anchorLength, selectionVersion: 1, droppingLine, anchor: nextAnchor });
     result.remainingBytes = size - offset;
   } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
 function capture(options) {
+  return captureBatches(options, 1);
+}
+
+function captureBatches(options, passes) {
   const loc = location(options);
   const lock = acquireStoreLock(loc.store);
   if (!lock) return { status: 'BUSY', added: 0 };
@@ -861,7 +902,13 @@ function capture(options) {
     const count = db.prepare('SELECT COUNT(*) c FROM records').get().c;
     const ctx = { loc, scope, db, result: { status: 'CAPTURED', added: 0, skipped: 0, risked: 0, flagged: 0, remainingBytes: 0, warnings: [], count } };
     captureQueue(ctx);
-    captureTranscript(ctx, options.transcript);
+    let previous = Infinity;
+    for (let pass = 0; pass < passes; pass++) {
+      captureTranscript(ctx, options.transcript);
+      const remaining = ctx.result.remainingBytes;
+      if (!remaining || remaining >= previous) break;
+      previous = remaining;
+    }
     return ctx.result;
   } finally {
     if (db) db.close();
@@ -915,33 +962,13 @@ function sourceState(record, store, task) {
       if (queueBytes.length !== opened.size || JSON.stringify(identity(opened)) !== JSON.stringify(identity(after))
         || !verifyTranscriptPathSnapshot(pathSnapshot)) return 'source-changed';
 
-      let queueText;
-      try { queueText = new TextDecoder('utf-8', { fatal: true }).decode(queueBytes); }
+      let checkpoint;
+      try { checkpoint = queueCheckpoint(queueBytes, record.task, record.session); }
       catch { return 'source-untrusted'; }
-      const lines = queueText.split(/\r?\n/);
-      const begin = `[continuity:begin ${record.task} ${record.session}]`;
-      const end = '[continuity:end]';
-      const starts = lines.flatMap((line, index) => line === begin ? [index] : []);
-      if (starts.length !== 1) return 'source-untrusted';
-      const startLine = starts[0];
-      const endLine = lines.indexOf(end, startLine + 1);
-      if (endLine < 0 || lines.slice(startLine + 1, endLine).some(line => line.startsWith('[continuity:begin '))) return 'source-untrusted';
-      const offsets = [0];
-      for (let at = queueText.indexOf('\n'); at !== -1; at = queueText.indexOf('\n', at + 1)) offsets.push(at + 1);
-      const sectionStart = offsets[startLine] + begin.length;
-      const sectionEnd = offsets[endLine];
-      const section = queueText.slice(sectionStart, sectionEnd);
-      const sectionLines = section.split(/\r?\n/);
-      if (sectionLines.filter(line => line.startsWith('责任会话：')).length !== 1
-        || sectionLines.filter(line => line.startsWith('任务ID：')).length !== 1
-        || !sectionLines.includes('责任会话：' + record.session)
-        || !sectionLines.includes('任务ID：' + record.task)) return 'source-untrusted';
-
-      const sectionBytes = Buffer.from(section);
-      const expectedOffset = Buffer.byteLength(queueText.slice(0, sectionStart));
-      if (record.source.byteOffset !== expectedOffset || record.source.byteLength !== sectionBytes.length) return 'superseded-checkpoint';
-      if (hash(sectionBytes) !== record.source.sha256) return 'superseded-checkpoint';
-      return redact(section) === record.text ? 'current-checkpoint' : 'source-untrusted';
+      if (!checkpoint) return 'source-untrusted';
+      if (record.source.byteOffset !== checkpoint.byteOffset || record.source.byteLength !== checkpoint.byteLength
+        || record.source.sha256 !== checkpoint.sha256) return 'superseded-checkpoint';
+      return redact(checkpoint.section) === record.text ? 'current-checkpoint' : 'source-untrusted';
     }
 
     const previousByte = record.source.byteOffset > 0
@@ -963,10 +990,7 @@ function sourceState(record, store, task) {
     if (!item || typeof item !== 'object' || Array.isArray(item)
       || item.sessionId !== record.session || typeof item.cwd !== 'string'
       || normalize(item.cwd) !== normalize(record.cwd)) return 'source-untrusted';
-    const messageId = typeof item.uuid === 'string' && item.uuid.length <= 128 && /^[A-Za-z0-9._:-]*$/.test(item.uuid) ? item.uuid : '';
-    const timestamp = typeof item.timestamp === 'string' && Number.isFinite(Date.parse(item.timestamp))
-      ? new Date(item.timestamp).toISOString()
-      : '';
+    const { messageId, timestamp } = transcriptMetadata(item);
     if ((Object.hasOwn(record.source, 'messageId') && record.source.messageId !== messageId)
       || (Object.hasOwn(record.source, 'timestamp') && record.source.timestamp !== timestamp)) return 'source-untrusted';
     const matchesRecord = selected(item).some(entry => {
@@ -3779,12 +3803,7 @@ function hook(payload, options = {}) {
     }
   } else {
     try {
-      result = capture(input);
-      for (let pass = 1; event === 'PreCompact' && result.remainingBytes > 0 && pass < 8; pass++) {
-        const next = capture(input);
-        if (next.status !== 'CAPTURED' || next.remainingBytes >= result.remainingBytes) break;
-        result = { ...next, added: result.added + next.added, skipped: result.skipped + next.skipped, warnings: [...new Set([...result.warnings, ...next.warnings])] };
-      }
+      result = captureBatches(input, event === 'PreCompact' ? 8 : 1);
     } catch (error) {
       result = { status: 'NOT_SAVED', error: /^[A-Z0-9_]+$/.test(error.message) ? error.message : 'IO_OR_INPUT_ERROR' };
       console.error('CONTINUITY_NOT_SAVED: ' + result.error);
