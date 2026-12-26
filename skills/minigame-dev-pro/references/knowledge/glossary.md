@@ -37,7 +37,7 @@ primary_source: 对应平台官方文档（构建期逐一核实，过期须重�
 | 实名认证 | Real-Name Authentication | — |
 | 游戏版号 | Game Publication Number | 简称"版号"，游戏出版主管部门颁发 |
 | 网络游戏出版物号 | Online Game Publication Number | 版号全称 |
-| 内容备案 | Content Filing | 文旅部门备案 |
+| 内容备案 | Content Filing | 按平台与适用流程核查，如微信小游戏备案 |
 | 违规分享奖励 | Inducing Share | 红线 RULE-008 |
 | 随机抽取概率公示 | Gacha Probability Disclosure | 红线 RULE-009 |
 | 虚拟货币反向兑换 | Virtual Currency Reverse Exchange | 红线 RULE-010，绝对禁止 |
@@ -105,7 +105,7 @@ primary_source: 对应平台官方文档（构建期逐一核实，过期须重�
 | CPM | Cost Per Mille | 千次展示成本 |
 | CPA | Cost Per Action | 单次行动成本 |
 | LTV | Life Time Value | 用户生命周期价值 |
-| 内购 | In-App Purchase (IAP) | 个人主体不可 |
+| 内购 | In-App Purchase (IAP) | 需核实出版、支付与分端开通状态 |
 | 广告变现 | In-App Advertising (IAA) | — |
 | 混合变现 | Hybrid Monetization | IAP + IAA |
 | 买量 | User Acquisition (UA) | 付费获客 |

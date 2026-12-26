@@ -111,44 +111,26 @@ exports.main = async (event, context) => {
 
 ### 防沉迷校验云函数（示例）
 
-> ⚠️ 说明：微信小游戏已由平台统一接入腾讯健康系统/中宣部实名认证，未成年人限时限制（仅周五/六/日及法定节假日 20:00-21:00 可玩 1 小时）由平台自动执行。开发者应调用 `wx.checkIsUserAdvisedToRest` 主动响应平台的休息建议，**不要自行实现与现行规则不一致的时长/宵禁逻辑**（旧版"周末3小时/工作日1.5小时""8:00-22:00可玩"等规则已过时）。以下云函数仅示意"如何依据平台返回结果做服务端兜底校验"，具体以微信官方 API 实际返回为准。
+> 按 [防沉迷 SOP](sop/anti-addiction-sop.md) 完成实名与渠道接入。平台负责的环节核查官方回执。以下是自有服务已获授权获取可信判定时的校验示例，readDecision 由服务端按实际接入协议实现，绑定当前账号与会话。不得依据客户端上报的年龄、时长或休息提示放行。
 
 ```javascript
-// cloudfunctions/checkAntiAddiction/index.js
-exports.main = async (event, context) => {
-  const wxContext = cloud.getWXContext();
-  const db = cloud.database();
-
-  // 查询该用户当日已记录的在线时长（单位：秒，由客户端定时上报）
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const record = await db.collection('playtime')
-    .where({ _openid: wxContext.OPENID, date: today })
-    .get();
-
-  const todayDuration = record.data[0]?.duration || 0;
-  // isMinor 由客户端依据 wx.checkIsUserAdvisedToRest 返回结果上报，仅作服务端兜底参考
-  const isMinor = record.data[0]?.isMinor || false;
-
-  if (isMinor) {
-    // 现行国家防沉迷规则：未成年人仅周五/六/日及法定节假日 20:00-21:00 可玩 1 小时
-    // 这里以平台为准做兜底：非允许时段或超 1 小时均拒绝，避免与平台判定冲突
-    const now = new Date();
-    const day = now.getDay(); // 0=周日 ... 6=周六
-    const isHoliday = false;  // 节假日列表需按国务院安排维护，或依赖平台判断
-    const allowed = (day === 5 || day === 6 || day === 0 || isHoliday);
-    const hour = now.getHours();
-    const inWindow = hour === 20; // 20:00-21:00
-    if (!allowed || !inWindow) {
-      return { allow: false, reason: '未成年人仅可在周五、周六、周日及法定节假日20:00-21:00进行游戏' };
-    }
-    if (todayDuration >= 3600) {
-      return { allow: false, reason: '未成年人当日游戏时长已达1小时上限' };
-    }
+async function checkAntiAddiction(session, readDecision) {
+  if (!session?.userId || !session.sessionId) {
+    return { allow: false, reason: '请先完成登录验证' };
   }
-
-  return { allow: true, todayDuration };
-};
+  try {
+    const status = await readDecision(session);
+    const valid = status?.userId === session.userId &&
+      status.sessionId === session.sessionId &&
+      Number.isFinite(status.expiresAtMs) && status.expiresAtMs > Date.now();
+    if (valid && status.verified === true && status.canPlay === true) {
+      return { allow: true };
+    }
+  } catch {
+    return { allow: false, reason: '身份验证服务暂不可用，请重试' };
+  }
+  return { allow: false, reason: '请核实当前账号的实名状态与可玩时段' };
+}
 ```
 
 ---

@@ -49,11 +49,11 @@ C. 还没注册账号，不确定用哪种
 **采集逻辑：**
 - 选A → 标记 `identity: "personal"`，后续合规路径走个人通道（不能做内购、不能投广告主、类目受限）
 - 选B → 追问"营业执照范围里有没有'软件开发'或'信息技术'相关？" → 标记 `identity: "enterprise"`
-- 选C → 追问"你打算做免费+广告变现，还是需要内购付费？" → 如果需要内购 → 强烈建议走企业通道，解释原因（个人主体无法开通虚拟支付）→ 标记为 `identity: "undecided"`，给出两条路对比表
+- 选C → 追问当前及未来是否需要开通内购，记录 identity: "undecided"，比较主体资格、类目、授权、运营和结算要求。
 
 **路由影响：**
-- 个人：合规模块跳过"版号"路径（个人无法申请版号），变现模块只推广告变现
-- 企业：合规模块走完整路径（软著→ICP→版号），变现模块开放内购+广告双通道
+- 个人：确认身份、著作权与合作关系，明确出版和运营主体，核实平台可用的商业化能力。
+- 企业：核对证照和授权链，独立核实出版、备案、广告准入及支付进件。
 
 ---
 
@@ -192,7 +192,7 @@ C. 业余——每周15小时以下（只有碎片时间）
 - `user_profile` 增加 `genre: ""` 字段。
 
 **变现模式（必问）：**
-- 须确认 `monetization: iaa | iap | hybrid`。该字段直接决定软著/版号/虚拟支付等资质结论（平台 × 变现模式矩阵，见 `references/knowledge/compliance-rules.md` 与 `scripts/iap-eligibility.mjs`）。
+- 确认 monetization（iaa、iap 或 hybrid）以及未来支付计划。按平台、资质路径和主体实际状态核验，参照 [合规规则库](../knowledge/compliance-rules.md)。iap-eligibility.mjs 用于辅助列出待核项。
 - `user_profile` 增加 `monetization: ""` 字段。
 
 **技术栈（必问，结构化选项）：**
@@ -221,7 +221,7 @@ C. 业余——每周15小时以下（只有碎片时间）
 5. **出包与 QA 闸门（进入开发阶段后按需）**：
    - 构建：`node scripts/build.mjs --platform <平台> --project <项目目录> --json`
      - 原生项目离线即可组装包（`built:true`）；Cocos/Laya 需引擎 CLI，缺失时 `built:false` + 安装提示，**不得伪称构建成功**。
-     - 包体预算按 `references/data/platforms.json` 平台分流审计，超标项如实列出。
+     - 读取实际 outputDir。显式 --out 使用项目外新目录或空目录。预算按平台分流，抖音已核实开通虚拟支付才传 --virtual-payment，并对后续检查使用相同选项。
    - 证据聚合：`node scripts/playtest-evidence.mjs --project <项目目录> --json`（none/partial/complete）；可选 `--init-checklist` 写手动测试清单模板。
    - 发布闸门：`node tests/qa-gate.mjs --project <项目目录> --platform <平台> --json`
      - `gate:pass` → 可推进提审；`gate:warn` → 补运行时证据后重跑；`gate:fail`（结构/预算违规）→ 修复后重跑。绝不把 warn/未就绪标成"通过"。
@@ -240,9 +240,9 @@ C. 业余——每周15小时以下（只有碎片时间）
 
 | 身份 | 技术 | 阶段 | 预算 | 时间 | 路线图重点 |
 |------|------|------|------|------|-----------|
-| personal | developer | idea | zero | fulltime | 市场验证(3天)→策划(5天)→开发(30天)→合规(软著按平台/变现：微信IAA非必填，并行办理)→上架 |
-| personal | non_technical | idea | low | hobby | 选模板(3天)→改模板(20天)→合规(软著按平台/变现：微信IAA非必填，并行)→上架，强烈建议缩小规模 |
-| enterprise | developer | idea | mid | parttime | 市场验证(5天)→策划(7天)→外包美术(并行)→开发(45天)→合规全套(软著+ICP)→上架 |
+| personal | developer | idea | zero | fulltime | 市场验证(3天)→策划(5天)→开发(30天)，并行核验出版、备案及软著或授权 |
+| personal | non_technical | idea | low | hobby | 选模板(3天)→改模板(20天)，核实模板权属、出版及平台资质，建议缩小规模 |
+| enterprise | developer | idea | mid | parttime | 市场验证(5天)→策划(7天)→外包美术(并行)→开发(45天)，同步核实出版、备案及支付资格 |
 | enterprise | developer | development | high | fulltime | 接续当前进度→补合规→内测→数据调优→上架 |
 | any | any | post_launch | any | any | 跳过路线图，进入诊断模式 |
 
@@ -265,8 +265,8 @@ C. 业余——每周15小时以下（只有碎片时间）
   □ Week 5: 广告SDK接入 + 分享功能
 
 【第2周开始并行】合规准备
-  □ Day 8: 提交软著申请（中国版权保护中心官网，我教你填）
-  □ 注意：软著名称必须和你的游戏名称一字不差！先定名再申请！
+  □ Day 8: 核实软著、权利证明及授权要求，准备所需材料。
+  □ 对照平台命名规范、权属和审批材料核验名称。
 
 【第6周】提审上架
   □ Day 36-38: 微信审核（预留2次被拒的修改时间）
@@ -288,8 +288,8 @@ C. 业余——每周15小时以下（只有碎片时间）
 ```
 基础开发天数 = 根据游戏复杂度评估（休闲:20天 / 益智:30天 / 模拟经营:45天 / 放置:35天）
 实际开发天数 = 基础天数 × 时间系数（fulltime:1.0 / parttime:1.8 / hobby:3.0）
-合规并行天数 = max(软著30天, ICP15天) —— 与开发并行，不额外占用时间线
-总时间线 = 策划(5-7天) + 实际开发天数 + 提审(5-7天) + 软启动(3-5天)
+合规路径天数 = 各必要环节按依赖顺序相加，并行环节取最长（周期待核时注明）
+示例总时间线 = 策划(5-7天) + max(实际开发天数, 同期启动的合规路径天数) + 提审(5-7天) + 软启动(3-5天)
 ```
 
 ---

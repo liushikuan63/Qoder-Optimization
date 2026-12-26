@@ -118,6 +118,8 @@
 用户说"构建/出包"/scaffold 完成后要打包 →
   AI 自动执行：
   1. node scripts/build.mjs --platform <平台> --project <路径> --json
+     原生默认首次写入 <项目>-build-<平台>，已有非空目录时另建同前缀目录，以 outputDir 为准。显式 --out 使用项目外新目录或空目录。
+     抖音已核实开通虚拟支付时，向构建和配套检查各自传 --virtual-payment，仅调整分包预算。
   2. 解析结果：
      ├── built:true → 告知出包成功，输出 outputDir（原生项目离线即组装完成）
      ├── built:false 且 cliFound:false → 告知缺引擎 CLI（Cocos/Laya），给安装提示；绝不伪称"构建成功"
@@ -439,7 +441,7 @@ node scripts/verify-devtool.mjs --project <路径> --json
 | ② 资质合规 | "备案/软著/版号/资质" | references/modules/compliance.md + references/knowledge/sop/ | 无（越早办越好） |
 | ③ 技术开发 | "开发/代码/技术/引擎/包体" | references/modules/develop.md | 建议先有游戏设计 |
 | ④ 质量保障 | "测试/bug/兼容/卡顿" | references/modules/qa.md | 建议已有可运行版本 |
-| ⑤ 提审上架 | "提审/审核/上架/发布" | references/modules/submission.md | 需软著+备案+自审报告 |
+| ⑤ 提审上架 | "提审/审核/上架/发布" | references/modules/submission.md | 核查相应的出版、软著或授权、备案和自审要求 |
 | ⑥ 运营变现 | "运营/变现/广告/数据/增长" | references/modules/operations.md + references/modules/growth.md | 需已上线 |
 | ⑦ 失败复盘 | "失败/数据差/做不下去/放弃" | references/modules/failure.md | 无 |
 
@@ -516,7 +518,7 @@ project_state:
 |--------|----------|----------|----------|
 | 包体超标 | 调 package-analyzer.mjs | 主包>4MB / 总包>30MB / 独立分包>4MB | ⚠️ 主动提示+优化方案 |
 | 合规红线 | 调 compliance-scan.mjs | 任何 severity=block 的违规 | 🚫 立即警告，拒绝"先上线再说" |
-| 资质缺失 | 检查 project-state.blocked | 想提审但软著/备案未办 | ⚠️ 提醒前置依赖+办理入口 |
+| 资质缺失 | 检查 project-state.blocked | 提审必要材料未齐 | ⚠️ 提醒前置依赖+办理入口 |
 | 时间线风险 | 检查 blocked.eta | 软著申请>45天未到 | ⚠️ 提醒跟进+查询方式 |
 | 数据异常 | 用户上报数据时 | 留存<15% / 次留<25% / DAU持续下滑 | ⚠️ 主动诊断+给方案 |
 | 政策变动 | evolution-protocol 触发 | 检测到新规影响当前项目 | 📢 主动告知+调整建议 |
