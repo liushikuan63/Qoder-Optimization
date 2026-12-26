@@ -27,7 +27,7 @@ Starting with v0.2.9, frontend design materials are in an optional `*-design-ass
 
 | Version | Released | Highlights | Download |
 |---|---|---|---|
-| 0.4.7 | 2026-12-23 | Integrate the read-only Harness² evolution core (`harness-evolve.cjs`) into `self-evolution`, adding 5 read-only `evolution.js` subcommands, extending the checkpoint whitelist, and adding candidate dimension and capture-health reporting. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7.zip) · [rules](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.7) |
+| 0.4.7 | 2026-12-26 | Fix install and rollback behavior, merged skill lookup, client-specific prompts, kickoff preferences and session continuity. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7.zip) · [rules](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.7) |
 | 0.4.6 | 2026-12-21 | Choose the rules edition or the full edition with 21 domain plugins, guided setup and individual plugin updates. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6.zip) · [rules](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.6) |
 | 0.4.5 | 2026-12-20 | Keep installed skills in their existing tier during asset updates and offer a response style during interactive setup. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.5/Qoder-Optimization-0.4.5.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.5) |
 | 0.4.4 | 2026-12-13 | Keep Windows ACL and file-operation worker artifacts outside strict quarantine batches and allow bounded startup time on constrained runners | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.4/Qoder-Optimization-0.4.4.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.4) |
@@ -210,7 +210,7 @@ Details: [installation and tiers](README-安装说明.md), [working rules](Qoder
 
 ### Catalog snapshot
 
-In the catalog generated on 2026-12-23, 5 core skill descriptions total 1,046 characters; all 160 skill descriptions total 33,900 characters. The core descriptions are 3.1% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
+In the catalog generated on 2026-12-26, 5 core skill descriptions total 1,046 characters; all 160 skill descriptions total 33,900 characters. The core descriptions are 3.1% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
 
 ### Requirements and limits
 
@@ -268,7 +268,7 @@ MIT; see [LICENSE](LICENSE). This is an unofficial community project and is not 
 
 | 版本 | 发布日期 | 主要内容 | 下载 |
 |---|---|---|---|
-| 0.4.7 | 2026-12-23 | 自进化能力集成 Harness² 只读分析内核（`harness-evolve.cjs`），`evolution.js` 新增 5 个纯只读子命令并补齐快照白名单，候选扫描补充维度与采集链路健康体检。 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7.zip) · [规则版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.7) |
+| 0.4.7 | 2026-12-26 | 修复安装与回滚、技能旧名检索、跨客户端提醒和接续记录，统一开工卡、授权与验证选档。 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7.zip) · [规则版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.7) |
 | 0.4.6 | 2026-12-21 | 新增整套安装的规则版，完整版提供 21 个领域插件，支持按使用场景推荐和单独更新。 | [完整版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6.zip) · [规则版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6-rules.zip) · [说明](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.6) |
 | 0.4.5 | 2026-12-20 | 修复补装素材时的常驻选择冲突，补齐交互安装的回复风格选择。 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.5/Qoder-Optimization-0.4.5.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.5) |
 | 0.4.4 | 2026-12-13 | 将 Windows ACL worker 的副产物移出严格隔离批次，并为受限 runner 保留有界启动等待 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.4/Qoder-Optimization-0.4.4.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.4) |
@@ -452,7 +452,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 
 ### 目录快照
 
-截至 2026-12-23 生成的目录，5 个常驻技能的描述共 1,046 字符；160 个技能的描述共 33,900 字符。常驻描述占全部技能描述文本的 3.1%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
+截至 2026-12-26 生成的目录，5 个常驻技能的描述共 1,046 字符；160 个技能的描述共 33,900 字符。常驻描述占全部技能描述文本的 3.1%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
 
 ### 环境与限制
 

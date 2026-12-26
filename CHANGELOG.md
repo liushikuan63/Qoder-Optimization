@@ -6,15 +6,19 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
-## [0.4.7] - 2026-12-23
+## [0.4.7] - 2026-12-26
 
 ### 中文摘要
+- 修复安装与回滚、技能旧名检索、跨客户端提醒和接续记录，统一开工卡、授权与验证选档。
+- 修正插件接续和设计素材保留，校准 Office、界面验收、DevOps、数据处理与小游戏工具。10 个变更插件独立升版，保留 160 个技能及 65 个旧名入口。
 - 自进化能力集成 Harness² 只读分析内核（`harness-evolve.cjs`），`evolution.js` 新增 5 个纯只读子命令并补齐快照白名单，候选扫描补充维度与采集链路健康体检。
 - `skills/self-evolution/scripts/evolution.js` 新增 `reflect`、`blind-select`、`recursion`、`surface-audit`（支持 `--client` 有界快照审计）与 `library-index`（支持 `--scope` / `--domain` / `--current-task` 前缀因果索引与撤回挂起）；五项均不建 `evolution/` 目录或锁文件，经 `safePath` 拒绝符号链接，`reflect` 与 `recursion` 遵循暂停开关，保持双端隔离。
 - 扩展 `evolution.js` 的 `checkpoint` / `commit` / `rollback` 托管白名单，覆盖 `.qoder`、`.qoder-cn` 及含 `package-activation.json` 的自定义客户端根下的 `rules/*.md` 与 `skills-library/`（仍严格禁止 `.system`、符号链接与路径越界）。
 - `scripts/evolution-candidates.cjs` 为每条候选标注 Harness² 维度（`INV` / `DOM`）与杠杆提示 `leverHint`（`skill > script > hook > always-on-rules`），并在 `--json` 与 Markdown 报告输出只读 `captureHealth` 区块，核查 `control.json` 布尔合法性与 `heartbeat.log` 末行及时间。
 
 ### English Summary
+- Fix install and rollback behavior, merged skill lookup, client-specific prompts, kickoff preferences and session continuity.
+- Preserve plugin assets during upgrades and correct Office, UI measurement, DevOps, data and minigame tools. Update the ten changed plugins independently while keeping 160 skills and 65 aliases.
 - Integrate the read-only Harness² evolution core (`harness-evolve.cjs`) into `self-evolution`, adding 5 read-only `evolution.js` subcommands, extending the checkpoint whitelist, and adding candidate dimension and capture-health reporting.
 - Add `reflect`, `blind-select`, `recursion`, `surface-audit` (including `--client` bounded client-root snapshots against Qoder's surface spec), and `library-index` (with `--scope`, `--domain`, and `--current-task` prefix-causal retention and retraction suspension) to `skills/self-evolution/scripts/evolution.js` without creating journal directories or locks, rejecting symlinks via `safePath`, honoring pause state on `reflect`/`recursion`, and preserving dual-client isolation.
 - Extend `evolution.js` `checkpoint`/`commit`/`rollback` managed paths to cover `rules/*.md` and `skills-library/` for `.qoder`, `.qoder-cn`, and custom `package-activation.json` client roots while continuing to reject `.system`, symlinks, and path escapes.

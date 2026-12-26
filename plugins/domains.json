@@ -2,7 +2,7 @@
   "plugins": [
     {
       "name": "qo-planning",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "需求与计划 · 澄清需求、编写 PRD、评审方案和拆分目标。",
       "skills": ["deliver-prd", "interrogate", "goal-driven-execution", "counterexample-driven-plan-review", "i-have-adhd"],
       "commands": ["clarify", "grill-me"],
@@ -31,7 +31,7 @@
     },
     {
       "name": "qo-acceptance",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "交付验收 · 浏览器端到端验证、部署复核、性能与运行期证据。",
       "skills": ["cross-frame-drag-drop-verification", "headless-spa-screenshot", "local-browser-e2e", "local-performance-evidence", "remote-control-plane-review", "user-side-deploy-verify", "verify-before-claim", "verify-ui-in-browser"],
       "agents": ["deploy-verifier", "runtime-truth-verifier"],
@@ -40,7 +40,7 @@
     },
     {
       "name": "qo-readiness",
-      "version": "0.4.6",
+      "version": "0.4.7",
       "description": "项目交付文档 · 编排开发任务、审查生产就绪条件、校验报告与仓库 Wiki。",
       "skills": ["production-readiness-audit", "vibecoding-doc", "write-repowiki", "generated-artifact-content-audit"],
       "scripts": ["work-queue-check.js"]
@@ -53,7 +53,7 @@
     },
     {
       "name": "qo-design",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "视觉设计 · 排版、设计系统、响应式、图片细节和视觉比对。",
       "skills": ["awesome-design-md", "better-typography", "better-ui", "design-engineering-catalogue", "design-taste-frontend", "distinctive-design-systems", "frontend-design-ui-ux", "image-detail-inspect", "image-result-visual-verify", "impeccable", "responsive-craft", "visual-parity"],
       "note": "默认只含设计指导与工具。需要 design-taste-frontend 素材时，先合并同版本 design-assets 附件，再用 --with-design-assets 构建。"
@@ -73,13 +73,13 @@
     },
     {
       "name": "qo-node",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "Node.js 与 TypeScript · 后端模式、子进程和 npm 锁文件。",
       "skills": ["nodejs-backend-patterns", "typescript-pro", "node-repl-subprocess-harness", "npm-lock-registry-repair"]
     },
     {
       "name": "qo-python",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "Python 开发 · 编程、异步模式与 FastAPI 服务。",
       "skills": ["python-programmer", "async-python-patterns", "fastapi-templates"]
     },
@@ -91,7 +91,7 @@
     },
     {
       "name": "qo-data",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "数据与迁移 · MySQL、PostgreSQL、Oracle、SQLite、MongoDB、Redis 和数据源核对。",
       "skills": ["large-sqlite-text-extraction", "local-db-migrations", "mapper-sql-live-dry-run", "mongodb-connection", "multischema-data-routing-recovery", "mysql", "oracledb", "postgresql", "redis-core", "report-demo-data-seeding", "table-data-source-trace"]
     },
@@ -103,7 +103,7 @@
     },
     {
       "name": "qo-devops",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "持续集成与运维 · CI 成本、Actions、发布附件校验、离线安装与目标机验证。",
       "skills": ["audit-ci-cost-levers", "diagnose-github-actions-quota", "offline-install-kit", "release-asset-resumable-verify", "senior-devops", "setup-windows-selfhosted-runner", "target-host-verification", "kvm-windows-vm-admin"]
     },
@@ -122,7 +122,7 @@
     },
     {
       "name": "qo-wechat",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "微信生态 · 小程序、云开发与小游戏实现。",
       "skills": ["cloudbase-wechat-integration", "miniprogram-development", "wechat-miniprogram-dev", "minigame-dev-pro"],
       "note": "预览和真机调试需要微信开发者工具。用到 CloudBase 扩展能力时，按对应技能的说明补齐官方插件和云环境。"
@@ -135,7 +135,7 @@
     },
     {
       "name": "qo-office",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "办公与写作 · 制作 Word 和 Excel、核对文档内容、润色中文。",
       "skills": ["casebook-outbound-docs", "encrypted-office-visual-inspection", "excel-export", "humanizer-zh", "office-docs", "public-document-fetch-fallback"],
       "note": "使用 office-docs 时，在安装后的 skills/office-docs 目录运行 npm ci --ignore-scripts。excel-export 需要 Python 3 和 xlsxwriter。"
