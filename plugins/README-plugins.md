@@ -205,7 +205,7 @@
 
 ### 第一次装，先选平时常做的事
 
-只想用通用规则和它直接用到的工具，我会下载文件名以 `-rules.zip` 结尾的规则版，整套安装。想自己挑领域，就用完整版 `Qoder-Optimization-0.4.6.zip`。里面备齐了 21 个插件，以后想多装一个，重新打开安装器就行。
+只想用通用规则和它直接用到的工具，我会下载文件名以 `-rules.zip` 结尾的规则版，整套安装。想自己挑领域，就用完整版 `Qoder-Optimization-<版本>.zip`。里面备齐了 21 个插件，以后想多装一个，重新打开安装器就行。
 
 Windows 双击 `install.cmd`，其他系统在解压目录运行 `node scripts/install-package.cjs`。首次打开完整版，安装器在本机读取目标客户端的 `skills-usage.jsonl`，按近 90 天的记录推荐使用最多的三个领域，列出次数和常用技能。比如最近我常改 Java 接口，推荐里有 `qo-java` 和 `qo-api`。回车就采纳，想顺手装数据库工具，可以输入 `+qo-data`。
 
@@ -262,7 +262,9 @@ node scripts/install-package.cjs --client-root "$client" --update-plugin "$env:U
 node scripts/install-package.cjs --client-root "$client" --update-plugin "$env:USERPROFILE/Downloads/qo-api.zip" --yes
 ```
 
-安装器会核对相邻的校验文件、插件名、版本和入口。这个方式适用于完整版接续的用户级本地插件。单独升级后，再运行旧完整版也会保留较新的插件。技能、命令或代理有增删、改名时，需要换新版完整版做迁移。插件和分享包各自计版本，查看插件版本以插件清单为准。
+安装器会核对插件名、版本和入口元数据。有同名的 `.sha256` 时，安装器还会比对 ZIP 的 SHA-256。自行构建的 ZIP 可先对照输出目录中的 `SHA256SUMS` 核验。这个方式适用于完整版接续的用户级本地插件。单独升级后，再运行旧完整版也会保留较新的插件。技能、命令或代理有增删、改名时，需要换新版完整版做迁移。插件和分享包各自计版本，查看插件版本以插件清单为准。
+
+安装或升级 `qo-office` 后，使用 `office-docs` 前先在当前插件的 `skills/office-docs` 目录运行 `npm ci --ignore-scripts`。安装器核对插件内容时会跳过该目录下运行时生成的 `node_modules/`，继续核对 `package-lock.json` 和其他随包文件。
 
 ### 收到了市场 ZIP
 

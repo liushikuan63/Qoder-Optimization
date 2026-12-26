@@ -76,7 +76,9 @@ function activeProviders(client, providers) {
   for (const saved of providers) {
     if (typeof saved?.id !== 'string' || !Array.isArray(saved.components)) continue;
     const plugin = plugins.get(saved.id.split('@')[0]);
-    if (plugin?.id !== saved.id) continue;
+    // A CLI update can switch the registered cache between preview and apply.
+    // Older activation records may only have an id and component names.
+    if (plugin?.id !== saved.id || (saved.version !== undefined && saved.version !== plugin.version)) continue;
     for (const id of saved.components) {
       const file = componentFile(plugin.dir, id);
       if (file && roots.ordinaryWithin(client, file)) entries.set(id, { file, plugin: plugin.id });

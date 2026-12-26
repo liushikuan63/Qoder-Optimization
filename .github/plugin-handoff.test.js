@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { prepare, apply, parseArgs } = require('../scripts/install-package.cjs');
 const { buildPlugin, loadPlan } = require('../plugins/build.cjs');
+const { zipContents } = require('../scripts/pack-folder.js');
 const { collectSkills } = require('../scripts/build-skills-index.cjs');
 const { activeProviders } = require('../scripts/plugin-providers.cjs');
 const { planCapabilities } = require('../scripts/capability-advisor.cjs');
@@ -44,6 +45,65 @@ function fixture(t) {
   const plan = options => prepare({ client, profile: 'routing', ...options });
   return { client, home, file, put, register, local, plan };
 }
+
+function managedPlugin(t, name) {
+  const f = fixture(t);
+  const { dir, id, plugin } = f.register(name);
+  const { providers } = f.plan().handoff;
+  f.put('package-activation.json', { pluginProviders: providers, profile: 'routing', ready: true });
+  const zip = path.join(f.home, name + '.zip');
+  fs.writeFileSync(zip, zipContents(dir));
+  const update = () => prepare({ client: f.client, updatePlugin: zip });
+  return { ...f, dir, id, plugin, zip, update };
+}
+
+test('Office runtime dependencies do not block handoff or hide personal edits', t => {
+  const f = managedPlugin(t, 'qo-office');
+  const office = path.join(f.dir, 'skills/office-docs');
+  const modules = path.join(office, 'node_modules');
+  fs.mkdirSync(modules);
+  fs.writeFileSync(path.join(modules, '.package-lock.json'), '{}');
+  assert.equal(f.plan().handoff.candidates[0].install, false);
+  assert.equal(apply(f.update(), { yes: true }).status, 'UP_TO_DATE');
+  fs.appendFileSync(path.join(office, 'package-lock.json'), ' ');
+  assert.throws(f.update, /本地改动/);
+  assert.throws(() => f.plan(), /已接续插件内容/);
+});
+
+test('routing and single-plugin verification reject a registry switch after preview', t => {
+  const f = managedPlugin(t, 'qo-api');
+  const plan = f.update();
+  const version = '9.8.7';
+  const installPath = path.join(path.dirname(f.dir), version);
+  buildPlugin(installPath, { ...f.plugin, version }, bundle);
+  f.put('plugins/installed_plugins_v2.json', { version: 2, plugins: {
+    [f.id]: [{ scope: 'user', installPath, version }],
+  } });
+  assert.throws(() => apply(plan, { yes: true }), /接续插件在安装期间改变/);
+  assert.equal(activeProviders(f.client).size, 0);
+  const { components } = plan.handoff.providers[0];
+  assert.equal(activeProviders(f.client, [{ id: f.id, components }]).size, components.length);
+});
+
+test('single-plugin updates check public entry metadata and exclude local dependencies', t => {
+  const f = managedPlugin(t, 'qo-planning');
+  const next = path.join(f.home, 'next');
+  buildPlugin(next, { ...f.plugin, version: '9.8.7' }, bundle);
+  const save = () => fs.writeFileSync(f.zip, zipContents(next));
+  save();
+  assert.equal(f.update().handoff.candidates[0].install, true);
+  const command = path.join(next, 'commands/clarify.md');
+  const text = fs.readFileSync(command, 'utf8');
+  fs.writeFileSync(command, text.replace(/^name:.*$/m, 'name: other'));
+  save();
+  assert.throws(f.update, /入口元数据无效.*clarify/);
+  fs.writeFileSync(command, text);
+  const deps = path.join(next, 'skills', f.plugin.skills[0], 'node_modules');
+  fs.mkdirSync(deps);
+  fs.writeFileSync(path.join(deps, '.package-lock.json'), '{}');
+  save();
+  assert.throws(f.update, /非公开路径.*node_modules/);
+});
 
 test('full update previews every domain without touching either client', t => {
   const f = fixture(t);

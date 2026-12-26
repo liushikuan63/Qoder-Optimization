@@ -135,9 +135,15 @@ function qualifyCommands(text, plugin) {
   return text.replace(/\/(clarify|grill-me)\b/g, (_, command) => '/' + plugin.name + ':' + command);
 }
 
+function validateEntry(name, file, text) {
+  const metadata = text.split(/\r?\n---[ \t]*\r?$/m, 1)[0];
+  const declared = metadata.match(/^name:[ \t]*(["']?)([a-z0-9-]+)\1[ \t]*\r?$/m)?.[2];
+  if (declared !== name || !parseDescription(text).trim()) throw new Error('入口元数据无效：' + file);
+}
+
 function componentText(entry, text, plugin) {
-  const name = text.match(/^name:[ \t]*["']?([a-z0-9-]+)["']?[ \t]*\r?$/m)?.[1];
-  if (name !== entry.name || !parseDescription(text).trim()) throw new Error('入口元数据无效：' + entry.source);
+  const { name } = entry;
+  validateEntry(name, entry.source, text);
   if (entry.category === 'command') {
     const line = /^先从本命令实际安装位置确定 .*<CLIENT_ROOT>.*$/m;
     if (!line.test(text)) throw new Error('请核对命令的客户端路径：' + entry.source);
@@ -368,7 +374,7 @@ function main(args) {
   console.log('已生成 ' + options.plugins.length + ' 个插件：' + path.resolve(values.out));
 }
 
-module.exports = { plan, loadPlan, payload, buildPlugin };
+module.exports = { plan, loadPlan, payload, buildPlugin, validateEntry };
 if (require.main === module) {
   try { main(process.argv.slice(2)); }
   catch (error) { console.error('PLUGIN_ERROR: ' + error.message); process.exitCode = 2; }

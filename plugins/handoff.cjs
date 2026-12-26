@@ -4,7 +4,8 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { archiveEntries } = require('../scripts/archive-entries.cjs');
-const { loadPlan, payload } = require('./build.cjs');
+const { isPublicFile } = require('../scripts/pack-share-extras.cjs');
+const { loadPlan, payload, validateEntry } = require('./build.cjs');
 const { userPlugins, activeProviders } = require('../scripts/plugin-providers.cjs');
 const { treeDigest } = require('../scripts/capability-advisor.cjs');
 const roots = require('../scripts/capability-roots.cjs');
@@ -27,11 +28,15 @@ function fingerprint(files) {
 
 function cacheDigest(client, dir, orphanMarker) {
   roots.assertClientPath(client, dir);
+  // npm ci creates this runtime tree after installation. The project's
+  // package-lock.json and other shipped files stay in the fingerprint.
+  const officeModules = path.join(dir, 'skills/office-docs/node_modules');
   const files = new Map();
   function visit(folder) {
     for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
       const file = path.join(folder, entry.name);
       if (file === orphanMarker && entry.isFile()) continue;
+      if (file === officeModules && entry.isDirectory()) continue;
       if (entry.isDirectory()) visit(file);
       else if (entry.isFile()) files.set(path.relative(dir, file).split(path.sep).join('/'), fs.readFileSync(file));
       else throw new Error('插件缓存含链接或特殊文件：' + file);
@@ -63,6 +68,7 @@ function readUpdate(file) {
   const components = [];
   const names = new Set();
   for (const file of files.keys()) {
+    if (!isPublicFile('plugins/' + file)) throw new Error('插件 ZIP 含非公开路径：' + file);
     const normalized = file.toLowerCase();
     if (names.has(normalized) || file.split('/').some(part => /[. ]$/.test(part))) throw new Error('插件路径重复或无效：' + file);
     names.add(normalized);
@@ -70,14 +76,17 @@ function readUpdate(file) {
     if (/^scripts\/[a-zA-Z0-9._-]+$/.test(file)) continue;
     const skill = /^skills\/([a-z0-9-]+)\/(.+)$/.exec(file);
     if (skill && files.has('skills/' + skill[1] + '/SKILL.md')) {
-      if (skill[2] === 'SKILL.md') components.push('skill:' + skill[1]);
-      else if (/(^|\/)skill\.md$/i.test(skill[2]) && !/^references\/[a-z0-9-]+\/SKILL\.md$/.test(skill[2])) {
+      if (skill[2] === 'SKILL.md') {
+        validateEntry(skill[1], file, files.get(file).toString('utf8'));
+        components.push('skill:' + skill[1]);
+      } else if (/(^|\/)skill\.md$/i.test(skill[2]) && !/^references\/[a-z0-9-]+\/SKILL\.md$/.test(skill[2])) {
         throw new Error('存在嵌套技能入口：' + file);
       }
       continue;
     }
     const item = /^(command|agent)s\/([a-z0-9-]+)\.md$/.exec(file);
     if (!item) throw new Error('插件含未知入口：' + file);
+    validateEntry(item[2], file, files.get(file).toString('utf8'));
     components.push(item[1] + ':' + item[2]);
   }
   const commands = components.some(id => id.startsWith('command:'));
@@ -103,7 +112,7 @@ function singleUpdate(plan, previous, file, snapshot) {
   const records = JSON.parse(roots.readFileWithin(client, registry));
   const dir = path.join(client, 'plugins/cache/local', name, version);
   roots.assertClientPath(client, dir);
-  const before = snapshot(dir);
+  const before = order > 0 ? snapshot(dir) : null;
   if (before && cacheDigest(client, dir) !== digest) throw new Error('目标插件缓存已有不同内容：' + dir);
   const provider = { ...prior, version, digest };
   plan.update = { id, from: prior.version, to: version, sha256 };
@@ -211,7 +220,7 @@ function candidates(plan, previous, options, snapshot) {
       }
     }
     roots.assertClientPath(client, dir);
-    const before = snapshot(dir);
+    const before = install ? snapshot(dir) : null;
     let orphan;
     if (install && before) {
       // CLI 1.1.65 leaves a millisecond timestamp after the final uninstall.
