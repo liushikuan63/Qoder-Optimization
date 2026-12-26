@@ -322,7 +322,7 @@ node plugins/build.cjs --out ../qo-visual --with-design-assets qo-design
 
 - 直接发市场 ZIP，收件人可以自己挑。也可以只发 `zips/` 中某个插件。`SHA256SUMS` 列出每个 ZIP 的 SHA-256。自己用时可以直接登记输出的 `marketplace/` 目录。
 - 设计包默认包含指导和检查工具。最后一条命令还会带上建站素材，先将同版本 `*-design-assets.zip` 合并到分享包，或在含完整素材的源码副本中运行。
-- 办公插件里的 `office-docs` 需要在插件的 `skills/office-docs` 目录执行 `npm ci --ignore-scripts`。`excel-export` 需要 Python 3 和 `xlsxwriter`。浏览器、微信开发者工具和数据库连接按具体任务准备。
+- 办公插件里的 `office-docs` 需要在插件的 `skills/office-docs` 目录执行 `npm ci --ignore-scripts`。`excel-export` 需要 Python 3.9+ 和 `xlsxwriter`。浏览器、微信开发者工具和数据库连接按具体任务准备。
 - 想使用全局规则、自动触发的 Hook、会话记忆和客户端维护命令，请走[主安装器](../README-安装说明.md)。[领域清单](domains.json)里的 `installer` 列出了随主安装器提供的技能和命令。
 
 ## 其他可选的第三方插件

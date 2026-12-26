@@ -160,20 +160,6 @@ function componentText(entry, text, plugin) {
       }));
   }
   let body = text;
-  if (name === 'excel-export') {
-    body = body.replace(/^python3 -m venv .*\r?\n.*pip install xlsxwriter$/m, 'python -m pip install xlsxwriter')
-      .replace('No credentials required.', 'Use the same Python 3 environment for setup and export.')
-      .replaceAll('~/.openclaw/workspace/.venv_excel/bin/python skills/excel-export/scripts/build_xlsx.py',
-        'python "<插件根>/skills/excel-export/scripts/build_xlsx.py"')
-      .replace(/^Default export directory: .*$/m, 'Specify both input and output paths.')
-      .replaceAll('~/.openclaw/workspace/exports/excel/', './').replaceAll('~/.openclaw/workspace/exports/', './');
-  }
-  if (name === 'office-docs') {
-    body = body.replace(/^用 Node 读写 xlsx .*$/m, '使用 Node 读写 xlsx 和 docx。')
-      .replace(/^有 Python 且装了.*$/m, '')
-      .replace(/^npm i exceljs .*$/m, 'npm ci --ignore-scripts')
-      .replace(/^\*\*必须带 .*$/m, '依赖按技能目录的 package-lock.json 安装。');
-  }
   if (name === 'encrypted-office-visual-inspection') {
     body = body.replace("Join-Path $HOME '.qoder/skills-library/" + name + "/scripts/fixture-selftest.ps1'",
       "'<插件根>/" + entry.source + "/scripts/fixture-selftest.ps1'");

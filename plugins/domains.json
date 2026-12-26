@@ -138,7 +138,7 @@
       "version": "0.4.6",
       "description": "办公与写作 · 制作 Word 和 Excel、核对文档内容、润色中文。",
       "skills": ["casebook-outbound-docs", "encrypted-office-visual-inspection", "excel-export", "humanizer-zh", "office-docs", "public-document-fetch-fallback"],
-      "note": "使用 office-docs 时，在安装后的 skills/office-docs 目录运行 npm ci --ignore-scripts。excel-export 需要 Python 3 和 xlsxwriter。"
+      "note": "使用 office-docs 时，在安装后的 skills/office-docs 目录运行 npm ci --ignore-scripts。excel-export 需要 Python 3.9+ 和 xlsxwriter。"
     }
   ],
   "installer": {

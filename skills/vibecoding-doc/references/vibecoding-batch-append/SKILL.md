@@ -15,7 +15,7 @@ when_to_use: 已存在带自带校验器的 vibecoding 任务包，需要新增�
 ## 第 0 步 定位与读规则（不可跳过）
 
 ```sh
-ls <包目录>   # 期望：B00 / 总发起指令 / 批次卡 / _FACTS / _AUTHORING / 验收与台账 / scripts/validate.mjs
+ls "<包目录>"   # 期望：B00 / 总发起指令 / 批次卡 / _FACTS / _AUTHORING / 验收与台账 / scripts/validate.mjs
 ```
 
 读五样：`_AUTHORING.md`（事实契约与轮次边界）、`<包目录>/scripts/validate.mjs`（**判红的真源**，逐条看硬规则）、最近一张已通过的批次卡（格式范本）、`_FACTS.md` 与台账末尾（现状、未验证项、接续入口）、根 `AGENTS.md` / `spec.md` / `plan.md`（若存在，卡内只引用它们的命令、不做清单与契约）。
@@ -35,12 +35,10 @@ ls <包目录>   # 期望：B00 / 总发起指令 / 批次卡 / _FACTS / _AUTHOR
 1. 引用前**打开文件读目标区间**，确认内容与卡片主张一致；不凭记忆或旧文档写行号。
 2. 用脚本列全部引用逐条对照：
 
+进入本文件所在的 `vibecoding-batch-append` 目录，在独立插件和本地技能中都可直接执行。使用主包时，也可先运行 `node "$QODER_HOME/scripts/skill-load.cjs" vibecoding-batch-append` 找到 `vibecoding-doc`，再进入它的 `references/vibecoding-batch-append` 子目录。
+
 ```sh
-node "$QODER_HOME/scripts/skill-load.cjs" vibecoding-batch-append
-# QODER_HOME 指向目标客户端，VIBE 取上一步 vibecoding-doc/SKILL.md 所在的绝对目录。
-VIBE="<主技能绝对目录>"
-LINE_REFS="$VIBE/references/vibecoding-batch-append/scripts/line-refs.mjs"
-node "$LINE_REFS" "<包目录>/<新卡>.md"
+node scripts/line-refs.mjs "<包目录绝对路径>/<新卡>.md"
 ```
 
 输出每条引用的解析路径、文件总行数、`OK/OUT_OF_RANGE/MISSING` 与首末行预览；坏引用退出码 1。

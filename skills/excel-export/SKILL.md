@@ -32,6 +32,7 @@ On Windows with PowerShell use the same environment setup and run:
 py -3 -m venv "$WORK/.venv_excel"
 $PY = "$WORK/.venv_excel/Scripts/python.exe"
 & $PY -m pip install xlsxwriter
+& $PY scripts/test_build_xlsx.py
 & $PY scripts/build_xlsx.py --input "$WORK/workbook.json" --output "$WORK/report.xlsx"
 ```
 

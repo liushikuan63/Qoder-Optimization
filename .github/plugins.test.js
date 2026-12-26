@@ -99,8 +99,23 @@ test('standalone ZIPs and the marketplace contain the same independent, document
   assert.match(get('qo-acceptance/agents/runtime-truth-verifier.md'), /- qo-acceptance:verify-before-claim\s+mcpServers:\s+- dbhub/);
   assert.ok(files.has('plugins/qo-acceptance/scripts/verification-policy.cjs'));
   assert.ok(files.has('plugins/qo-acceptance/scripts/verification-benchmark.cjs'));
-  assert.doesNotMatch(get('qo-office/skills/excel-export/SKILL.md'), /~\/\.openclaw/);
-  assert.match(get('qo-office/skills/excel-export/SKILL.md'), /<插件根>\/skills\/excel-export\/scripts\/build_xlsx\.py/);
+  const excelRoot = 'qo-office/skills/excel-export/';
+  const excel = get(excelRoot + 'SKILL.md');
+  assert.doesNotMatch(excel, /~\/\.openclaw/);
+  assert.ok(excel.includes('current directory to the installed `excel-export` skill'));
+  for (const script of ['scripts/build_xlsx.py', 'scripts/test_build_xlsx.py']) {
+    assert.ok(files.has('plugins/' + excelRoot + script));
+    assert.ok(excel.includes('"$PY" ' + script));
+    assert.ok(excel.includes('& $PY ' + script));
+  }
+  const charts = 'qo-python/skills/python-programmer/references/python-dataviz/';
+  assert.ok(files.has('plugins/' + charts + 'pyproject.toml'));
+  for (const file of ['SKILL.md', 'README.md']) {
+    assert.doesNotMatch(get(charts + file), /~\/\.openclaw|cd skills\/python-dataviz|requirements\.txt|includes a venv/);
+  }
+  const batch = 'qo-readiness/skills/vibecoding-doc/references/vibecoding-batch-append/';
+  assert.ok(files.has('plugins/' + batch + 'scripts/line-refs.mjs'));
+  assert.ok(get(batch + 'SKILL.md').includes('node scripts/line-refs.mjs'));
   const fixture = 'skills/encrypted-office-visual-inspection/scripts/fixture-selftest.ps1';
   assert.ok(files.has('plugins/qo-office/' + fixture));
   assert.ok(get('qo-office/skills/encrypted-office-visual-inspection/SKILL.md').includes("$Test = '<插件根>/" + fixture + "'"));

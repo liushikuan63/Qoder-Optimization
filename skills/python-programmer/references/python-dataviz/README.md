@@ -1,10 +1,10 @@
-# Python Data Visualization Skill for OpenClaw
+# Python Data Visualization
 
 Professional data visualization using Python's leading visualization libraries (matplotlib, seaborn, plotly).
 
 ## Overview
 
-Create publication-quality static charts, statistical visualizations, and interactive plots for OpenClaw agents. This skill provides comprehensive examples and best practices for data-driven graphics.
+Create publication-quality static charts, statistical visualizations, and interactive plots. This skill provides comprehensive examples and best practices for data-driven graphics.
 
 ## Features
 
@@ -23,48 +23,24 @@ Create publication-quality static charts, statistical visualizations, and intera
 
 ### Included Resources
 - **6 example scripts** - Ready-to-run demonstrations
-- **2 reference guides** - Color theory and statistical visualization best practices
-- **SKILL.md** - Comprehensive OpenClaw skill guide
+- **4 reference guides** - Color, statistics, layouts and Plotly
+- **SKILL.md** - Chart selection, examples and troubleshooting
 
-## Installation
+## Setup
 
-### For OpenClaw Users
+Use Python 3.9 or later. Copy the entire `python-programmer/references/python-dataviz` directory to a fresh workspace and enter the copy containing `pyproject.toml`. Run the examples in that copy to keep build files and outputs outside the installed skill.
 
 ```bash
-# Via ClawHub
-clawhub install python-dataviz
-
-# Or manually
-cd ~/.openclaw/workspace/skills
-unzip python-dataviz.skill
-```
-
-### Setup Environment
-
-**With pip:**
-```bash
-cd ~/.openclaw/workspace/skills/python-dataviz
 python3 -m venv .venv
 source .venv/bin/activate
-pip install .
+python -m pip install .
 ```
 
-**With uv (faster):**
-```bash
-cd ~/.openclaw/workspace/skills/python-dataviz
-uv venv
-source .venv/bin/activate
-uv pip install .
-```
+With uv, run `uv venv .venv` and `uv pip install .` in the working copy. On Windows PowerShell, use `py -3 -m venv .venv` and `& .\.venv\Scripts\python.exe -m pip install .`. Run the examples with that same interpreter.
 
 ## Quick Start
 
-### Run Example Scripts
-
 ```bash
-cd ~/.openclaw/workspace/skills/python-dataviz
-source .venv/bin/activate
-
 # Generate all bar chart variations
 python scripts/bar_chart.py
 
@@ -127,9 +103,11 @@ See `scripts/` directory for complete examples.
 
 ## Documentation
 
-- **SKILL.md** - OpenClaw skill guide (library comparison, chart selection, troubleshooting)
+- **SKILL.md** - Skill guide (library comparison, chart selection, troubleshooting)
 - **references/colors.md** - Color palettes, accessibility, best practices
 - **references/statistical.md** - Statistical visualization patterns and anti-patterns
+- **references/layouts.md** - Multi-panel layouts
+- **references/plotly-examples.md** - Interactive charts
 
 ## Dependencies
 
@@ -140,21 +118,9 @@ See `scripts/` directory for complete examples.
 - numpy >= 1.26.0
 - kaleido >= 0.2.1
 
-## Contributing
+## Source and license
 
-This is an OpenClaw skill designed for AI agents. For issues or improvements:
-
-1. Open an issue on GitHub
-2. Publish improvements via ClawHub
-3. Submit a pull request
-
-## License
-
-MIT License - See LICENSE file for details
-
-## Author
-
-Created for the OpenClaw ecosystem. Published on [ClawHub](https://clawhub.com).
+Matthew Gordon created the upstream skill for OpenClaw. `pyproject.toml` declares the MIT license and links to the [source project](https://github.com/matthew-a-gordon/python-dataviz-skill).
 
 ## Links
 
