@@ -122,7 +122,7 @@ hook 由两部分组成：当前客户端根目录 `scripts/` 下的脚本 + `se
 改完必须四件都做，缺一不算生效：
 
 1. 脚本自测跑通：`node <脚本>.test.js` 或 `<脚本> --selftest`（含"该拦必拦 + 不该拦不许拦"的对照）；
-2. **两侧** `settings.json` 都接线且逐条一致（只挂一侧即静默失效）：`node scripts/global-config-guard.js --check` 会报接线缺失、两侧不一致、以及**指向不存在的脚本**；
+2. 核对目标客户端 `settings.json` 的事件、脚本和参数。托管完整工作流从该端根目录运行 `node scripts/workflow-profile.cjs .`，确认返回 `READY`。双端都在本次范围内时分别检查；
 3. 若当前客户端已安装 `rules-weekly-audit.js`，纳入周检：`node scripts/rules-weekly-audit.js --no-fix` 零新增告警；规则版未必包含此可选维护脚本，先检查入口是否存在；
 4. **新开一次会话**确认真的触发（心跳日志 / 门禁台账有记录）——"接线在"不等于"真的跑过"。
 

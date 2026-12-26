@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { BASE_IDS } = require('../scripts/install-package.cjs');
+const { RULES_INSTALLERS } = require('../scripts/pkg-catalog.cjs');
 const { COMPLETE_IDS, CORE_SKILLS, HOOKS } = require('../scripts/workflow-profile.cjs');
 const { filesUnder, isPublicFile, scriptDirectoryFiles } = require('../scripts/pack-share-extras.cjs');
 const { dependenciesFor } = require('../scripts/package-dependencies.cjs');
@@ -21,8 +22,7 @@ const ruleEntries = [
 function selectEntries(root, catalog) {
   const entries = new Map(catalog.entries.map(entry => [entry.id, entry]));
   if (entries.size !== catalog.entries.length) throw new Error('catalog 条目重复');
-  const selected = new Set([...BASE_IDS, ...COMPLETE_IDS, ...ruleEntries,
-    'script:install-package.cjs', 'script:install-node.ps1']);
+  const selected = new Set([...BASE_IDS, ...COMPLETE_IDS, ...ruleEntries, ...RULES_INSTALLERS]);
   for (const id of selected) {
     const entry = entries.get(id);
     if (entry?.status !== 'shipped' || id !== entry.category + ':' + entry.name) {

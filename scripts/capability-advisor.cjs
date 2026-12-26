@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { readCatalog, packageEdition, packagePreviewCommand, localPresence } = require('./pkg-catalog.cjs');
+const { readCatalog, packageEdition, RULES_INSTALLERS, packagePreviewCommand, formatRulesPackagePrompt, localPresence } = require('./pkg-catalog.cjs');
 const { collectSkills } = require('./build-skills-index.cjs');
 const { clientRoot: resolveClientRoot } = require('./client-root.js');
 const { isReadOnlyRequest } = require('./kickoff-core.cjs');
@@ -344,6 +344,7 @@ function planCapabilities(options = {}) {
   const providers = phase === 'task' ? require('./build-skills-index.cjs').pluginEntries(clientDir) : null;
   const planned = [];
   if (hasCatalog) catalog.entries.forEach((entry, index) => {
+    if (edition === 'rules' && RULES_INSTALLERS.includes(entry.id)) return;
     const intent = intentFor(prompt, entry), requested = intent === 'use' || intent === 'install';
     const score = phase === 'task' ? routeScore(entry, routeText, clientDir, options.bindings) : 0;
     if (phase === 'task' && !score && !requested) return;
@@ -382,6 +383,7 @@ function planCapabilities(options = {}) {
       else decide('KEEP', 'ALREADY_CURRENT');
     } else if (presence.present === false && (generic || preferred || requested)) decide('ASK_INSTALL', requested ? 'CURRENT_EXPLICIT_REQUEST' : preferred ? 'PREFERRED_MISSING_CAPABILITY' : 'GENERIC_MISSING_CAPABILITY');
     else decide('SKIP', presence.present === false ? 'SPECIALIZED_NOT_PREFERRED' : 'LOCAL_STATE_UNVERIFIED');
+    if (edition === 'rules' && ['ASK_INSTALL', 'UPDATE', 'REVIEW_UPDATE'].includes(output.action)) output.packageOnly = true;
     if (presence.plugin) output.plugin = presence.plugin;
     if (phase === 'install' && presence.present && options.handoff?.has(entry.id) && !output.baseline.verified) {
       output.baseline = baselineFor(entry, installedPaths, previous, clientDir, options.bindings);
@@ -450,7 +452,25 @@ function planCapabilities(options = {}) {
   if (phase === 'task') planned.sort((a, b) => (a.output.action === 'SKIP') - (b.output.action === 'SKIP')
     || ACTION_RANK[b.output.action] - ACTION_RANK[a.output.action] || b.score - a.score || a.index - b.index);
   const items = (phase === 'task' ? planned.slice(0, 3) : planned).map(item => item.output);
-  return { schema: 1, items, summary: { phase, reason: hasCatalog ? 'OK' : 'LOCAL_DISCOVERY_ONLY', edition, packagePreview: hasCatalog && edition === 'rules' ? packagePreviewCommand(file, clientDir) : '', total: items.length, considered: catalog.entries.length, omitted: planned.length - items.length, counts: Object.fromEntries(ACTIONS.map(action => [action, items.filter(item => item.action === action).length])), requiresConfirmation: items.filter(item => item.requiresConfirmation).length } };
+  const summary = {
+    phase, reason: hasCatalog ? 'OK' : 'LOCAL_DISCOVERY_ONLY', edition,
+    packagePreview: edition === 'rules' ? packagePreviewCommand(file, clientDir) : '',
+    total: items.length, considered: catalog.entries.length, omitted: planned.length - items.length,
+    counts: Object.fromEntries(ACTIONS.map(action => [action, items.filter(item => item.action === action).length])),
+    requiresConfirmation: items.filter(item => item.requiresConfirmation).length,
+  };
+  // Package maintenance is one decision, independent of the three task suggestions.
+  if (edition === 'rules') {
+    const maintenance = planned.filter(item => item.output.packageOnly);
+    if (maintenance.length) {
+      const install = maintenance.filter(item => item.output.action === 'ASK_INSTALL').length;
+      const update = maintenance.length - install;
+      const action = update ? 'ASK_UPDATE' : 'ASK_INSTALL_OR_UPDATE';
+      const prompt = formatRulesPackagePrompt(file, clientDir, action);
+      summary.packageMaintenance = { install, update, action, prompt };
+    }
+  }
+  return { schema: 1, items, summary };
 }
 
 const WORKFLOW_CHOICES = { parallel: ['assess', 'skip'], goal: ['recommend', 'skip'], verification: ['assess', 'skip'], documentation: ['recommend', 'skip'] };
@@ -667,10 +687,18 @@ function main(argv) {
     const result = planCapabilities({ catalogFile, clientRoot: client, phase: args.phase || 'task', prompt: args.prompt || '', preferences: args.preferences ? readJson(args.preferences) : undefined, previousCatalogFile: args['previous-catalog'] });
     if (json) console.log(JSON.stringify(result, null, 2));
     else {
-      for (const item of result.items) console.log(item.action + ' ' + item.id + ' — ' + item.reason + (item.entryPath ? '\n  ' + item.entryPath : ''));
+      for (const item of result.items) {
+        if (!item.packageOnly) console.log(item.action + ' ' + item.id + ' — ' + item.reason + (item.entryPath ? '\n  ' + item.entryPath : ''));
+      }
       if (!result.items.length) console.log(result.summary.reason);
       if (result.items.some(item => item.action === 'ASK_USE')) console.log('NEXT_ACTION: ASK_USE — 询问是否使用已安装的相关能力；未确认不自动执行。');
       if (result.items.some(item => item.action === 'AUTO_USE')) console.log('NEXT_ACTION: AUTO_USE — 自动加载已安装能力并执行判定；派发前仍须计划确认。');
+      if (result.summary.packageMaintenance) {
+        const { install, update, prompt } = result.summary.packageMaintenance;
+        console.log('匹配项缺失 ' + install + ' 条，更新或差异待核对 ' + update + ' 条。');
+        console.log(prompt);
+        return;
+      }
       if (result.items.some(item => item.action === 'ASK_INSTALL')) console.log('NEXT_ACTION: ASK_INSTALL — 询问是否安装缺失的通用或已选能力；不自动安装。');
       if (result.items.some(item => item.action === 'REVIEW_UPDATE' || (result.summary.phase === 'task' && item.action === 'UPDATE'))) console.log('NEXT_ACTION: ASK_UPDATE — 核对差异并询问更新选择；保留本地修改。');
     }

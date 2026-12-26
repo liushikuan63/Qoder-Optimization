@@ -122,14 +122,17 @@ function readCatalog(file) {
   return catalog;
 }
 
+// These two scripts run from the unpacked rules edition and have no client target.
+const RULES_INSTALLERS = ['script:install-package.cjs', 'script:install-node.ps1'];
+
 function packageEdition(root, catalog) {
   const file = path.join(root, 'edition.json');
   if (!fs.existsSync(file)) return 'source';
-  const edition = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!['rules', 'full'].includes(edition.edition) || edition.version !== catalog.package?.version) {
+  const { edition, version } = readJson(file);
+  if (!['rules', 'full'].includes(edition) || !version || version !== catalog.package?.version) {
     throw new Error('edition.json 与包目录不一致');
   }
-  return edition.edition;
+  return edition;
 }
 
 function quoteShellArgument(value) {
@@ -260,6 +263,13 @@ function localPresence(e, root = '', client = QODER, bindings, providers) {
   return { present: true, differs: null, installedPaths, label: `本地文件已存在（${where}；包内来源不可比对，未验装载）` };
 }
 
+function discoveryPresence(entry, root, edition) {
+  if (edition === 'rules' && RULES_INSTALLERS.includes(entry.id)) {
+    return { installerOnly: true, present: null, differs: null, label: '仅供解压包安装使用，无需复制到客户端' };
+  }
+  return localPresence(entry, root);
+}
+
 function needsAsk(e, presence) {
   return e.status === 'shipped' && (presence.present === false || presence.differs === true);
 }
@@ -304,7 +314,7 @@ function cmdSearch() {
   console.log(`命中 ${hits.length} 条（按相关度排序）：`);
   let ask = 0;
   for (const h of hits) {
-    const presence = localPresence(h.e, root);
+    const presence = discoveryPresence(h.e, root, edition);
     console.log(formatEntry(h.e, file, presence, edition));
     if (needsAsk(h.e, presence)) ask++;
   }
@@ -329,7 +339,7 @@ function cmdList() {
   console.log(`共 ${rows.length} 条：` + Object.entries(by).map(([k, v]) => `${k}=${v}`).join(' / '));
   let ask = false;
   for (const e of rows) {
-    const presence = localPresence(e, root);
+    const presence = discoveryPresence(e, root, edition);
     const needsAction = needsAsk(e, presence);
     const tag = needsAction && edition !== 'rules' ? (presence.present === false ? '  [可安装]' : '  [可更新]') : '';
     ask ||= needsAction;
@@ -355,7 +365,8 @@ function cmdDrift() {
   const registry = localDriftRegistry();
   const rows = [], unknown = [];
   for (const e of entries) {
-    const presence = localPresence(e, root);
+    const presence = discoveryPresence(e, root, edition);
+    if (presence.installerOnly) continue;
     if (e.status === 'shipped' && presence.present === true && presence.differs === true) rows.push({ e, presence });
     if (e.status === 'shipped' && presence.present !== false && presence.differs === null) unknown.push({ e, presence });
   }
@@ -439,10 +450,9 @@ function promptResidentTier(entry) {
 }
 
 function cmdInstall() {
-  const { root, entries } = loadCatalog();
-  const edition = path.join(root, 'edition.json');
-  if (fs.existsSync(edition) && readJson(edition).edition === 'rules') {
-    fail(2, '规则版固定整套安装，请运行 node scripts/install-package.cjs --dry-run 核对整套更新');
+  const { file, root, entries, edition } = loadCatalog();
+  if (edition === 'rules') {
+    fail(2, '规则版固定整套安装，请运行以下命令核对整套更新：\n' + packagePreviewCommand(file));
   }
   const rootBindings = require('./capability-roots.cjs').readBindings(QODER);
   const rootsFile = path.join(QODER, 'capability-roots.json');
@@ -794,7 +804,10 @@ const usage = () => console.log([
   '  register [<包目录>]             登记分享包位置（供 skill-load 兜底检索）',
 ].join('\n'));
 
-module.exports = { resolveCatalog, readCatalog, packageEdition, packagePreviewCommand, formatRulesPackagePrompt, searchEntries, formatEntry, localPresence, needsAsk, compareWithPackage };
+module.exports = {
+  resolveCatalog, readCatalog, packageEdition, RULES_INSTALLERS, packagePreviewCommand, formatRulesPackagePrompt,
+  searchEntries, formatEntry, localPresence, discoveryPresence, needsAsk, compareWithPackage,
+};
 if (require.main === module) {
   try {
     validateArgs();

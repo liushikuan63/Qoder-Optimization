@@ -404,13 +404,11 @@ function capabilityNote(event, turn) {
     const result = capabilityAdvisor.planCapabilities({ catalogFile, clientRoot: CLIENT_ROOT, prompt: promptText, phase: 'task' });
     if (result?.schema !== 1 || !Array.isArray(result.items)) return '';
     const lines = [];
-    const rulesMaintenance = result.summary?.edition === 'rules'
-      ? result.items.filter(item => ['ASK_INSTALL', 'UPDATE', 'REVIEW_UPDATE'].includes(item.action)) : [];
-    if (rulesMaintenance.length) {
-      const action = rulesMaintenance.some(item => item.action !== 'ASK_INSTALL') ? 'ASK_UPDATE' : 'ASK_INSTALL_OR_UPDATE';
-      lines.push(`NEXT_ACTION: ${action} — 规则版必须整套${action === 'ASK_UPDATE' ? '更新' : '安装或更新'}；先核对整套预演和本地差异，再询问是否应用，未获明确选择不得应用。\n${result.summary.packagePreview}`);
-    }
     const promptDigest = crypto.createHash('sha256').update(promptText.trim()).digest('hex');
+    const maintenance = result.summary?.packageMaintenance;
+    if (maintenance && capabilityClaim({ id: 'package:rules', action: maintenance.action }, promptDigest, event)) {
+      lines.push(maintenance.prompt);
+    }
     for (const item of result.items.slice(0, 3)) {
       if (!item || typeof item.id !== 'string' || !item.id.trim() || item.id.length > 256 || /[\x00-\x1f]/.test(item.id) || typeof item.name !== 'string') continue;
       const name = item.name.replace(/[\x00-\x1f`]/g, ' ').trim().slice(0, 100);
@@ -418,7 +416,7 @@ function capabilityNote(event, turn) {
       const authorized = item.action === 'KEEP' && item.requested === true && item.authorized === true;
       const installed = authorized || ['ASK_USE', 'AUTO_USE', 'AUTO_LOAD', 'UPDATE', 'REVIEW_UPDATE'].includes(item.action);
       if (!authorized && !['ASK_USE', 'AUTO_USE', 'AUTO_LOAD', 'ASK_INSTALL', 'UPDATE', 'REVIEW_UPDATE'].includes(item.action)) continue;
-      if (rulesMaintenance.includes(item)) continue;
+      if (item.packageOnly) continue;
       const entry = capabilityEntry(item, catalogFile, installed);
       if (!entry) continue;
       const reference = JSON.stringify(entry.replace(/\\/g, '/'));

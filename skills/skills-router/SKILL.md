@@ -12,8 +12,8 @@ description: "触发：技能路由、技能索引、skill-load、按需技能�
 - 只加载当前任务单元需要的技能正文和必要引用；已在上下文且未变化的内容直接复用，不重复整读，不把全部候选正文一次性注入。
 - **按需装载也要释放**：能力正文与工具 schema 只服务当前任务单元；步骤结束不复述工具输出，大结果落盘只留结论，重工具链交子代理隔离；不再需要的 MCP server 用 `/mcp-toggle` 置 `disabled`（reload/新会话生效）或用 `includeTools`/`excludeTools` 收窄工具面。宿主不能中途卸载已加载工具，不要宣称会话内已卸载。
 - 后续生成、新增或导入技能默认进入按需库；确需常驻时按现有分层规则说明跨域高频或硬引用依据并确认，不能因批量维护自动扩大常驻集。用户按实际使用频率做的 `tier-skills --promote/--demote` 选择持久化在 `skills-resident.json`，默认分层与包升级都不得覆盖；`skill-usage suggest` 只给晋升/降级建议，必须询问用户后再改层级。
-- 分发包的技能收录即安装范围：读取分享包时把包内随包技能全量装入按需库，由本入口与 `skill-load` 按需引用，不逐条挑选、不因此注入描述；脚本、命令、agent 与 hook 属代码或接线，仍先预演、明确选择后才写盘。安装不改变已有技能层级来凑数量。
-- 安装与使用按[能力闭环](references/capability-lifecycle.md)执行：主动比对已装内容，有可靠旧基线才更新；本地自改先审差异，差异项只报告、不覆盖。技能按全量范围处理，非技能条目仍按通用性、明确偏好或本轮明确选择询问。
+- 规则版整套安装和更新。完整版按所选插件、基础工作流和技能范围安装，未选插件的领域技能不会因为列在目录里就自动启用。由本入口与 `skill-load` 按需引用。安装先预演、明确选择后再写盘，保留已有技能层级。
+- 安装与使用按[能力闭环](references/capability-lifecycle.md)执行：主动比对已装内容，有可靠旧基线才更新；本地自改先审差异，差异项只报告、不覆盖。基础工作流和已选插件以外的脚本、命令、agent 与 hook 需单独选择。
 
 ## 何时必须查
 
@@ -36,7 +36,7 @@ node ./scripts/skill-load.cjs "技能分层"
 
 需要先看全貌时读 `~/.qoder/SKILLS.md`（CN 为 `~/.qoder-cn/SKILLS.md`）；具体任务仍用 `skill-load.cjs` 检索，目录只作导航。
 
-已获授权或用户明确指名时 Read 对应 SKILL.md 后执行；尚无使用选择时主动询问是否用于本任务。多关键词仍全部匹配，无本地命中再查登记包。中文查询没有空格时（如“技能路由”“规则冲突”），检索按整词匹配；未命中先换同义词，再检查目标技能 description 是否缺少中文触发词，不直接判“无此技能”。缺失候选先按通用性、明确偏好或本轮明确选择筛选，符合才询问安装，其他跳过；这条筛选只用于脚本、命令、agent 与 hook，随包技能按上面的全量范围安装，不再逐条筛选；本地内容不同先核对旧基线和本地变更，不能把差异直接当旧版覆盖。拒绝后同任务不重复询问；换同义词仍无候选再说明缺口。
+已获授权或用户明确指名时 Read 对应 SKILL.md 后执行；尚无使用选择时主动询问是否用于本任务。多关键词仍全部匹配，无本地命中再查登记包。中文查询没有空格时（如“技能路由”“规则冲突”），检索按整词匹配；未命中先换同义词，再检查目标技能 description 是否缺少中文触发词，不直接判“无此技能”。缺失候选按通用性、明确偏好或本轮明确选择筛选。符合时按版本询问安装，已获整包安装授权的范围无需重复询问；本地内容不同先核对旧基线和本地变更，不能把差异直接当旧版覆盖。拒绝后同任务不重复询问；换同义词仍无候选再说明缺口。
 
 ## 主动联网与工具获取
 
@@ -62,7 +62,7 @@ node ./scripts/skill-load.cjs "技能分层"
 - `authority` 由获准宿主核对真实来源与批准，绑定任务、会话、工作树及范围；不得从仓库自报政策或示例 JSON 制造批准。返回 `decisions`、`requiredCheckIds`、`ready` 和 `packageDigest`；`ready: false` 必须补证或澄清，不能当通过。
 - [convention-session.cjs](../../scripts/convention-session.cjs) 的 `prepare(bundle, {requestMessageId, checks})` 要求每项提供 `id`、`phase`、`level`、`input`、独立 `expectationRef`；`questions()` 生成范围和验证方式的原生问题。`select()` 绑定当前真实问答快照及宿主授权解析器，`run()` 执行所选本地检查，`auditReceipt()` 只读复核内容与环境未变；环境指纹包含所选本地命令的可执行文件真实路径、字节及声明的 `inputs`，即使它们不在业务文件清单内，变化也使旧回执失效。
 - 国际化检查显式提供 `sourceRoots` 和 `catalog`（语言、默认语言、命名空间及资源路径），必须覆盖所有约定绑定文件。JavaScript 按词法作用域识别 i18next，循环或 switch 内的同名局部绑定不算翻译函数，初始化、解构和循环写入会使已有翻译绑定失效；无法静态确定的可见文本保持未验证。现有静态适配器只证明所支持的 JavaScript/HTML 与 JSON 资源检查；不支持的语法保持未验证，真实 UI/Agent 试点和现役接线均需另行批准。
-- 包内安装器可预演 `install script:convention-session.cjs`；确认后才加 `--apply`，并在实际安装目录对 `scripts/convention-runtime` 执行锁定的 `npm ci --ignore-scripts`。不复制 `node_modules`，不自动联网安装或启用。
+- 规则版随工作流提供此入口。完整版可用 `pkg-catalog.cjs install script:convention-session.cjs` 预演单项安装，确认后才加 `--apply`。两版均须先核对依赖，并在实际安装目录对 `scripts/convention-runtime` 执行锁定的 `npm ci --ignore-scripts`。不复制 `node_modules`，不自动联网安装或启用。
 
 ## 索引与维护
 

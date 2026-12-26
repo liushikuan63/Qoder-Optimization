@@ -10,6 +10,7 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ### 中文摘要
 - 修复安装与回滚、技能旧名检索、跨客户端提醒和接续记录，统一开工卡、授权与验证选档。
+- 规则版合并缺失和差异提示，只预演整套安装或更新。守卫自测改用隔离客户端，保护本地台账。
 - 修正插件接续和设计素材保留，校准 Office、界面验收、DevOps、数据处理与小游戏工具。11 个变更插件独立升版，保留 160 个技能及 65 个旧名入口。
 - 自进化能力集成 Harness² 只读分析内核（`harness-evolve.cjs`），`evolution.js` 新增 5 个纯只读子命令并补齐快照白名单，候选扫描补充维度与采集链路健康体检。
 - `skills/self-evolution/scripts/evolution.js` 新增 `reflect`、`blind-select`、`recursion`、`surface-audit`（支持 `--client` 有界快照审计）与 `library-index`（支持 `--scope` / `--domain` / `--current-task` 前缀因果索引与撤回挂起）；五项均不建 `evolution/` 目录或锁文件，经 `safePath` 拒绝符号链接，`reflect` 与 `recursion` 遵循暂停开关，保持双端隔离。
@@ -18,6 +19,7 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ### English Summary
 - Fix install and rollback behavior, merged skill lookup, client-specific prompts, kickoff preferences and session continuity.
+- Consolidate rules-edition maintenance into one whole-package preview and isolate guard tests from local client records.
 - Preserve plugin assets during upgrades and correct Office, UI measurement, DevOps, data and minigame tools. Update the eleven changed plugins independently while keeping 160 skills and 65 aliases.
 - Integrate the read-only Harness² evolution core (`harness-evolve.cjs`) into `self-evolution`, adding 5 read-only `evolution.js` subcommands, extending the checkpoint whitelist, and adding candidate dimension and capture-health reporting.
 - Add `reflect`, `blind-select`, `recursion`, `surface-audit` (including `--client` bounded client-root snapshots against Qoder's surface spec), and `library-index` (with `--scope`, `--domain`, and `--current-task` prefix-causal retention and retraction suspension) to `skills/self-evolution/scripts/evolution.js` without creating journal directories or locks, rejecting symlinks via `safePath`, honoring pause state on `reflect`/`recursion`, and preserving dual-client isolation.

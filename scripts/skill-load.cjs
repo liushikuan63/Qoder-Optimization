@@ -6,7 +6,7 @@ const { clientRoot } = require('./client-root.js');
 const client = clientRoot(undefined, process.argv[1]);
 process.env.QODER_HOME = client;
 const { collectSkills } = require('./build-skills-index.cjs');
-const { resolveCatalog, readCatalog, packageEdition, formatRulesPackagePrompt, searchEntries, formatEntry, localPresence, needsAsk, compareWithPackage } = require('./pkg-catalog.cjs');
+const { resolveCatalog, readCatalog, packageEdition, formatRulesPackagePrompt, searchEntries, formatEntry, discoveryPresence, needsAsk, compareWithPackage } = require('./pkg-catalog.cjs');
 
 const args = process.argv.slice(2);
 const record = args.includes('--record');
@@ -45,8 +45,8 @@ try {
   file = resolveCatalog();
   if (file) {
     const catalog = readCatalog(file);
-    packageEntries = catalog.entries;
     edition = packageEdition(path.dirname(file), catalog);
+    packageEntries = catalog.entries;
   }
 } catch (error) {
   // A damaged registration must not hide local hits or select a different package.
@@ -84,7 +84,7 @@ if (hits.length) {
         console.log(`分享包候选 ${candidates.length} 条（文件存在不等于已装载；检索不授权安装）：`);
         let ask = 0;
         for (const { e } of candidates) {
-          const presence = localPresence(e, path.dirname(file));
+          const presence = discoveryPresence(e, path.dirname(file), edition);
           console.log(formatEntry(e, file, presence, edition));
           if (needsAsk(e, presence)) ask++;
         }

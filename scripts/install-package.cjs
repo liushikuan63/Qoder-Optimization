@@ -8,7 +8,7 @@ const readline = require('node:readline/promises');
 const { spawnSync } = require('node:child_process');
 const { clientRoot } = require('./client-root.js');
 const { dependenciesFor } = require('./package-dependencies.cjs');
-const { readCatalog } = require('./pkg-catalog.cjs');
+const { readCatalog, packageEdition, RULES_INSTALLERS } = require('./pkg-catalog.cjs');
 const { isPublicFile } = require('./pack-share-extras.cjs');
 const { readResident } = require('./tier-skills.cjs');
 const { HOOKS, CORE_SKILLS, COMPLETE_IDS, RULES, managedRule, completeSettings, sameNodeCommand, localHookTimeout } = require('./workflow-profile.cjs');
@@ -230,14 +230,6 @@ function readPreferences(file) {
   return data;
 }
 
-function packageEdition(root, catalog) {
-  const file = path.join(root, 'edition.json');
-  if (!fs.existsSync(file)) return 'source';
-  const { edition, version } = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!['rules', 'full'].includes(edition) || version !== catalog.package.version) throw new Error('edition.json 与包目录不一致');
-  return edition;
-}
-
 // Rules distributions carry no plugin payloads. Keep active providers and
 // defer restoring non-rule commands until a full package can supply them.
 function existingPlugins(client, previous) {
@@ -316,8 +308,8 @@ function prepare(options = {}) {
   if (previousActivation.profile === 'complete' && plan.profile === 'routing') throw new Error('已启用完整工作流；不能用 routing 隐式卸载已有保护');
   plan.baseIds = [...new Set([...BASE_IDS, ...(plan.profile === 'complete' ? COMPLETE_IDS : [])])];
   if (edition === 'rules') {
-    const installer = new Set(['script:install-package.cjs', 'script:install-node.ps1']);
-    plan.baseIds = [...new Set([...plan.baseIds, ...catalog.entries.map(entry => entry.id).filter(id => !installer.has(id))])];
+    const targets = catalog.entries.map(entry => entry.id).filter(id => !RULES_INSTALLERS.includes(id));
+    plan.baseIds = [...new Set([...plan.baseIds, ...targets])];
   } else if (edition === 'full' && plan.profile === 'complete' && !options.updatePlugin) {
     // The same rule references must resolve even with an empty plugin selection.
     const { ruleEntries } = require('../plugins/rules-edition.cjs');
