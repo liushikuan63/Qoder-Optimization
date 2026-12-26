@@ -3,31 +3,43 @@
 const fs = require('fs');
 const path = require('path');
 const { clientRoot } = require('./client-root.js');
-const CLIENT_ROOT = clientRoot(undefined, process.argv[1]);
-const os = require('os');
 let roots; try { roots = require('./capability-roots.cjs'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
-const Q = CLIENT_ROOT;
-const SRC = [['core', path.join(Q, 'skills')], ['library', path.join(Q, 'skills-library')]];
+const parser = fs.existsSync(path.join(__dirname, 'skill-description.cjs')) ? require('./skill-description.cjs') : null;
+const Q = clientRoot(undefined, process.argv[1]);
 const OUT = path.join(Q, 'skills-index.json');
 const CATALOG = path.join(Q, 'SKILLS.md');
 
 function desc(p, root, bindings) {
   const t = roots ? roots.readFileWithin(root, p, bindings).toString('utf8') : fs.readFileSync(p, 'utf8');
+  if (parser) {
+    try { return parser.parseDescription(t).replace(/^\|\s*/, '').replace(/\s+/g, ' '); }
+    catch { /* Preserve discovery for legacy local frontmatter unsupported by the package parser. */ }
+  }
   const m = t.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!m) return '';
   const d = m[1].match(/^description:([\s\S]*?)(?=\r?\n[A-Za-z_][\w-]*:|(?![\s\S]))/m);
   return d ? d[1].trim().replace(/^\|\s*/, '').replace(/\s+/g, ' ').replace(/^"|"$/g, '') : '';
 }
 
-// 0.3.2 起同域合并：主技能的 references/<成员>/SKILL.md 是旧独立技能的正文。
-// 把这些成员名收为别名，skill-load 检索旧名时仍能命中主技能（旧名保留为触发词）。
+function ordinary(file, directory) {
+  let stat;
+  try { stat = fs.lstatSync(file); }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  return !stat.isSymbolicLink() && (directory ? stat.isDirectory() : stat.isFile());
+}
+
+// Match the package's references/<member>/SKILL.md convention for merged names.
 function mergedAliases(skillFile) {
   const refs = path.join(path.dirname(skillFile), 'references');
   let names = [];
-  try { names = fs.readdirSync(refs); } catch { return []; }
+  try {
+    if (!ordinary(refs, true)) return [];
+    names = fs.readdirSync(refs);
+  } catch { return []; }
   return names.filter((d) => {
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(d)) return false;
     try {
-      return fs.lstatSync(path.join(refs, d)).isDirectory() && fs.lstatSync(path.join(refs, d, 'SKILL.md')).isFile();
+      return ordinary(path.join(refs, d), true) && ordinary(path.join(refs, d, 'SKILL.md'), false);
     } catch { return false; }
   }).sort();
 }
@@ -44,13 +56,7 @@ function collectSkills(root = Q, options = {}) {
   const entries = [];
   const names = new Set(), candidates = [], ambiguous = new Set();
   const bindings = roots ? (options.bindings === undefined ? roots.readBindings(root) : options.bindings ? roots.validateBindings(root, options.bindings) : null) : null;
-  const sources = root === Q ? SRC : [['core', path.join(root, 'skills')], ['library', path.join(root, 'skills-library')]];
-  const ordinary = (file, directory) => {
-    let stat;
-    try { stat = fs.lstatSync(file); }
-    catch (error) { if (error.code === 'ENOENT') return false; throw error; }
-    return !stat.isSymbolicLink() && (directory ? stat.isDirectory() : stat.isFile());
-  };
+  const sources = [['core', path.join(root, 'skills')], ['library', path.join(root, 'skills-library')]];
   for (const [tier, dir] of sources) {
     // Discovery must not read through a linked tier/skill/entry into unrelated
     // files. Ignore only the unsafe entry so ordinary local skills still route.

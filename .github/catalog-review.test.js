@@ -39,6 +39,15 @@ for (const args of [
   });
 }
 
+test('each shipped legacy name ranks its owning skill first ahead of incidental mentions', () => {
+  const { searchEntries } = require('../scripts/pkg-catalog.cjs');
+  const { entries } = JSON.parse(fs.readFileSync(path.join(source, 'catalog.json'), 'utf8'));
+  const { clusters } = JSON.parse(fs.readFileSync(path.join(source, 'scripts/merged-skills.json'), 'utf8'));
+  for (const { primary, members } of clusters) {
+    for (const name of members) assert.equal(searchEntries(entries, name, 1)[0]?.e.id, 'skill:' + primary, name);
+  }
+});
+
 test('drift compares every installed tier instead of only the first copy', t => {
   const f = fixture(t);
   f.put(path.join(f.client, 'skills/demo/SKILL.md'), f.body);

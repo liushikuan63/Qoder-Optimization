@@ -8,7 +8,6 @@
 // 退出码：0 成功；1 安装失败/目标已存在；2 参数或条目错误；3 检索无命中。
 'use strict';
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { clientRoot } = require('./client-root.js');
 const { dependenciesFor } = require('./package-dependencies.cjs');
@@ -18,7 +17,6 @@ const CLIENT_ROOT = clientRoot(undefined, process.argv[1]);
 const { spawnSync } = require('child_process');
 const { createHash } = require('crypto');
 
-const HOME = os.homedir();
 const QODER = CLIENT_ROOT;
 const POINTER = path.join(QODER, 'share-package.json');
 const argv = process.argv.slice(2);
@@ -87,12 +85,19 @@ function validateArgs() {
 function resolveCatalog() {
   if (CATALOG_ARG) return path.resolve(CATALOG_ARG);
   if (process.env.QODER_SHARE_CATALOG) return path.resolve(process.env.QODER_SHARE_CATALOG);
-  try {
-    const p = readJson(POINTER);
-    if (p.catalog) return path.resolve(p.catalog);
-  } catch {}
-  const local = path.join(__dirname, '..', 'catalog.json');
-  return fs.existsSync(local) ? local : '';
+  let stat;
+  try { stat = fs.lstatSync(POINTER); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    const local = path.join(__dirname, '..', 'catalog.json');
+    return fs.existsSync(local) ? local : '';
+  }
+  // Only an absent registration permits the bundled fallback. Resolve older
+  // relative pointers like capability-advisor, independently of the caller cwd.
+  if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('share-package.json 必须是普通文件');
+  const pointer = readJson(POINTER);
+  if (typeof pointer?.catalog !== 'string' || !pointer.catalog.trim()) throw new Error('share-package.json 缺少有效的 catalog 路径');
+  return path.resolve(QODER, pointer.catalog);
 }
 
 function loadCatalog() {

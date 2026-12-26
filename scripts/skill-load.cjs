@@ -26,15 +26,7 @@ try {
   console.error('INDEX_ERROR: ' + error.message);
   process.exit(2);
 }
-function packageUpdatesFor(hits) {
-  const file = resolveCatalog();
-  if (!file) return [];
-  let entriesInPackage;
-  try {
-    entriesInPackage = readCatalog(file).entries;
-  } catch {
-    return [];
-  }
+function packageUpdatesFor(hits, file, entriesInPackage) {
   const root = path.dirname(file);
   const updates = [];
   for (const { e } of hits) {
@@ -48,6 +40,14 @@ function packageUpdatesFor(hits) {
 }
 
 const hits = searchEntries(entries, query, 6);
+let file, packageEntries;
+try {
+  file = resolveCatalog();
+  if (file) packageEntries = readCatalog(file).entries;
+} catch (error) {
+  // A damaged registration must not hide local hits or select a different package.
+  console.error('CATALOG_UNAVAILABLE: 分享包索引不可用；请核对包位置后重新 register。' + error.message);
+}
 if (hits.length) {
   if (record) {
     // Explicit /skill-load demand signal only; normal programmatic searches
@@ -64,7 +64,7 @@ if (hits.length) {
     console.log(`   ${(e.description || '').slice(0, 110)}`);
     if (e.aliases?.length) console.log(`   已合并技能（旧名仍可触发）：${e.aliases.join('、')}`);
   });
-  const updates = packageUpdatesFor(hits);
+  const updates = packageEntries ? packageUpdatesFor(hits, file, packageEntries) : [];
   if (updates.length) {
     console.log(`\n包内更新检查：${updates.length} 个已命中技能与包内内容不同（可更新或本地已改，更新前需三路比对）：`);
     for (const { e, cmp } of updates) console.log(`   - ${e.name}（${cmp.file}）`);
@@ -72,10 +72,9 @@ if (hits.length) {
   }
 } else {
   console.log('NO_MATCH');
-  const file = resolveCatalog();
-  if (file) {
+  if (packageEntries) {
     try {
-      const candidates = searchEntries(readCatalog(file).entries, query, 3);
+      const candidates = searchEntries(packageEntries, query, 3);
       if (candidates.length) {
         console.log(`分享包候选 ${candidates.length} 条（文件存在不等于已装载；检索不授权安装）：`);
         let ask = 0;
