@@ -67,7 +67,7 @@ f.remove();
 python scripts/assert-scrollbar.py shot.png "--thumb=#4a7ac0" "--track=#0b1c3a" --width 8 "--forbid=#3460a5,#0f234b"
 ```
 
-判据：右缘 thumb 连续带宽 == 指定宽（默认 8px）；列内不得出现反例色；暗轨必须真实存在；thumb/track WCAG 对比度 ≥ 3:1。任一不满足 EXIT 1。
+在截图右侧 30px 内用 `--y` 指定穿过滑块的像素行（默认 y=400，较短截图取末行）。滑块色必须形成单条连续色带，恰好等于指定宽度（默认 8px）。色带首列从顶到底须含轨道色且不含反例色。深浅主题均按较亮色与较暗色计算 WCAG 对比度，默认至少 3:1。判据未满足返回 1，参数越界返回 2。用 `python scripts/test_scrollbar.py` 运行正负例。
 **负对照必做**：向页面 body 追加 `!important` 样式注入旧/反相调色板 → 截图 → 断言必须 EXIT 1 → 移除样式 → 复跑 EXIT 0。只跑正例出绿是假绿。
 矮屏布局断言用 `scripts/assert-shortscreen.cjs <measurements.json>`（消费上文 harness 导出），判据 7–9 由其机器执行。
 
