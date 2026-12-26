@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { clientRoot } = require('./client-root.js');
+const signal = require('./evolution-signal-core.js');
 
 const KIND_ORDER = {
   'promote-global': 0,
@@ -288,19 +289,21 @@ function scanRecords(root, days, warnings) {
     let data;
     try { data = JSON.parse(text); } catch { invalid++; continue; }
     if (!data || typeof data !== 'object' || Array.isArray(data)) { invalid++; continue; }
-    const at = Date.parse(data.created_at || data.at || '');
+    const timestamp = data.created_at ?? data.at;
+    const at = typeof timestamp === 'string' ? Date.parse(timestamp) : NaN;
     if (!Number.isFinite(at) || at > now) { invalid++; continue; }
     if (at < since) continue;
-    const topic = data.topic || data.summary || file;
+    const topic = Object.hasOwn(data, 'topic') ? data.topic : data.summary;
     if (typeof topic !== 'string' || !topic.trim()) { invalid++; continue; }
-    const scope = typeof data.scope === 'string' ? data.scope : '';
+    const scope = typeof data.scope === 'string' && data.scope.trim() ? data.scope : '';
     const key = JSON.stringify([topic, scope]);
     const group = groups.get(key) || {
-      topic, scope, types: {}, tasks: new Set(), sessions: new Set(), firstByTask: new Map(),
+      topic, scope, types: Object.create(null), tasks: new Set(), sessions: new Set(), firstByTask: new Map(),
       explicit: false, verified: 0, records: 0, trials: 0,
     };
     group.records++;
-    group.types[data.type || 'observation'] = (group.types[data.type || 'observation'] || 0) + 1;
+    const type = typeof data.type === 'string' && data.type ? data.type : 'observation';
+    group.types[type] = (group.types[type] || 0) + 1;
     const evidence = data.evidence && typeof data.evidence === 'object' && !Array.isArray(data.evidence) ? data.evidence : {};
     const task = typeof evidence.task_id === 'string' ? evidence.task_id.trim() : '';
     const session = typeof evidence.session_id === 'string' ? evidence.session_id.trim() : '';
@@ -379,7 +382,7 @@ function inboxFiles(root) {
   const dir = path.join(root, 'evolution');
   let names;
   try { names = fs.readdirSync(dir); } catch { return null; }
-  return names.filter((n) => n === 'inbox.jsonl' || /^inbox\.archive-\d{8}T\d{6}Z?\.jsonl$/.test(n))
+  return names.filter(signal.isInboxFile)
     .map((n) => path.join(dir, n)).sort();
 }
 
@@ -389,7 +392,6 @@ function scanInbox(root, days, warnings, carrierText) {
     warnings.push('evolution/inbox.jsonl 缺失，采集源跳过（核对 Stop 接线与 evolution-capture 心跳）');
     return { status: 'missing', records: 0, items: [] };
   }
-  const signal = require('./evolution-signal-core.js');
   const { redact } = require('./parallel-context-redact.cjs');
   const now = Date.now();
   const since = now - days * 86400000;
@@ -401,22 +403,26 @@ function scanInbox(root, days, warnings, carrierText) {
     if (text === null) continue;
     for (const line of text.split(/\r?\n/)) {
       if (!line.trim()) continue;
-      let record;
-      try { record = JSON.parse(line); } catch { continue; }
-      if (!record || !record.topic || !record.kind) continue;
+      const record = signal.parseInboxLine(line);
+      if (!record) continue;
       total++;
-      const at = Date.parse(record.at);
+      const at = typeof record.at === 'string' ? Date.parse(record.at) : NaN;
       if (!Number.isFinite(at) || at < since || at > now) continue;
       inWindow++;
       const group = groups.get(record.topic) || {
-        topic: record.topic, kind: record.kind, family: record.family || 'preference',
+        topic: record.topic, kind: record.kind,
+        family: [signal.KINDS.DISPROVEN, signal.KINDS.VERIFIED].includes(record.kind) ? 'experience' : record.family || 'preference',
         count: 0, sessions: new Set(), tasks: new Set(), occurrences: 0, lastAt: 0, excerpt: '', carriers: record.carriers || [],
       };
       group.count++;
       if (record.session) group.sessions.add(record.session);
       if (record.task) group.tasks.add(record.task);
-      group.occurrences = Math.max(group.occurrences, Number(record.evidence && record.evidence.occurrences) || 1);
-      if (at > group.lastAt) { group.lastAt = at; group.excerpt = String(record.excerpt || ''); }
+      const occurrences = record.evidence?.occurrences;
+      group.occurrences = Math.max(group.occurrences, Number.isSafeInteger(occurrences) && occurrences > 0 ? occurrences : 1);
+      if (at > group.lastAt) {
+        group.lastAt = at;
+        group.excerpt = typeof record.excerpt === 'string' ? record.excerpt : '';
+      }
       groups.set(record.topic, group);
     }
   }
@@ -454,7 +460,8 @@ function scanInbox(root, days, warnings, carrierText) {
         : `${group.count} 条 / ${sessions} 个会话 / ${tasks} 个工作目录；未同时跨会话与跨项目，先局部沉淀`);
     }
     reasons.push('task 以工作目录名为代理，不等于独立任务；采纳前核对用户原话、真实任务与反例');
-    const carriers = (group.carriers && group.carriers.length ? group.carriers : signal.suggestCarriers(group.kind));
+    const carriers = Array.isArray(group.carriers) && group.carriers.length && group.carriers.every(c => typeof c === 'string' && c.trim())
+      ? group.carriers : signal.suggestCarriers(group.kind);
     return {
       id: 'inbox:' + group.topic,
       source: 'inbox',
@@ -592,8 +599,7 @@ function inspectCaptureHealth(root, warnings) {
       control = { status: 'invalid', valid: false, enabled: null, exists: true, error: 'control.json must be a regular file' };
     } else {
       try {
-        const { parseEvolutionControl } = require('./evolution-signal-core.js');
-        const { enabled } = parseEvolutionControl(fs.readFileSync(controlFile, 'utf8'));
+        const { enabled } = signal.parseEvolutionControl(fs.readFileSync(controlFile, 'utf8'));
         control = { status: enabled ? 'enabled' : 'paused', valid: true, enabled, exists: true };
       } catch (err) {
         let error = 'invalid JSON in control.json';

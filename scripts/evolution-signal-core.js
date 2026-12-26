@@ -198,7 +198,24 @@ function captureScope(userText) {
 }
 
 function suggestCarriers(kind) {
-  return CARRIER_ROUTE[kind] ? CARRIER_ROUTE[kind].slice() : ['memory'];
+  return Object.hasOwn(CARRIER_ROUTE, kind) ? CARRIER_ROUTE[kind].slice() : ['memory'];
+}
+
+// 兼容秒级旧归档。同秒再次轮转追加序号，避免覆盖已采集证据。
+function isInboxFile(name) {
+  return name === 'inbox.jsonl' || /^inbox\.archive-\d{8}T\d{6}Z?(?:-\d+)?\.jsonl$/.test(name);
+}
+
+function parseInboxLine(line) {
+  let record;
+  try { record = JSON.parse(line); } catch { return null; }
+  if (typeof record?.topic !== 'string' || !record.topic.trim() ||
+      typeof record.kind !== 'string' || !record.kind.trim()) return null;
+  // 数组和对象在 Set 中按引用去重，会把同一条坏证据算成多个独立来源。
+  for (const field of ['session', 'task']) {
+    record[field] = typeof record[field] === 'string' ? record[field].trim() : '';
+  }
+  return record;
 }
 
 // —— 收尾建议弹窗（2026-11-12 用户明确要求）：采集层写 pending，门禁 R19 强制弹 ——
@@ -235,6 +252,7 @@ function topicFor(signal) {
 }
 
 module.exports = {
+  isInboxFile, parseInboxLine,
   LONG_TERM, LONG_TERM_BROAD, EXPLICIT, REPEAT, META, RULE_QUOTE,
   TOOL_GAP, REPEATED_FAILURE, READ_ONLY, HANDOFF_ONLY, NO_MEMORY,
   PREFERENCE_NOTE, KINDS, CARRIER_ROUTE, EVOLUTION_ASK,

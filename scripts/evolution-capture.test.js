@@ -206,6 +206,22 @@ check('⑧ 超阈值生成归档', archives.length === 1, archives.join(','));
 check('⑧ 轮转后新候选照常写入', records().length >= 4, `records=${records().length}`);
 check('⑧ 归档保留旧内容', readLines(path.join(CLIENT, 'evolution', archives[0])).length >= 1);
 
+// 固定轮转时间，连续两次同秒归档；重试第一批输入时仍应命中旧证据。
+reset();
+write(CONFIG, JSON.stringify({ rotateBytes: 200 }));
+const fixedTime = path.join(SB, 'fixed-time.cjs');
+write(fixedTime, 'global.Date = class extends Date { constructor(...args) { super(...(args.length ? args : [' + Date.now() + '])); } };');
+const firstBatch = transcript(POSITIVE_TURN);
+for (const session of ['batch-a', 'batch-b', 'batch-c', 'batch-a']) {
+  spawnSync(process.execPath, ['--require', fixedTime, SCRIPT], {
+    input: JSON.stringify(stopInput(firstBatch, session)), encoding: 'utf8', timeout: 20000, env: CHILD_ENV,
+  });
+}
+const rotationReport = spawnSync(process.execPath, [SCRIPT, '--report', '--json'], { encoding: 'utf8', timeout: 20000, env: CHILD_ENV });
+const afterRotate = JSON.parse(rotationReport.stdout);
+check('⑧ 同秒轮转保留三批证据、重复输入不再轮转', afterRotate.files === 3 && afterRotate.records === afterRotate.uniqueKeys
+  && afterRotate.crossSessionTopics.some(row => row.sessions === 3) && records()[0]?.session === 'batch-c', afterRotate.files);
+
 // ⑨ 锁：新鲜锁不抢、陈旧锁接管
 reset(); write(LOCK, 'other-session');
 const locked = runHook(stopInput(transcript(POSITIVE_TURN)));
@@ -248,6 +264,33 @@ const gapTwice = [...gapOnce, toolUseLine('g2', 'Bash'), toolResultLine('g2', 'c
 const SESSION_A = 'aaaaaaaa-1111-2222-3333-444444444444';
 const SESSION_B = 'bbbbbbbb-1111-2222-3333-444444444444';
 const SESSION_C = 'cccccccc-1111-2222-3333-444444444444';
+
+function previewPopup(lines, session) {
+  const result = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--transcript', transcript(lines), '--session', session, '--cwd', path.join(SB, 'project-alpha')], {
+    encoding: 'utf8', timeout: 20000, env: CHILD_ENV,
+  });
+  return JSON.parse(result.stdout).wouldPopup;
+}
+
+reset();
+runHook(stopInput(transcript(gapOnce)));
+const [firstGap] = records();
+const beforePreview = sha(INBOX);
+const preview = previewPopup(gapOnce, SESSION_B);
+check('⑭ 预演计入本轮的新会话且不写入', preview.includes(firstGap.topic) && sha(INBOX) === beforePreview && !pendingOf('bbbbbbbb'));
+check('⑭ 已询问的轮次不预告弹窗', previewPopup([...gapOnce, askLine('evo', EVOLUTION_CARD)], SESSION_B).length === 0);
+runHook(stopInput(transcript(gapOnce), SESSION_B));
+check('⑭ 重复证据不预告弹窗', previewPopup(gapOnce, SESSION_B).length === 0);
+write(CONTROL, JSON.stringify({ enabled: false }));
+check('⑭ 暂停时不预告弹窗', previewPopup(gapTwice, SESSION_C).length === 0);
+
+reset();
+write(INBOX, JSON.stringify({ ...firstGap, dedupKey: 'bad-session', session: {} }) + '\nnull\n');
+runHook(stopInput(transcript(gapOnce)));
+const malformedReport = spawnSync(process.execPath, [SCRIPT, '--report', '--json'], { encoding: 'utf8', timeout: 20000, env: CHILD_ENV });
+let mixed = null;
+try { mixed = JSON.parse(malformedReport.stdout); } catch {}
+check('⑭ 空值不打断报告，非法会话不触发跨会话弹窗', mixed?.crossSessionTopics.length === 0 && !pendingOf('aaaaaaaa'));
 
 reset();
 runHook(stopInput(transcript(POSITIVE_TURN)));
@@ -680,7 +723,7 @@ mutant('去掉已弹窗消费', 'if (turn.askedEvolution && clearPending(ctx.ses
   runHook(stopInput(transcript([...POSITIVE_TURN, askLine('a1', EVOLUTION_CARD)])), mutFile);
   return existed && fs.existsSync(pendingPath('aaaaaaaa'));
 });
-mutant('去掉拒绝过滤', 'function writePending(session, ctx, fresh, sessions) {\n  const declined = readDeclined();', 'function writePending(session, ctx, fresh, sessions) {\n  const declined = new Set();', () => {
+mutant('去掉拒绝过滤', 'function pendingItems(fresh, sessions) {\n  const declined = readDeclined();', 'function pendingItems(fresh, sessions) {\n  const declined = new Set();', () => {
   runHook(stopInput(transcript(POSITIVE_TURN)), mutFile);
   const topic = pendingOf('aaaaaaaa').items[0].topic;
   spawnSync(process.execPath, [mutFile, '--decline', topic], { encoding: 'utf8', timeout: 20000, env: CHILD_ENV });

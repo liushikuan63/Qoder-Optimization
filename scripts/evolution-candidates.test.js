@@ -323,10 +323,10 @@ mutant('experience-promoted-global',
 mutant('redaction-removed', (s) => s.replace('excerpt: redact(group.excerpt).slice(0, 120),', 'excerpt: group.excerpt.slice(0, 120),'),
   (data) => JSON.stringify(data).includes('abc123Secret'));
 mutant('window-ignored',
-  (s) => s.replace('total++;\n      const at = Date.parse(record.at);\n      if (!Number.isFinite(at) || at < since || at > now) continue;',
-    'total++;\n      const at = Date.parse(record.at);\n      if (!Number.isFinite(at)) continue;'),
+  (s) => s.replace('if (!Number.isFinite(at) || at < since || at > now) continue;\n      inWindow++;',
+    'if (!Number.isFinite(at)) continue;\n      inWindow++;'),
   (data) => Boolean(get(data, 'inbox:long-term-preference:过期口径不再采纳')));
-mutant('archive-ignored', (s) => s.replace("return names.filter((n) => n === 'inbox.jsonl' || /^inbox\\.archive-\\d{8}T\\d{6}Z?\\.jsonl$/.test(n))",
+mutant('archive-ignored', (s) => s.replace('return names.filter(signal.isInboxFile)',
   "return names.filter((n) => n === 'inbox.jsonl')"),
   (data) => data.sources.inbox.records === 14);
 
@@ -343,6 +343,28 @@ check('㊷ 负对照：干净副本仍绿（8 主题 / 全局与局部判据不�
     && (get(clean.data, 'inbox:' + REPEAT_TOPIC) || {}).kind === 'promote-local'
     && !JSON.stringify(clean.data).includes('abc123Secret'),
   `exit=${clean.result.status} items=${clean.data ? inboxCount(clean.data) : 'no json'}`);
+
+// 损坏行不能给同主题补足会话和目录，也不能让整份报告退出。
+record('empty-topic.json', { topic: '', scope: 'global', summary: 'bad-topic', created_at: iso(1) });
+const validPref = rec('long-term-preference:fixture', 'long-term-preference', 'preference', 'sid', 'dir', 1);
+write('evolution/inbox.jsonl', [
+  validPref,
+  { ...validPref, session: {}, task: [] },
+  { ...validPref, session: ' sid ', task: ' dir ' },
+  rec(EXP_TOPIC, 'disproven-prescription', undefined, 's1', 'project1', 1),
+  rec(EXP_TOPIC, 'disproven-prescription', undefined, 's2', 'project2', 1),
+].map(row => JSON.stringify(row)).join('\n'));
+const mixed = report();
+const mixedPref = get(mixed.data, 'inbox:' + validPref.topic);
+check('㊸ 异常身份或首尾空格不能补足全局晋升证据', mixedPref?.kind === 'promote-local'
+  && mixedPref.evidence.sessions === 1 && mixedPref.evidence.tasks === 1);
+check('㊸ 空主题不降级为摘要', !get(mixed.data, 'record:bad-topic'));
+check('㊸ 缺失 family 的旧技术经验仍只建议局部', get(mixed.data, 'inbox:' + EXP_TOPIC)?.kind === 'promote-local');
+write('evolution/inbox.archive-20261101T000000Z-1.jsonl', JSON.stringify({ ...validPref, session: 'sid2', task: 'dir2' }));
+check('㊸ 同秒轮转产生的第 2 份归档同样参与统计', get(report().data, 'inbox:' + validPref.topic)?.evidence.sessions === 2);
+write('evolution/inbox.jsonl', JSON.stringify({ ...validPref, topic: 'fixture-unrouted', carriers: 'broken' }));
+const malformed = report();
+check('㊸ 载体异常时回退到信号建议', malformed.result.status === 0 && get(malformed.data, 'inbox:fixture-unrouted')?.suggested_carrier.startsWith('记忆条目'));
 
 try { fs.rmSync(SB, { recursive: true, force: true }); } catch {}
 console.log(fail ? `\n${fail} 项失败` : '\nALL PASS');

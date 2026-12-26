@@ -328,7 +328,13 @@ function withIdentity(candidate, ctx) {
   return { ...candidate, id: SHA(dedupKey).slice(0, 16), dedupKey, at: new Date().toISOString(), session: ctx.session, task: ctx.task, cwd: ctx.cwd };
 }
 
-function readInboxKeys(files) {
+function recordSession(sessions, record) {
+  if (!record.session) return;
+  if (!sessions.has(record.topic)) sessions.set(record.topic, new Set());
+  sessions.get(record.topic).add(record.session);
+}
+
+function readInboxKeys(files, visit) {
   const keys = new Set();
   const sessions = new Map(); // topic → Set(session)，用于"跨会话才够格弹窗"的判定
   let records = 0;
@@ -337,15 +343,12 @@ function readInboxKeys(files) {
     try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
-      try {
-        const record = JSON.parse(line);
-        records++;
-        if (record && record.dedupKey) keys.add(record.dedupKey);
-        if (record && record.topic && record.session) {
-          if (!sessions.has(record.topic)) sessions.set(record.topic, new Set());
-          sessions.get(record.topic).add(record.session);
-        }
-      } catch {}
+      const record = signal.parseInboxLine(line);
+      if (!record) continue;
+      records++;
+      if (typeof record.dedupKey === 'string' && record.dedupKey) keys.add(record.dedupKey);
+      recordSession(sessions, record);
+      if (visit) visit(record);
     }
   }
   return { keys, records, sessions };
@@ -371,12 +374,16 @@ function clearPending(session) {
 }
 
 // 只把"够格当轮弹"的新候选写成建议；已拒绝的主题不再提，助手自述经验只进月报。
-function writePending(session, ctx, fresh, sessions) {
+function pendingItems(fresh, sessions) {
   const declined = readDeclined();
-  const items = fresh
+  return fresh
     .filter(c => !declined.has(c.topic))
     .filter(c => signal.popupWorthy(c, sessions.get(c.topic) ? sessions.get(c.topic).size : 1))
     .map(c => ({ kind: c.kind, topic: c.topic, carriers: c.carriers, excerpt: c.excerpt, evidence: c.evidence || {}, ...(c.scopeUnknown ? { scopeUnknown: true } : {}) }));
+}
+
+function writePending(session, ctx, fresh, sessions) {
+  const items = pendingItems(fresh, sessions);
   if (!items.length) return { pending: 0 };
   const previous = readPending(session);
   const merged = new Map();
@@ -437,30 +444,36 @@ function acquireLock() {
 function inboxFiles() {
   let names = [];
   try { names = fs.readdirSync(EVOLUTION_DIR); } catch { return []; }
-  return names.filter(n => n === 'inbox.jsonl' || /^inbox\.archive-\d{8}T\d{6}Z?\.jsonl$/.test(n))
+  return names.filter(signal.isInboxFile)
     .map(n => path.join(EVOLUTION_DIR, n)).sort();
 }
 
-// 写盘：仅 inbox.jsonl（超阈值先轮转成归档，保证采集不会因体积上限静默停摆）。
+// 预演与写盘共用：只对新证据弹窗，跨会话判定包含本轮。
+function planCapture(candidates) {
+  const { keys, sessions } = readInboxKeys(inboxFiles());
+  const fresh = candidates.filter(c => !keys.has(c.dedupKey));
+  for (const candidate of fresh) recordSession(sessions, candidate);
+  return { fresh, sessions, duplicates: candidates.length - fresh.length };
+}
+
+// 在持锁时去重、轮转与追加，重试同一批证据不轮转。
 function appendCandidates(candidates, cfg) {
   if (!candidates.length) return { written: 0, duplicates: 0, fresh: [], sessions: new Map() };
   if (!acquireLock()) return { written: 0, duplicates: 0, fresh: [], sessions: new Map(), reason: 'LOCK_BUSY' };
   try {
+    const plan = planCapture(candidates);
+    if (!plan.fresh.length) return { ...plan, written: 0 };
     let size = 0;
     try { size = fs.statSync(INBOX).size; } catch {}
     if (size > cfg.rotateBytes) {
       const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-      fs.renameSync(INBOX, path.join(EVOLUTION_DIR, `inbox.archive-${stamp}.jsonl`));
+      const base = path.join(EVOLUTION_DIR, 'inbox.archive-' + stamp);
+      let archive = base + '.jsonl';
+      for (let i = 1; fs.existsSync(archive); i++) archive = base + '-' + i + '.jsonl';
+      fs.renameSync(INBOX, archive);
     }
-    const { keys, sessions } = readInboxKeys(inboxFiles());
-    const fresh = candidates.filter(c => !keys.has(c.dedupKey));
-    if (fresh.length) fs.appendFileSync(INBOX, fresh.map(c => JSON.stringify(c)).join('\n') + '\n');
-    // 本轮新写入的主题也要计入会话数：同一主题第一次出现在第二个会话时，本轮就该够格弹窗。
-    for (const c of fresh) {
-      if (!sessions.has(c.topic)) sessions.set(c.topic, new Set());
-      sessions.get(c.topic).add(c.session);
-    }
-    return { written: fresh.length, duplicates: candidates.length - fresh.length, fresh, sessions };
+    fs.appendFileSync(INBOX, plan.fresh.map(c => JSON.stringify(c)).join('\n') + '\n');
+    return { ...plan, written: plan.fresh.length };
   } finally {
     try { fs.unlinkSync(LOCK); } catch {}
   }
@@ -494,24 +507,13 @@ function pendingSessions() {
 
 function report(asJson) {
   const files = inboxFiles();
-  const { keys, records } = readInboxKeys(files);
-  const byKind = {};
-  const bySession = new Map();
+  const byKind = Object.create(null);
   const topics = new Map();
-  for (const file of files) {
-    let text;
-    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
-    for (const line of text.split('\n')) {
-      if (!line.trim()) continue;
-      let record;
-      try { record = JSON.parse(line); } catch { continue; }
-      byKind[record.kind] = (byKind[record.kind] || 0) + 1;
-      if (!bySession.has(record.topic)) bySession.set(record.topic, new Set());
-      bySession.get(record.topic).add(record.session);
-      topics.set(record.topic, (topics.get(record.topic) || 0) + 1);
-    }
-  }
-  const crossSession = [...bySession.entries()].filter(([, set]) => set.size >= 2).map(([topic, set]) => ({ topic, sessions: set.size }));
+  const { keys, records, sessions } = readInboxKeys(files, record => {
+    byKind[record.kind] = (byKind[record.kind] || 0) + 1;
+    topics.set(record.topic, (topics.get(record.topic) || 0) + 1);
+  });
+  const crossSession = [...sessions].filter(([, set]) => set.size >= 2).map(([topic, set]) => ({ topic, sessions: set.size }));
   const result = {
     schema: 1, inbox: INBOX, files: files.length, records, uniqueKeys: keys.size,
     byKind, crossSessionTopics: crossSession.sort((a, b) => b.sessions - a.sessions).slice(0, 20),
@@ -530,6 +532,14 @@ function report(asJson) {
     else console.log('跨会话主题（≥2 会话，晋升候选）: 0');
   }
   return result;
+}
+
+function skipReason(userText, scope) {
+  if (signal.declinesEvolution(userText)) return 'DECLINED';
+  if (scope.readOnly || scope.handoffOnly || scope.noMemory) {
+    return scope.readOnly ? 'READ_ONLY' : scope.handoffOnly ? 'HANDOFF_ONLY' : 'NO_MEMORY';
+  }
+  return '';
 }
 
 function main() {
@@ -579,12 +589,11 @@ function main() {
     // 与真实 Stop 分支同口径：超窗且读不到指令 ⇒ 仅问题族降级（A34），便于只读观测到真实会写什么。
     const scopeUnknown = !turn.userText && turn.truncated;
     const candidates = candidatesFromTurn(turn, ctx, { scopeUnknown }).map(c => withIdentity(c, ctx));
-    const { sessions } = readInboxKeys(inboxFiles());
-    const declined = readDeclined();
-    const popup = candidates
-      .filter(c => !declined.has(c.topic))
-      .filter(c => signal.popupWorthy(c, sessions.get(c.topic) ? sessions.get(c.topic).size : 1))
-      .map(c => c.topic);
+    let popup = [];
+    if (cfg.enabled && captureEnabled().ok && (turn.userText || scopeUnknown) && !turn.askedEvolution && !skipReason(turn.userText, scope)) {
+      const { fresh, sessions } = planCapture(candidates);
+      popup = pendingItems(fresh, sessions).slice(0, MAX_PENDING_ITEMS).map(c => c.topic);
+    }
     console.log(JSON.stringify({ dryRun: true, writes: 0, exists: turn.exists, userTextLen: String(turn.userText || '').length, parsed: turn.parsed, truncated: turn.truncated, scopeUnknown, scope, askedEvolution: turn.askedEvolution, wouldPopup: popup, candidates }, null, 2));
     return 0;
   }
@@ -614,13 +623,8 @@ function main() {
     return 0;
   }
 
-  if (signal.declinesEvolution(turn.userText)) {
-    heartbeat('SKIP_DECLINED session=' + shortSession);
-    return 0;
-  }
-  const scope = signal.captureScope(turn.userText);
-  if (scope.readOnly || scope.handoffOnly || scope.noMemory) {
-    const reason = scope.readOnly ? 'READ_ONLY' : scope.handoffOnly ? 'HANDOFF_ONLY' : 'NO_MEMORY';
+  const reason = skipReason(turn.userText, signal.captureScope(turn.userText));
+  if (reason) {
     heartbeat(`SKIP_${reason} session=${shortSession}`);
     return 0;
   }
