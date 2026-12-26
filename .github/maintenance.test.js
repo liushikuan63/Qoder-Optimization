@@ -1,5 +1,6 @@
 'use strict';
 const test = require('node:test');
+const { secureLockProfile } = require('./helpers/lock-profile.cjs');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -24,45 +25,6 @@ function spawnDetails(result) {
   });
 }
 
-function secureWindowsLockProfile(directory) {
-  const script = String.raw`
-$ErrorActionPreference = 'Stop'
-$path = [IO.Path]::GetFullPath($env:QODER_TEST_LOCK_PROFILE)
-$currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-$systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
-$adminsSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
-$acl = [IO.Directory]::GetAccessControl($path)
-$acl.SetAccessRuleProtection($true, $false)
-foreach ($rule in @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))) {
-  $acl.RemoveAccessRuleAll($rule)
-}
-$inheritance = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
-foreach ($sid in @($currentSid, $systemSid, $adminsSid)) {
-  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
-    $sid,
-    [Security.AccessControl.FileSystemRights]::FullControl,
-    $inheritance,
-    [Security.AccessControl.PropagationFlags]::None,
-    [Security.AccessControl.AccessControlType]::Allow))
-}
-[IO.Directory]::SetAccessControl($path, $acl)
-`;
-  const powershell = process.env.SystemRoot
-    ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    : 'powershell.exe';
-  const result = spawnSync(powershell, [
-    '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script,
-  ], {
-    encoding: 'utf8',
-    timeout: 15000,
-    windowsHide: true,
-    env: { ...process.env, QODER_TEST_LOCK_PROFILE: directory },
-  });
-  if (result.error || result.status !== 0) {
-    throw new Error('could not isolate maintenance test lock profile: ' + (result.stderr || result.error));
-  }
-}
-
 function fixture(body, { t, nonSystem = false, privateLockProfile = false } = {}) {
   const selected = nonSystem ? createNonSystemTemp({ source }) : null;
   if (selected && !selected.base) { t.skip(selected.reason); return; }
@@ -71,7 +33,7 @@ function fixture(body, { t, nonSystem = false, privateLockProfile = false } = {}
   fs.mkdirSync(home);
   const localAppData = path.join(home, 'Local');
   fs.mkdirSync(localAppData);
-  if (privateLockProfile && process.platform === 'win32') secureWindowsLockProfile(localAppData);
+  if (privateLockProfile && process.platform === 'win32') secureLockProfile(localAppData);
   const env = { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client, TEMP: base, TMP: base, TMPDIR: base, APPDATA: path.join(home, 'AppData'), LOCALAPPDATA: localAppData };
   const run = (script, args, timeout = 60000) => {
     const startedAt = Date.now();

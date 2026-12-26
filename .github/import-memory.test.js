@@ -1,5 +1,6 @@
 'use strict';
 const test = require('node:test');
+const { secureLockProfile } = require('./helpers/lock-profile.cjs');
 const { after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -123,47 +124,10 @@ const previousProfile = {
 };
 const lockProfileBase = os.tmpdir();
 const lockProfile = fs.mkdtempSync(path.join(lockProfileBase, 'qoder-import-lock-test-'));
-if (process.platform === 'win32') {
-  const secureProfile = String.raw`
-$ErrorActionPreference = 'Stop'
-$path = [IO.Path]::GetFullPath($env:QODER_TEST_LOCK_PROFILE)
-$currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-$systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
-$adminsSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
-$acl = [Security.AccessControl.DirectorySecurity]::new()
-$acl.SetAccessRuleProtection($true, $false)
-$acl.SetOwner($currentSid)
-$inheritance = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
-foreach ($sid in @($currentSid, $systemSid, $adminsSid)) {
-  $rule = [Security.AccessControl.FileSystemAccessRule]::new(
-    $sid,
-    [Security.AccessControl.FileSystemRights]::FullControl,
-    $inheritance,
-    [Security.AccessControl.PropagationFlags]::None,
-    [Security.AccessControl.AccessControlType]::Allow)
-  $acl.AddAccessRule($rule)
-}
-[IO.Directory]::SetAccessControl($path, $acl)
-`;
-  const powershell = process.env.SystemRoot
-    ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    : 'powershell.exe';
-  const secure = spawnSync(powershell, [
-    '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', secureProfile,
-  ], {
-    encoding: 'utf8',
-    timeout: 15000,
-    windowsHide: true,
-    env: { ...process.env, QODER_TEST_LOCK_PROFILE: lockProfile },
-  });
-  if (secure.error || secure.status !== 0) {
-    throw new Error('could not isolate importer test lock profile: ' + (secure.stderr || secure.error));
-  }
-}
+secureLockProfile(lockProfile);
 process.env.HOME = lockProfile;
 process.env.USERPROFILE = lockProfile;
 process.env.LOCALAPPDATA = lockProfile;
-if (process.platform !== 'win32') fs.chmodSync(lockProfile, 0o700);
 after(() => {
   for (const [name, value] of Object.entries(previousProfile)) {
     if (value === undefined) delete process.env[name];
@@ -665,7 +629,7 @@ test('preview obtains the destination parse lock before reading the archive with
   assert.equal(fs.existsSync(path.join(f.client, '.memory-quarantine')), false);
 }));
 
-test('Windows import locking preserves the application parent ACL', { skip: process.platform !== 'win32' }, () => fixture(f => {
+test('Windows import locking secures a Modify-only StoreLocks directory and preserves the application parent ACL', { skip: process.platform !== 'win32' }, () => fixture(f => {
   const parent = path.join(lockProfile, 'Qoder-Optimization');
   const powershell = process.env.SystemRoot
     ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -691,6 +655,18 @@ $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
   $usersSid, [Security.AccessControl.FileSystemRights]::ReadAndExecute, $inheritance,
   [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow))
 [IO.Directory]::SetAccessControl($path, $acl)
+# The caller owns the lock directory, but Modify does not grant WRITE_OWNER.
+$leaf = Join-Path $path 'StoreLocks'
+[IO.Directory]::CreateDirectory($leaf) | Out-Null
+$leafAcl = [IO.Directory]::GetAccessControl($leaf)
+$leafAcl.SetAccessRuleProtection($true, $false)
+foreach ($sid in @($currentSid, $systemSid, $adminsSid)) {
+  $rights = if ($sid -eq $currentSid) { 'Modify' } else { 'FullControl' }
+  $leafAcl.SetAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+    $sid, $rights, $inheritance, [Security.AccessControl.PropagationFlags]::None,
+    [Security.AccessControl.AccessControlType]::Allow))
+}
+[IO.Directory]::SetAccessControl($leaf, $leafAcl)
 `;
   const readSddl = String.raw`
 $ErrorActionPreference = 'Stop'

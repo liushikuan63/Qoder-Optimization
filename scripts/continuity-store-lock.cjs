@@ -221,7 +221,8 @@ $item = Get-Item -LiteralPath $directory -Force
 if (($item.Attributes -band [IO.FileAttributes]::Directory) -eq 0 -or
     ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'DATABASE_LOCK_DIRECTORY_UNSAFE' }
 $existingAcl = [IO.Directory]::GetAccessControl($directory, $ownerAndAccess)
-if ($existingAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $allowed) {
+$existingOwner = $existingAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+if ($existingOwner -notin $allowed) {
   throw 'DATABASE_LOCK_DIRECTORY_UNSAFE'
 }
 
@@ -247,7 +248,8 @@ function Test-QoderPrivateLockAcl($candidate, $ownerSid, $allowedSids) {
 if (-not (Test-QoderPrivateLockAcl $existingAcl $currentSid $allowed)) {
   $acl = [Security.AccessControl.DirectorySecurity]::new()
   $acl.SetAccessRuleProtection($true, $false)
-  $acl.SetOwner($currentSid)
+  # An owner can repair the DACL without the separate WRITE_OWNER right.
+  if ($existingOwner -ne $currentSid.Value) { $acl.SetOwner($currentSid) }
   $inheritance = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
   foreach ($sid in @($currentSid, $systemSid, $adminsSid)) {
     $rule = [Security.AccessControl.FileSystemAccessRule]::new(

@@ -1,5 +1,6 @@
 'use strict';
 const test = require('node:test');
+const { secureLockProfile } = require('./helpers/lock-profile.cjs');
 const { after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -13,48 +14,7 @@ const continuity = require(runtime);
 const installer = path.join(root, 'scripts/install-continuity.cjs');
 const testProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-continuity-review-profile-'));
 
-if (process.platform === 'win32') {
-  const script = String.raw`
-$ErrorActionPreference = 'Stop'
-$path = [IO.Path]::GetFullPath($env:QODER_REVIEW_TEST_PROFILE)
-$currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-$systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
-$adminsSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
-$acl = [IO.Directory]::GetAccessControl($path)
-$acl.SetAccessRuleProtection($true, $false)
-# The creator can protect the DACL without WRITE_OWNER on a Modify-only TEMP.
-if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $currentSid.Value) {
-  $acl.SetOwner($currentSid)
-}
-foreach ($rule in @($acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))) {
-  $acl.RemoveAccessRuleAll($rule)
-}
-$inheritance = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
-foreach ($sid in @($currentSid, $systemSid, $adminsSid)) {
-  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
-    $sid,
-    [Security.AccessControl.FileSystemRights]::FullControl,
-    $inheritance,
-    [Security.AccessControl.PropagationFlags]::None,
-    [Security.AccessControl.AccessControlType]::Allow))
-}
-[IO.Directory]::SetAccessControl($path, $acl)
-$actual = [IO.Directory]::GetAccessControl($path)
-if (!$actual.AreAccessRulesProtected -or $actual.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $currentSid.Value) {
-  throw 'REVIEW_PROFILE_ACL_FAILED'
-}
-`;
-  const powershell = process.env.SystemRoot
-    ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    : 'powershell.exe';
-  const secured = spawnSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
-    encoding: 'utf8', timeout: 60000, windowsHide: true,
-    env: { ...process.env, QODER_REVIEW_TEST_PROFILE: testProfile },
-  });
-  assert.equal(secured.status, 0, secured.stderr || secured.error?.message);
-} else {
-  fs.chmodSync(testProfile, 0o700);
-}
+secureLockProfile(testProfile);
 
 after(() => fs.rmSync(testProfile, { recursive: true, force: true }));
 

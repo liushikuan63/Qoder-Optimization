@@ -1,5 +1,6 @@
 'use strict';
 const test = require('node:test');
+const { secureLockProfile } = require('./helpers/lock-profile.cjs');
 const { after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -15,39 +16,7 @@ const installer = path.join(root, 'scripts', 'install-continuity.cjs');
 const runtimeNames = ['continuity.cjs', 'continuity-store-lock.cjs', 'memory-risk.cjs', 'secret-patterns.cjs'];
 const testProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-continuity-install-profile-'));
 
-if (process.platform === 'win32') {
-  const script = String.raw`
-$ErrorActionPreference = 'Stop'
-$path = [IO.Path]::GetFullPath($env:QODER_INSTALL_TEST_PROFILE)
-$currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-$systemSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
-$adminsSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
-$acl = [Security.AccessControl.DirectorySecurity]::new()
-$acl.SetAccessRuleProtection($true, $false)
-$acl.SetOwner($currentSid)
-$inheritance = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
-foreach ($sid in @($currentSid, $systemSid, $adminsSid)) {
-  $rule = [Security.AccessControl.FileSystemAccessRule]::new(
-    $sid,
-    [Security.AccessControl.FileSystemRights]::FullControl,
-    $inheritance,
-    [Security.AccessControl.PropagationFlags]::None,
-    [Security.AccessControl.AccessControlType]::Allow)
-  $acl.AddAccessRule($rule)
-}
-[IO.Directory]::SetAccessControl($path, $acl)
-`;
-  const powershell = process.env.SystemRoot
-    ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    : 'powershell.exe';
-  const secured = spawnSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
-    encoding: 'utf8', timeout: 60000, windowsHide: true,
-    env: { ...process.env, QODER_INSTALL_TEST_PROFILE: testProfile },
-  });
-  assert.equal(secured.status, 0, secured.stderr || secured.error?.message);
-} else {
-  fs.chmodSync(testProfile, 0o700);
-}
+secureLockProfile(testProfile);
 
 after(() => fs.rmSync(testProfile, { recursive: true, force: true }));
 
