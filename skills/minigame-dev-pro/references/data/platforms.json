@@ -1,14 +1,15 @@
 {
   "version": "1.0.8",
   "description": "小游戏平台元数据：全局对象前缀、官方文档基地、Tier 等级。硬事实以各平台官方开放平台文档为唯一真源；未核实项标 pending-verify。",
-  "lastVerified": "2026-09-03",
+  "lastVerified": "2026-12-26",
   "platforms": {
     "wechat": {
       "name": "微信小游戏",
       "globalObject": "wx",
       "tier": 1,
       "docBase": "https://developers.weixin.qq.com/minigame/dev/",
-      "monetization": { "iap": "android-only", "trafficMaster": "enterprise-only", "softCopyright": "iaa-self-declaration/iap-required" },
+      "monetization": { "iap": "platform-contract", "trafficMaster": "conditional", "softCopyright": "iaa-conditional/iap-required" },
+      "packageSpec": "SP-001",
       "packageLimitMB": { "main": 4, "total": 30, "independentSub": 4 },
       "docBaseVerified": true
     },
@@ -18,7 +19,8 @@
       "tier": 1,
       "docBase": "https://developer.open-douyin.com/",
       "monetization": { "iap": "pending-verify", "trafficMaster": "pending-verify", "softCopyright": "required" },
-      "packageLimitMB": { "main": 4, "nonSubTotal": 16, "subTotal": 20, "subTotalWithVp": 30, "singleSub": 20, "singleSubWithVp": 30 },
+      "packageSpec": "SP-011",
+      "packageLimitMB": { "main": 4, "nonSubTotal": 20, "subTotal": 20, "subTotalWithVp": 30, "singleSub": 20, "singleSubWithVp": 30 },
       "docBaseVerified": true
     },
     "qq": {
