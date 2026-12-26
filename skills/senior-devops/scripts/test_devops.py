@@ -10,6 +10,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import deployment_manager as deploy
 import pipeline_generator as pipeline
 import terraform_scaffolder as terraform
 
@@ -91,6 +92,52 @@ class Generators(unittest.TestCase):
             self.assertEqual(len(result["files_written"]), 4)
             repeated = self.cli(terraform, *args)
             self.assertEqual(repeated["files_skipped"], result["files_written"])
+
+    def test_service_switch_follows_health_gate_and_matches_slot(self):
+        args = ("--env=staging", "--output-dir", self.project)
+        for slot in ("blue", "green"):
+            result = self.cli(deploy, "deploy", *args, "--strategy=blue-green", "--slot", slot,
+                              "--image=registry:5000/org/app:1", "--health-check-url=https://preview.test/ready")
+            runbook = "\n".join(result["runbook"])
+            self.assertLess(runbook.index("rollout status"), runbook.index("curl"))
+            self.assertLess(runbook.index("curl"), runbook.index("service.yaml"))
+            self.assertIn("|| exit 1", runbook)
+            self.assertNotIn("|| echo", runbook)
+            service = self.project / "staging" / "service.yaml"
+            self.assertIn(f"slot: {slot}", service.read_text(encoding="utf-8"))
+        analyzed = self.cli(deploy, "--analyze", *args)
+        self.assertEqual([item["slot"] for item in analyzed["deployments"]], ["blue", "green"])
+
+    def test_yaml_names_and_legacy_service(self):
+        args = ("--env=2026", "--output-dir", self.project)
+        service = self.project / "2026" / "service.yaml"
+        service.parent.mkdir()
+        service.write_text('apiVersion: v1\nkind: Service\nmetadata:\n  name: on-svc\n'
+                           '  namespace: 2026\nspec:\n  selector:\n    app: on\n    slot: blue\n'
+                           '  ports:\n    - port: 80\n      targetPort: 8080\n', encoding="utf-8")
+        self.cli(deploy, "deploy", *args, "--image=on")
+        for path in (service, service.parent / "deployment.yaml"):
+            manifest = path.read_text(encoding="utf-8")
+            self.assertIn('namespace: "2026"', manifest)
+            self.assertIn('app: "on"', manifest)
+        self.assertIn('image: "on"', manifest)
+        self.assertEqual(self.cli(deploy, "analyze", *args)["deployments"][0]["image"], "on")
+
+    def test_rolling_service_and_health_rollback(self):
+        result = self.cli(deploy, "deploy", "--env=staging", "--output-dir", self.project,
+                          "--image=app:2", "--health-check-url=https://app.test/ready")
+        runbook = "\n".join(result["runbook"])
+        self.assertLess(runbook.index("service.yaml"), runbook.index("curl"))
+        self.assertIn("rollout undo deployment/app", runbook)
+
+    def test_rollback_selects_one_action(self):
+        args = ("rollback", "--env=staging")
+        pin = self.cli(deploy, *args, "--to-version=1.2.2")["runbook"]
+        self.assertIn("app=app:1.2.2", "\n".join(pin))
+        self.assertNotIn("rollout undo", "\n".join(pin))
+        undo = self.cli(deploy, *args, "--undo")["runbook"]
+        self.assertIn("rollout undo", "\n".join(undo))
+        self.assertNotIn("set image", "\n".join(undo))
 
 
 if __name__ == "__main__":

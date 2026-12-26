@@ -3,321 +3,46 @@ name: "senior-devops"
 description: "DevOps：CI/CD、基础设施自动化、容器化与云平台（AWS/GCP/Azure）。触发词：CI 流水线、容器化、Kubernetes、Terraform、云平台、基础设施自动化。不用于：本机 Windows 脚本与 cmd 工具 → verify-windows-cmd-tool；GitHub Actions 成本 → audit-ci-cost-levers。"
 ---
 
-# Senior Devops
+# DevOps 工具与操作边界
 
-Complete toolkit for senior devops with modern tools and best practices.
+在本技能目录用 Python 3.8+ 运行。三项工具均支持 `--json` 向标准输出写入单个 JSON 对象，`--output <文件>` 保存结果，两项可同时使用。自动化调用先检查退出码，再核对结果与生成文件。
 
-## Quick Start
-
-### Main Capabilities
-
-This skill provides three core capabilities through automated scripts:
+## CI/CD 流水线
 
 ```bash
-# Script 1: Pipeline Generator — scaffolds CI/CD pipelines for GitHub Actions or CircleCI
-python scripts/pipeline_generator.py ./app --platform=github --stages=build,test,deploy
-
-# Script 2: Terraform Scaffolder — generates and validates IaC modules for AWS/GCP/Azure
-python scripts/terraform_scaffolder.py ./infra --provider=aws --module=ecs-service --verbose
-
-# Script 3: Deployment Manager — generates deployment manifests + runbooks with rollback support
-python3 scripts/deployment_manager.py deploy --env=staging --image=app:1.2.3 --strategy=blue-green --verbose --json
+python scripts/pipeline_generator.py ./app --platform=github --stages=build,test,security --json
 ```
 
-## Core Capabilities
+为已有的 Node、Python、Go 或其他项目生成 GitHub Actions 或 CircleCI 配置。核对运行时、依赖安装、任务顺序和发布权限。启用 `deploy` 前检查镜像推送设置并替换示例部署命令。[平台、阶段与验收](references/cicd_pipeline_guide.md)
 
-### 1. Pipeline Generator
-
-Scaffolds CI/CD pipeline configurations for GitHub Actions or CircleCI, with stages for build, test, security scan, and deploy.
-
-**Example — GitHub Actions workflow:**
-```yaml
-# .github/workflows/ci.yml
-name: CI/CD Pipeline
-on:
-  push:
-    branches: [main, develop]
-  pull_request:
-    branches: [main]
-
-jobs:
-  build-and-test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-      - run: npm ci
-      - run: npm run lint
-      - run: npm test -- --coverage
-      - name: Upload coverage
-        uses: codecov/codecov-action@v4
-
-  build-docker:
-    needs: build-and-test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build and push image
-        uses: docker/build-push-action@v5
-        with:
-          push: ${{ github.ref == 'refs/heads/main' }}
-          tags: ghcr.io/${{ github.repository }}:${{ github.sha }}
-
-  deploy:
-    needs: build-docker
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Deploy to ECS
-        run: |
-          aws ecs update-service \
-            --cluster production \
-            --service app-service \
-            --force-new-deployment
-```
-
-**Usage:**
-```bash
-python scripts/pipeline_generator.py <project-path> --platform=github|circleci --stages=build,test,deploy
-```
-
-### 2. Terraform Scaffolder
-
-Generates, validates, and plans Terraform modules. Enforces consistent module structure and runs `terraform validate` + `terraform plan` before any apply.
-
-**Example — AWS ECS service module:**
-```hcl
-# modules/ecs-service/main.tf
-resource "aws_ecs_task_definition" "app" {
-  family                   = var.service_name
-  requires_compatibilities = ["FARGATE"]
-  network_mode             = "awsvpc"
-  cpu                      = var.cpu
-  memory                   = var.memory
-
-  container_definitions = jsonencode([{
-    name      = var.service_name
-    image     = var.container_image
-    essential = true
-    portMappings = [{
-      containerPort = var.container_port
-      protocol      = "tcp"
-    }]
-    environment = [for k, v in var.env_vars : { name = k, value = v }]
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        awslogs-group         = "/ecs/${var.service_name}"
-        awslogs-region        = var.aws_region
-        awslogs-stream-prefix = "ecs"
-      }
-    }
-  }])
-}
-
-resource "aws_ecs_service" "app" {
-  name            = var.service_name
-  cluster         = var.cluster_id
-  task_definition = aws_ecs_task_definition.app.arn
-  desired_count   = var.desired_count
-  launch_type     = "FARGATE"
-
-  network_configuration {
-    subnets          = var.private_subnet_ids
-    security_groups  = [aws_security_group.app.id]
-    assign_public_ip = false
-  }
-
-  load_balancer {
-    target_group_arn = aws_lb_target_group.app.arn
-    container_name   = var.service_name
-    container_port   = var.container_port
-  }
-}
-```
-
-**Usage:**
-```bash
-python scripts/terraform_scaffolder.py <target-path> --provider=aws|gcp|azure --module=ecs-service|gke-deployment|aks-service [--verbose]
-```
-
-### 3. Deployment Manager
-
-Generates Kubernetes deployment manifests and ordered kubectl runbooks for blue/green or rolling strategies, with health-check gates before traffic switches and rollback runbooks. The tool writes manifests and prints the commands — it never applies them to a cluster itself, so every change gets a human review.
-
-**Example — Kubernetes blue/green deployment (blue-slot specific elements):**
-```yaml
-# k8s/deployment-blue.yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: app-blue
-  labels:
-    app: myapp
-    slot: blue      # slot label distinguishes blue from green
-spec:
-  replicas: 3
-  selector:
-    matchLabels:
-      app: myapp
-      slot: blue
-  template:
-    metadata:
-      labels:
-        app: myapp
-        slot: blue
-    spec:
-      containers:
-        - name: app
-          image: ghcr.io/org/app:1.2.3
-          readinessProbe:       # gate: pod must pass before traffic switches
-            httpGet:
-              path: /healthz
-              port: 8080
-            initialDelaySeconds: 10
-            periodSeconds: 5
-          resources:
-            requests:
-              cpu: "250m"
-              memory: "256Mi"
-            limits:
-              cpu: "500m"
-              memory: "512Mi"
-```
-
-**Usage:**
-```bash
-python scripts/deployment_manager.py deploy \
-  --env=staging|production \
-  --image=app:1.2.3 \
-  --strategy=blue-green|rolling \
-  --health-check-url=https://app.example.com/healthz
-
-python scripts/deployment_manager.py rollback --env=production --to-version=1.2.2
-python scripts/deployment_manager.py --analyze --env=production   # audit current state
-```
-
-## Resources
-
-- Pattern Reference: `references/cicd_pipeline_guide.md` — detailed CI/CD patterns, best practices, anti-patterns
-- Workflow Guide: `references/infrastructure_as_code.md` — IaC step-by-step processes, optimization, troubleshooting
-- Technical Guide: `references/deployment_strategies.md` — deployment strategy configs, security considerations, scalability
-- Tool Scripts: `scripts/` directory
-
-## Development Workflow
-
-### 1. Infrastructure Changes (Terraform)
+## Terraform 模块
 
 ```bash
-# Scaffold or update module
-python scripts/terraform_scaffolder.py ./infra --provider=aws --module=ecs-service --verbose
-
-# Validate and plan — review diff before applying
-terraform -chdir=infra init
-terraform -chdir=infra validate
-terraform -chdir=infra plan -out=tfplan
-
-# Apply only after plan review
-terraform -chdir=infra apply tfplan
-
-# Verify resources are healthy
-aws ecs describe-services --cluster production --services app-service \
-  --query 'services[0].{Status:status,Running:runningCount,Desired:desiredCount}'
+python scripts/terraform_scaffolder.py ./infra --provider=aws --module=ecs-service --verbose --json
 ```
 
-### 2. Application Deployment
+支持 AWS ECS、GCP 上的 Kubernetes 工作负载与 Azure AKS。生成路径为 `<target>/modules/<module>/`。Terraform 可用时依次执行格式检查或格式化、初始化与验证。实际变更前，在根工程核对远端状态、输入、权限和执行计划。[模块配对、检查结果与重试](references/infrastructure_as_code.md)
+
+## Kubernetes 发布与回滚
 
 ```bash
-# Generate or update pipeline config
-python scripts/pipeline_generator.py . --platform=github --stages=build,test,security,deploy
-
-# Build and tag image
-docker build -t ghcr.io/org/app:$(git rev-parse --short HEAD) .
-docker push ghcr.io/org/app:$(git rev-parse --short HEAD)
-
-# Deploy with health-check gate
-python scripts/deployment_manager.py deploy \
-  --env=production \
-  --image=app:$(git rev-parse --short HEAD) \
-  --strategy=blue-green \
-  --health-check-url=https://app.example.com/healthz
-
-# Verify pods are running
-kubectl get pods -n production -l app=myapp
-kubectl rollout status deployment/app-blue -n production
-
-# Switch traffic after verification
-kubectl patch service app-svc -n production \
-  -p '{"spec":{"selector":{"slot":"blue"}}}'
+python scripts/deployment_manager.py deploy --env=staging --image=app:1.2.3 --strategy=blue-green --slot=green --health-check-url=https://green.example.com/healthz --json
+python scripts/deployment_manager.py analyze --env=staging
+python scripts/deployment_manager.py rollback --env=staging --app=app --to-version=1.2.2
 ```
 
-### 3. Rollback Procedure
+生成滚动或蓝绿发布清单及操作命令，支持本地清单汇总。脚本将集群操作留给执行人审查。核对实际 Namespace、目标槽位、探针地址和 Service 选择器，回滚时选择镜像标签或上一 ReplicaSet。[流量切换、故障处理与回滚](references/deployment_strategies.md)
+
+## 方案选择
+
+- 流水线将测试过的 Git 提交、构建镜像和部署清单一一对应。核对推送与部署使用同一仓库和镜像摘要，保留上次可用版本以及回滚后的业务健康检查结果。
+- 单云可减少运维和网络复杂度。合规、数据驻留、跨云服务或既有机房要求混合部署时，按环境隔离状态、权限及回滚范围。
+- 多云基础设施可选 Terraform 或 OpenTofu，偏好通用编程语言的团队可评估 Pulumi。依赖云平台特有的编排能力时，可选 CloudFormation 或 Bicep。本技能的自动检查调用 `terraform`。
+
+## 离线回归
 
 ```bash
-# Immediate rollback via deployment manager
-python scripts/deployment_manager.py rollback --env=production --to-version=1.2.2
-
-# Or via kubectl
-kubectl rollout undo deployment/app -n production
-kubectl rollout status deployment/app -n production
-
-# Verify rollback succeeded
-kubectl get pods -n production -l app=myapp
-curl -sf https://app.example.com/healthz || echo "ROLLBACK FAILED — escalate"
+python -B scripts/test_devops.py -v
 ```
 
-## Multi-Cloud Cross-References
-
-Use these companion skills for cloud-specific deep dives:
-
-| Skill | Cloud | Use When |
-|-------|-------|----------|
-| **aws-solution-architect** | AWS | ECS/EKS, Lambda, VPC design, cost optimization |
-| **azure-cloud-architect** | Azure | AKS, App Service, Virtual Networks, Azure DevOps |
-| **gcp-cloud-architect** | GCP | GKE, Cloud Run, VPC, Cloud Build *(coming soon)* |
-
-**Multi-cloud vs single-cloud decision:**
-- **Single-cloud** (default) — lower operational complexity, deeper managed-service integration, better cost leverage with committed-use discounts
-- **Multi-cloud** — required when mandated by compliance/data residency, acquiring companies on different clouds, or needing best-of-breed services across providers (e.g., AWS for compute + GCP for ML)
-- **Hybrid** — on-prem + cloud; use when regulated workloads must stay on-prem while burst/non-sensitive workloads run in the cloud
-
-> Start single-cloud. Add a second cloud only when there is a concrete business or compliance driver — not for theoretical redundancy.
-
----
-
-## Cloud-Agnostic IaC
-
-### Terraform / OpenTofu (Default Choice)
-
-Terraform (or its open-source fork OpenTofu) is the recommended IaC tool for most teams:
-- Single language (HCL) across AWS, Azure, GCP, and 3,000+ providers
-- State management with remote backends (S3, GCS, Azure Blob)
-- Plan-before-apply workflow prevents drift surprises
-- Cross-reference **terraform-patterns** for module structure, state isolation, and CI/CD integration
-
-### Pulumi (Programming Language IaC)
-
-Choose Pulumi when the team strongly prefers TypeScript, Python, Go, or C# over HCL:
-- Full programming language — loops, conditionals, unit tests native
-- Same cloud provider coverage as Terraform
-- Easier onboarding for dev teams that resist learning HCL
-
-### When to Use Cloud-Native IaC
-
-| Tool | Use When |
-|------|----------|
-| **CloudFormation** | AWS-only shop; need native AWS support (StackSets, Service Catalog) |
-| **Bicep** | Azure-only shop; simpler syntax than ARM templates |
-| **Cloud Deployment Manager** | GCP-only; rare — most GCP teams prefer Terraform |
-
-> **Rule of thumb:** Use Terraform/OpenTofu unless you are 100% committed to a single cloud AND the cloud-native tool offers a feature Terraform cannot replicate (e.g., AWS Service Catalog integration).
-
----
-
-## Troubleshooting
-
-Check the comprehensive troubleshooting section in `references/deployment_strategies.md`.
+回归使用临时目录和模拟的 Terraform 检查，覆盖配置生成、检查失败、Service 切换顺序与回滚命令。线上流水线、云资源及集群状态需在对应环境另行验收。
