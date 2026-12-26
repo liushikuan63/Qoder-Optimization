@@ -119,17 +119,15 @@ node ~/.qoder/scripts/carrier-preflight.cjs --type hook --name <守卫名>
 
 ### 9. 接线、周检、回写
 
-- 改 `settings.json` 与任何既有 hook 脚本前先 `node ~/.qoder/scripts/backup-file.js "<文件>"`。
-- **两侧客户端都要接**：`~/.qoder/settings.json` 与 `~/.qoder-cn/settings.json`；改完 `bash ~/.qoder/scripts/sync-global-config.sh --check` 要 IN-SYNC，周检会抓出「另一侧未接线」。
-- **先分清「一个真源」与「两份文件」**：本机 `~/.qoder-cn/scripts` 是指向 `~/.qoder/scripts` 的 junction（脚本只装一次，另一侧的计划会自动判「已同步」），但两侧 `settings.json` 是各自独立的文件（条目要各加一条）。命令里的脚本路径写 **realpath**（`.qoder/scripts/...`）而不是 `<root>/scripts/...`——照 root 拼会给 -cn 侧写出 `-cn/scripts/...`，与现役条目形态不一致，接线体检查不出功能差异、只会在别的口径上判你漂移。
-- **接线判据只认 `config-doctor.cjs` 的 `HOOK-DIFF` 行**（`node ~/.qoder/scripts/config-doctor.cjs` 输出里那一行为 `OK`，它比的是两侧「事件 × 命令」**集合**，不是文件字节）。`sync-global-config --check` 只看文件是否同源，**看不出某侧少挂了一个事件**。别拿整体 `EXIT=0` 当接线判据：同一脚本还体检插件注册表与 MCP，两侧插件集合本就不同 ⇒ 整体恒红＝**永红的假判据**，写完没人再看。**被取代的旧条目必须两侧都摘**——只摘一侧＝同一判据在另一侧跑两遍、计数翻倍＝误拦。
+- 确定授权目标客户端。旧示例中的 `~/.qoder/` 指国际版，国内版和独立安装以实际 `QODER_HOME` 为准。用对应的 `backup-file.js` 备份要改的配置与脚本。
+- 同步双端前先核实各自的 `settings.json`、脚本目录和 junction 真实位置。共用脚本时保留统一真源，按每个客户端的实际路径检查事件和命令。双端同步检查用 `sync-global-config.sh --check`。
+- 双端运行 `config-doctor.cjs`，核对 `HOOK-DIFF` 的事件、分组、顺序、命令、参数与设置，并用 `HOOK-ENTRY-MISSING` 检查脚本是否存在。单端按配置读回和实际执行验证。其他插件或 MCP 告警单独记录。
 - 永红判据同款坑：`carrier-preflight.cjs` 对**已存在**的同名载体恒给一条 BLOCK「同名 skill 已存在」（脚本无更新态豁免）。**修改**既有技能时不能拿 `PASS` 当门禁，只看有无**自匹配以外**的阻断项与 description 预警（超 CN 300 字符可见预警线就要瘦身）。
 - 同一入口里多个门禁抢着出声时按**紧急度排序**：硬停（已拦目标）在前，一次性提醒（记忆优先）在后——谁先出声就只能给一条理由，硬停必须赢；顺序反过来会让变异验证拿到提醒类的假结果。
 - **收窄工具面（前置门）与「标记已履行门禁」的先后要单独想一遍**：如果被门排除掉的只读调用，正好就是那一步把状态标成已履行的 actor，状态就永远标不上，门禁每轮重新提醒——表现像「门禁失灵」，实际是**自锁**。动前置门之前先问一句：这条路上负责标记的那一步还在不在门内。
-- 收口复跑 `node ~/.qoder/scripts/rules-weekly-audit.js --no-fix`（EXIT=0、无悬空引用）与 `--check`。
-- 要进分享包的脚本必须加进 `pack-share-extras.js` 白名单，否则被「剪除旧产物」逻辑删掉；core 与宿主守卫**同批分发**。
-- **`hooks/hooks.example.json` 与 `README-hooks.md` 是 `pack-share-extras.js` 的生成物**：直接编辑会在下次出包时被生成器覆盖回模板，要改**生成器本体**。发现这类「改了不生效」的口径＝解压产出的 zip、断言目标关键字命中数从 0 变成期望值，别肉眼看目录。
-- **判包内脚本是否落后只用 `node ../../scripts/pack-share-extras.cjs <包目录> --check`**：它先套 `SCRIPT_SANITIZE` 脱敏表再逐字节比。**别用裸 md5 对比**——裸比把「已脱敏」读成「已陈旧」，会反向将内网形态的路径样例覆盖回分发包（2026-10-21 实测这样误报 3 个脚本）。
+- 复跑目标客户端 `rules-weekly-audit.js --no-fix`，核实新增告警和悬空引用。
+- 公开仓库中，核心脚本和宿主守卫同批纳入 Git 跟踪、构建与验证。更新 `hooks/hooks.example.json` 和 `hooks/README-hooks.md` 时，核对示例和实际接线。
+- 在仓库根运行 `node scripts/pack-share-extras.cjs . --check` 检查生成物。按 `share-package-release` 从固定提交构建，解包核对入口、配置和实际文件哈希。历史本机导出器的 `SCRIPT_SANITIZE` 属于旧版流程。
 - 回写既有载体：`~/.qoder/scripts/README-rule-enforcement.md` 对应小节就地更新 + `rules-reminder.js` 那条提示词补「已由 `<守卫名>` 按目标硬拦」；**不新建平行文档**。
 - hook 是 **fail-open**，不替代平台权限，也不构成安全边界。
 
@@ -153,7 +151,7 @@ node ~/.qoder/scripts/carrier-preflight.cjs --type hook --name <守卫名>
 5. 真实台账跑前跑后逐字节一致
 6. 每条关键判据都有对应的「变异后翻转」记录（基线与变异各跑一次）
 7. TEST-NET 探针在真实台账留下本轮记录
-8. 两侧 settings.json IN-SYNC、`config-doctor.cjs` 的 `HOOK-DIFF` 行为 OK（整体退出码不作为接线判据）、周检 EXIT=0
+8. 目标端接线、脚本存在性、真实入口和周检通过。双端任务同时核对 `HOOK-DIFF`、`HOOK-ENTRY-MISSING` 和同步检查。
 9. 「已验证」与「未验证 + 原因」严格分开写
 
 ## 样板：fail-streak（同类操作按 3 种不同手段连败即停）

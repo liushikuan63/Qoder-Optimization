@@ -1,98 +1,39 @@
 ---
 name: share-package-rebuild-triage
-description: "分享包重打的 6 类异常分诊：版本号被并行会话占用需顺延、cp -r 后 zip 条目翻倍（嵌套目录）、check-share-docs 文档计数与磁盘不一致、pack-share-extras 敏感词命中内网绑定技能（应入 NO_SHIP_SELF_BUILT）、verify 暂存目录误选（按 MEMORY.md 标志定位）、最终产物回环（解包逐文件 SHA-256 + 旧包必判红）。触发词：分享包重打失败、版本号冲突、zip 条目翻倍、文档计数不一致、敏感词误报、暂存目录 EACCES、产物回环、成品复验。happy-path→/update-share-package。"
+description: "分享包重打分诊：版本号冲突、zip 条目翻倍、文档计数不一致、敏感词误报、暂存目录 EACCES、产物回环与成品复验。保留旧版 check-share-docs、NO_SHIP_SELF_BUILT、verify-share-package 等历史故障入口。"
 ---
 
 # 分享包重打分诊
 
-`/update-share-package` 走线性 happy-path（升版→同步→重建→打包→验证）。本技能覆盖该路径之外的 5 类失败模式，提供判据与正确做法。
+对照[公开仓库构建流程](../qoder-optimization.md)定位失败步骤。个人 5.x 工具的报错和旧参数见[历史案例](references/failure-patterns.md)。
 
-## 规则 1：版本号被并行会话占用 → 顺延
+## 规则 1：版本号冲突
 
-**判据**：`ls <发布目录> | grep 'Qoder-Optimization\\|Qoder优化'` 显示 `<包名> - X.Y.Z.zip`（旧名 `Qoder优化X.Y.Z.zip`）存在，但本地同名目录不存在或内容不是本机会话的产物。
+核对目标版本、标签所指提交、发布附件名称和 SHA-256。已有同名文件先实测内容，字节一致可复用。若内容不同，保留双方产物，先确认提交和版本归属，再按授权的版本计划重新构建。
 
-**误判路径**：直接重打会覆盖他人产物（并行会话的 5.4.6.zip 被本会话的 5.4.6 覆盖）。
+## 规则 2：ZIP 条目翻倍
 
-**正确做法**：顺延到 `X.Y.(Z+1)`，复制 `X.Y.Z` 目录（或上一个本地存在的版本）为新版。
+完整读取归档清单，检查重复根目录、双层同名目录、旧产物及隐藏文件。按归档种类逐项对照构建清单。从同一固定提交向全新外部目录构建，避免在已有解压树内重复复制。
 
-**关联**：命令步骤 1-2。
+## 规则 3：文档计数漂移
 
-## 规则 2：cp -r 后 zip 条目翻倍 → 嵌套目录
+核对源目录、`catalog.json`、`skills-manifest.json` 和文档。按主技能、合并引用、规则、插件分别计数。定位遗漏后预演生成器，核对变更范围后同步。在仓库根运行 `node scripts/pack-share-extras.cjs . --check`，再进入构建导出的完整公开包目录，运行 `node "<仓库>/.github/check-release.js" vX.Y.Z`。
 
-**判据**：`unzip -l <zip>` 条目数 ≈ 预期的 2 倍（如实例 181→362）。
+## 规则 4：命中本机专有信息
 
-**误判路径**：以为打包成功，实际包内多嵌了一层目录（如 `Qoder-Optimization - 0.0.2/Qoder-Optimization - 0.0.2/...`；旧名时期同形态为 `Qoder优化5.4.5/Qoder优化5.4.6/...`）。
+找出公开源文件和对应生成物。保留公开可复用的触发词，移除特定机器路径和私有信息。必要时将仅本机适用的内容留在原环境。核对公开清单和实际归档，重跑技能检索与敏感信息检查。旧版 `NO_SHIP_SELF_BUILT` 只用于历史导出器。
 
-**正确做法**：
-1. `unzip -l <zip> | head -20` 检查顶层目录名
-2. 重新 cp 时去掉多余层级：`cp -r <源>/* <目标>/` 而非 `cp -r <源> <目标>/`（后者会把源目录本身也复制进去）
-3. 重打 zip 后再验条目数
+## 规则 5：暂存目录误选
 
-**关联**：命令步骤 2、5。
+遇到 `EACCES` 或 `ENOTDIR` 时，先核实实际输出目录、路径类型和成员归属。在仓库根用 `node .github/verify-delivery.js "<构建清单路径>" "<产物目录>"` 读取这次构建的 `build.json` 和对应目录。旧记忆导出器用 `MEMORY.md` 选子目录的做法仅适用于旧包。
 
-## 规则 3：文档计数漂移 → 以磁盘实测为准
-
-**判据**：`check-share-docs.js` 报 "文档 N vs 实测 M"（如 "文档 77 vs 实测 82"）。
-
-**误判路径**：以为脚本算错，手动改脚本计数。
-
-**正确做法**：
-1. 磁盘实测为准（`find <目录> -name '*.md' | wc -l`）
-2. 同步文档台账（`Qoder-AI编码通用规则.md` 或 `Qoder-个人规则生成提示词.md` 里的技能清单）
-3. 补齐漏列的文档或删除多列的条目
-4. 重跑 `check-share-docs.js` 确认 exit 0
-
-**关联**：命令步骤 6。
-
-## 规则 4：敏感词命中内网技能 → 归入 NO_SHIP_SELF_BUILT
-
-**判据**：`pack-share-extras.js` 报某自制技能的 description 命中敏感词（如含企业邮箱域名、内网项目名、服务器编号）。
-
-**误判路径**：改描述去掉敏感词——会破坏路由线索（描述是触发器，删了就匹配不到）。
-
-**正确做法**：
-1. 把该技能名加入 `pack-share-extras.js` 的 `NO_SHIP_SELF_BUILT` 数组
-2. 脚本会自动将其标记为 `self-built-local-only`，描述替换为 "（本机专用技能，描述含环境信息，不随包分发）"
-3. 不改描述原文
-
-**当前清单**（`pack-share-extras.js:96-100`）：
-- `merge-inbound-qoder-package`
-- `MonitorApp-server-service-inventory`
-- `coremail-webmail-automation`
-- `dual-track-server-deploy-verify`
-- `endpoint-offline-command-rejected`
-- `frontend-deploy-base-assert-and-verify`
-
-**关联**：命令步骤 5b。
-
-## 规则 5：暂存目录误选 → 按 MEMORY.md 标志定位
-
-**判据**：`verify-share-package.js` 的第二个参数（STAGE）传错，脚本内部 `readdirSync(STAGE)[0]` 取到 `/tmp` 下的无关目录（如 `.X11-unix`），撞 EACCES 或 ENOTDIR。
-
-**误判路径**：以为脚本有 bug，改脚本逻辑。
-
-**正确做法**：
-1. 脚本已修复（`verify-share-package.js:114-121`）：改为 `stageEntries.find(e => fs.existsSync(path.join(STAGE, e, 'MEMORY.md')))` 按 MEMORY.md 标志定位真暂存
-2. 传参时给 STAGE 的**父目录**而非 STAGE 本身（脚本内部会找含 MEMORY.md 的子目录）
-3. 若 STAGE 下无含 MEMORY.md 的子目录，脚本会报 "[比对] 暂存目录 ... 内无含 MEMORY.md 的子目录"
-
-**关联**：命令步骤 6。
-
-## 规则 6：最终产物回环验收 → 只看解包后的成品
-
-**判据**：`check-share-docs.js` 与 `verify-share-package.js` 都 exit 0，但桌面 zip 解出来的内容仍与本轮源目录不一致（或新脚本没进包、白名单重复项让计数虚高）。
-
-**误判路径**：拿"脚本跑绿""目录已更新"当交付完成，只比目录不比 zip；把 `references/` 章节计入独立规则导致计数失真。
-
-**正确做法**：
+## 规则 6：最终产物回环验收
 
 1. 独立暂存目录构建，验证日志与备份留在包外；包内不放 `.bak`、临时导出或验证记录。
 2. 目录↔清单双向核对：清单里每条都能在磁盘找到，磁盘每个待发文件都在清单里（重复白名单项按去重后计数，参考章节不单独计规则）。
 3. 运行**包内**脚本的自测，而不是只跑本机同路径脚本。
-4. `unzip` 重新解压成品，逐文件 SHA-256 与暂存比对；旧版本包必须比对失败（漂移必判红的负对照）。
-5. 交付目标位置（桌面）落地后再次复验解压结果，不以源目录状态代替成品。
-
-**关联**：命令步骤 3–6c。
+4. 独立解压成品，逐文件核对 SHA-256，以内容确实不同的旧包或变异副本做负对照。
+5. 按实际交付路径重读并复测，核对最终副本与已验归档的哈希。
 
 ## 生产者、消费者与远端资产
 
@@ -103,12 +44,6 @@ description: "分享包重打的 6 类异常分诊：版本号被并行会话占
 5. 发布后查询平台返回的真实附件名和下载地址；实际下载 ZIP 与校验文件，核对大小、SHA-256、版本及逐文件范围。存在同名附件时必须下载比内容，不一致就停止该发布动作，不静默跳过或替换，也不改旧标签。
 6. 本地构建、真实 CI、上传、公开下载和安装检索分别留本轮证据；认证下载成功不能冒充匿名可达，文件存在不能冒充安装可用。人工语义复读也不能由数字集合或术语检查代替。
 
-## 边界
+## 关联流程
 
-- **不改脚本逻辑**：规则 4/5 的脚本修复已在来源会话（b1a88b43）完成，本技能只记录分诊知识。
-- **不替代 /update-share-package**：happy-path 仍走原命令，本技能只在报错时接管。
-- **与 merge-inbound-qoder-package 的分工**：并入外部回流包走 `merge-inbound-qoder-package`；本机出包走 `/update-share-package`；两者失败时分诊走本技能。
-
-## 来源
-
-会话 b1a88b43（2026-10-21）：3 轮重打分享包（5.4.7→5.4.8→5.4.9）遇到的全部失败模式。详细案例见 `references/failure-patterns.md`。
+外部回流包走 `merge-inbound-qoder-package`。公开包出包、独立安装、补发与远端核对见[主技能](../../SKILL.md)。
