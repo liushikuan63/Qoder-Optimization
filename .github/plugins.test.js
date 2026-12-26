@@ -113,6 +113,17 @@ test('standalone ZIPs and the marketplace contain the same independent, document
   for (const file of ['SKILL.md', 'README.md']) {
     assert.doesNotMatch(get(charts + file), /~\/\.openclaw|cd skills\/python-dataviz|requirements\.txt|includes a venv/);
   }
+  const readiness = 'qo-readiness/skills/';
+  const check = 'node "<插件根>/scripts/readiness-report-check.cjs" ';
+  assert.ok(files.has('plugins/qo-readiness/scripts/readiness-report-check.cjs'));
+  const contract = get(readiness + 'production-readiness-audit/references/report-contract.md');
+  assert.ok(contract.includes(check + '"<report.json>" --checklist "<清单.md>" --json'));
+  for (const [file, bytes] of files) {
+    if (!file.startsWith('plugins/' + readiness) || !file.endsWith('.md')) continue;
+    for (const line of bytes.toString().split('\n')) {
+      if (line.includes('readiness-report-check.cjs') && line.includes('node ')) assert.ok(line.includes(check), file);
+    }
+  }
   const batch = 'qo-readiness/skills/vibecoding-doc/references/vibecoding-batch-append/';
   assert.ok(files.has('plugins/' + batch + 'scripts/line-refs.mjs'));
   assert.ok(get(batch + 'SKILL.md').includes('node scripts/line-refs.mjs'));

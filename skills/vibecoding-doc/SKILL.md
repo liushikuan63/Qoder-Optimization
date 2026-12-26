@@ -325,7 +325,7 @@ spec 与提示词的读者是模型，写法含糊就靠猜。所有 vibecoding 
 4. **报告过校验器才算审计完成**：
 
 ```bash
-node ~/.qoder/scripts/readiness-report-check.cjs "<报告路径>/readiness-report.json" --json
+node "<当前已绑定客户端绝对路径>/scripts/readiness-report-check.cjs" "<报告路径>/readiness-report.json" --json
 ```
 
 退出码 0＝报告自洽；1＝报告违约（漏项 / 无证据结论 / 未查项带严重度 / 前十顺序错），按违约修报告，**不是改校验器凑绿**；2＝清单或用法错（fail-closed，**不得当通过**）。
