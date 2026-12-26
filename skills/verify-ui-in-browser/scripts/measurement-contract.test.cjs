@@ -279,6 +279,49 @@ test('CLI returns INCONCLUSIVE exit code 4 when coverage is absent', t => {
   }
 });
 
+for (const [script, fixture] of [['assert-column-align.cjs', columnAlign], ['assert-no-wrap.cjs', noWrap]]) {
+  test(script + ' requires a measured defect and full coverage for --expect-fail', t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-negative-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const measureFile = path.join(directory, 'measure.json');
+    const coverageFile = path.join(directory, 'coverage.json');
+    const measure = fixture.fixturePass();
+    const coverage = fixture.fixtureCoverage();
+    const table = measure.tables[0];
+    function check(expected, includeCoverage = true) {
+      fs.writeFileSync(measureFile, JSON.stringify(measure));
+      fs.writeFileSync(coverageFile, JSON.stringify(coverage));
+      const args = [path.join(__dirname, script), measureFile, '--expect-fail'];
+      if (includeCoverage) args.push('--coverage-file', coverageFile);
+      const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 15000, windowsHide: true });
+      assert.ifError(result.error);
+      assert.equal(result.status, expected, result.stdout + result.stderr);
+    }
+    check(1);
+    if (fixture === noWrap) table.rows[0].operationCell.groups[0].buttons[1].top += 30;
+    else table.columns[0].tdAlign = 'right';
+    check(0);
+    check(2, false);
+    coverage.expectedTables[0].expectedRowIndexes.push(99);
+    check(2);
+    coverage.expectedTables[0].expectedRowIndexes.pop();
+    if (fixture === noWrap) delete table.rows[0].operationCell.clientWidth;
+    else delete table.columns[0].bodyRect;
+    check(2);
+    measure.schemaVersion = 2;
+    check(2);
+  });
+}
+
+test('zero-width table text and zero scrollWidth cannot establish a passing measurement', () => {
+  const align = columnAlign.fixturePass();
+  align.tables[0].columns[0].bodyRect = { left: 60, center: 60, right: 60 };
+  assert.equal(columnAlign.assertTables(align, { coverage: columnAlign.fixtureCoverage() }).status, 'FAIL');
+  const wrap = noWrap.fixturePass();
+  wrap.tables[0].rows[0].operationCell.scrollWidth = 0;
+  assert.equal(noWrap.assertMeasure(wrap, { coverage: completeCoverage() }).status, 'FAIL');
+});
+
 test('documented table examples use a stable page key that can match the manifest', () => {
   const checklist = fs.readFileSync(path.join(__dirname, '../references/table-layout-checklist.md'), 'utf8');
   const examples = [...checklist.matchAll(/```js\r?\n([\s\S]*?)```/g)]

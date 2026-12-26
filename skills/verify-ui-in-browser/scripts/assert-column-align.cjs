@@ -7,7 +7,6 @@
  * references/table-layout-checklist.md.
  */
 const fs = require('node:fs');
-const path = require('node:path');
 const {
   SCHEMA_VERSION,
   MAX_METRIC,
@@ -18,6 +17,8 @@ const {
   validateCoverageContract,
   compareCoverage,
   finishCoverage,
+  tableResult,
+  tableExitCode,
   median
 } = require('./measurement-contract.cjs');
 
@@ -50,7 +51,7 @@ function validateRect(rect, label, failures) {
     || !finiteMetric(rect.left, -MAX_METRIC)
     || !finiteMetric(rect.right, -MAX_METRIC)
     || !finiteMetric(rect.center, -MAX_METRIC)
-    || rect.right < rect.left) {
+    || rect.right <= rect.left) {
     failures.push(label + ' 缺少完整且有限的 left/right/center 边界');
     return false;
   }
@@ -62,24 +63,24 @@ function validateRect(rect, label, failures) {
   return true;
 }
 
-function validateFullTextAccess(column, label, failures) {
+function validateFullTextAccess(column, label, failures, defects) {
   if (column.thEllipsis !== true) return;
   const access = column.fullTextAccess;
-  if (!isRecord(access)) {
+  if (!isRecord(access) || typeof access.text !== 'string' || !ACCESS_MECHANISMS.has(access.mechanism)
+      || ['visible', 'keyboardReachable', 'touchReachable', 'escDismissible'].some(key => typeof access[key] !== 'boolean')) {
     failures.push(label + ' 表头已省略，但缺少完整文本可达性量测');
     return;
   }
-  if (!ACCESS_MECHANISMS.has(access.mechanism)
-    || typeof access.text !== 'string' || access.text !== column.headerText
+  if (access.text !== column.headerText
     || access.visible !== true
     || access.keyboardReachable !== true
     || access.touchReachable !== true
     || access.escDismissible !== true) {
-    failures.push(label + ' 省略表头的全文提示必须内容完整，且可见、可键盘/触屏访问并支持 Esc 关闭');
+    defects.push(label + ' 省略表头的全文提示必须内容完整，且可见、可键盘/触屏访问并支持 Esc 关闭');
   }
 }
 
-function validateFixedChecks(table, tableLabel, expectedSides, failures, notes) {
+function validateFixedChecks(table, tableLabel, expectedSides, failures, notes, defects) {
   if (!Array.isArray(table.fixedChecks)) {
     failures.push(tableLabel + ' fixedChecks 必须是数组，逐固定侧记录对应逻辑边界量测');
     return;
@@ -130,14 +131,14 @@ function validateFixedChecks(table, tableLabel, expectedSides, failures, notes) 
       && finiteMetric(check.fixedEdge, -MAX_METRIC)
       && finiteMetric(check.contentEdge, -MAX_METRIC)
       && check.contentEdge < check.fixedEdge - FIXED_OVERLAP_TOLERANCE) {
-      failures.push(label + ' 左固定列遮挡：非固定内容左缘=' + check.contentEdge
+      defects.push(label + ' 左固定列遮挡：非固定内容左缘=' + check.contentEdge
         + 'px 越过固定区域右缘=' + check.fixedEdge + 'px');
     }
     if (check.physicalSide === 'right'
       && finiteMetric(check.fixedEdge, -MAX_METRIC)
       && finiteMetric(check.contentEdge, -MAX_METRIC)
       && check.contentEdge > check.fixedEdge + FIXED_OVERLAP_TOLERANCE) {
-      failures.push(label + ' 右固定列遮挡：非固定内容右缘=' + check.contentEdge
+      defects.push(label + ' 右固定列遮挡：非固定内容右缘=' + check.contentEdge
         + 'px 越过固定区域左缘=' + check.fixedEdge + 'px');
     }
   });
@@ -146,7 +147,7 @@ function validateFixedChecks(table, tableLabel, expectedSides, failures, notes) 
   }
 }
 
-function validateColumn(table, column, tableLabel, tableIsEmpty, tolerance, failures, notes) {
+function validateColumn(table, column, tableLabel, tableIsEmpty, tolerance, failures, notes, defects) {
   if (!isRecord(column)) {
     failures.push(tableLabel + ' columns 含非对象项');
     return;
@@ -156,7 +157,7 @@ function validateColumn(table, column, tableLabel, tableIsEmpty, tolerance, fail
     + ']「' + (normalizeText(column.headerText) || '(无标题)') + '」';
   if (!Number.isSafeInteger(column.index) || column.index < 0) failures.push(columnLabel + ' index 缺失或无效');
   if (typeof column.thWrapped !== 'boolean') failures.push(columnLabel + ' 缺少 thWrapped 布尔量测');
-  else if (column.thWrapped) failures.push(columnLabel + ' 表头换行');
+  else if (column.thWrapped) defects.push(columnLabel + ' 表头换行');
   if (typeof column.thEllipsis !== 'boolean') failures.push(columnLabel + ' 缺少 thEllipsis 布尔量测');
   if (!['text', 'composite'].includes(column.headerKind)) failures.push(columnLabel + ' headerKind 必须为 text 或 composite');
   if (column.headerKind === 'composite'
@@ -193,19 +194,18 @@ function validateColumn(table, column, tableLabel, tableIsEmpty, tolerance, fail
     const resolvedHeader = physicalAlignment(thAlignment, thDirection);
     const resolvedBody = physicalAlignment(tdAlignment, tdDirection);
     if (resolvedHeader !== resolvedBody) {
-      failures.push(columnLabel + ' th/td 视觉对齐不一致：解析后 th=' + resolvedHeader + ', td=' + resolvedBody);
-      return;
+      defects.push(columnLabel + ' th/td 视觉对齐不一致：解析后 th=' + resolvedHeader + ', td=' + resolvedBody);
     }
 
     if (column.bodyKind === 'text') {
       const bodyRectValid = validateRect(column.bodyRect, columnLabel + ' 单元格文字', failures);
-      if (headerRectValid && bodyRectValid) {
+      if (headerRectValid && bodyRectValid && resolvedHeader === resolvedBody) {
         const edge = resolvedHeader;
         const headerPosition = column.headerRect[edge];
         const bodyPosition = column.bodyRect[edge];
         const difference = Math.abs(headerPosition - bodyPosition);
         if (difference > tolerance) {
-          failures.push(columnLabel + ' ' + edge + ' 错位：表头与单元格文字差 '
+          defects.push(columnLabel + ' ' + edge + ' 错位：表头与单元格文字差 '
             + Math.round(difference) + 'px（> ' + tolerance + 'px）');
         }
       }
@@ -224,11 +224,11 @@ function validateColumn(table, column, tableLabel, tableIsEmpty, tolerance, fail
           headerRectValid = validateRect(column.headerRect, columnLabel + ' 表头对齐边界', failures);
         }
         const actionRectValid = validateRect(group.rect, columnLabel + ' 操作组', failures);
-        if (headerRectValid && actionRectValid) {
+        if (headerRectValid && actionRectValid && resolvedHeader === resolvedBody) {
           const edge = resolvedHeader;
           const difference = Math.abs(column.headerRect[edge] - group.rect[edge]);
           if (difference > tolerance) {
-            failures.push(columnLabel + ' 表头与操作组 ' + edge + ' 错位：差 '
+            defects.push(columnLabel + ' 表头与操作组 ' + edge + ' 错位：差 '
               + Math.round(difference) + 'px（> ' + tolerance + 'px）');
           }
         }
@@ -249,13 +249,14 @@ function validateColumn(table, column, tableLabel, tableIsEmpty, tolerance, fail
     }
   }
 
-  validateFullTextAccess(column, columnLabel, failures);
+  validateFullTextAccess(column, columnLabel, failures, defects);
 }
 
 function assertTables(measure, options = {}) {
   const tolerance = options.tolerance === undefined ? DEFAULT_TOLERANCE : options.tolerance;
   const heightTolerance = options.heightTolerance === undefined ? DEFAULT_HEIGHT_TOLERANCE : options.heightTolerance;
   const failures = [];
+  const defects = [];
   const notes = [];
   if (!isRecord(measure) || measure.schemaVersion !== SCHEMA_VERSION) {
     return { status: 'FAIL', ok: false, failures: ['量测契约无效：需要 schemaVersion=' + SCHEMA_VERSION], notes };
@@ -337,7 +338,7 @@ function assertTables(measure, options = {}) {
       const bodyMedian = median(table.rows.map(row => row && row.height));
       if (bodyMedian === null) failures.push(label + ' 没有可用于表头/正文高度比较的正文行高');
       else if (Math.abs(table.headerRowHeight - bodyMedian) > heightTolerance) {
-        failures.push(label + ' headerRowHeight 与正文行高中位数差 '
+        defects.push(label + ' headerRowHeight 与正文行高中位数差 '
           + Math.round(Math.abs(table.headerRowHeight - bodyMedian)) + 'px（> '
           + heightTolerance + 'px）');
       }
@@ -349,7 +350,7 @@ function assertTables(measure, options = {}) {
         if (columnIndexes.has(column.index)) failures.push(label + ' 列 index 重复：' + column.index);
         columnIndexes.add(column.index);
       }
-      validateColumn(table, column, label, table.emptyState === true, tolerance, failures, notes);
+      validateColumn(table, column, label, table.emptyState === true, tolerance, failures, notes, defects);
       measuredColumns++;
     });
 
@@ -373,16 +374,14 @@ function assertTables(measure, options = {}) {
       && table.fixedColumnDetected !== (detectedSides.left || detectedSides.right)) {
       failures.push(label + ' fixedColumnDetected 与 fixedSidesDetected 不一致');
     }
-    if (hasExpectedSides) validateFixedChecks(table, label, expectedSides, failures, notes);
+    if (hasExpectedSides) validateFixedChecks(table, label, expectedSides, failures, notes, defects);
     applicableTables++;
   });
 
   finishCoverage(measure, coverage.expectedByKey, failures, { coverageState: coverage.state });
-  const status = failures.length > 0 ? 'FAIL'
-    : coverage.state === 'inconclusive' ? 'INCONCLUSIVE'
-      : applicableTables === 0 ? 'NOT_APPLICABLE' : 'PASS';
-  if (status === 'NOT_APPLICABLE') notes.push('没有可判定的数据表；此结果不计入表格布局覆盖率');
-  return { status, ok: status === 'PASS', failures, notes, applicableTables, measuredColumns, measuredRows };
+  const result = tableResult({ coverage, failures, defects, notes, applicableTables });
+  if (result.status === 'NOT_APPLICABLE') notes.push('没有可判定的数据表；此结果不计入表格布局覆盖率');
+  return { ...result, measuredColumns, measuredRows };
 }
 
 function fixturePass() {
@@ -812,10 +811,7 @@ function main() {
     failures: result.failures,
     notes: result.notes
   }, null, 2));
-  if (args.expectFail) process.exitCode = result.status === 'FAIL' ? 0 : 1;
-  else if (args.expectPass) process.exitCode = result.status === 'PASS' ? 0 : 1;
-  else process.exitCode = result.status === 'FAIL' ? 1
-    : (result.status === 'NOT_APPLICABLE' ? 3 : (result.status === 'INCONCLUSIVE' ? 4 : 0));
+  process.exitCode = tableExitCode(result, args);
 }
 
 if (require.main === module) main();

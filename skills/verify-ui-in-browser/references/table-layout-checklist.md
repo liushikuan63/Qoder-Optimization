@@ -393,7 +393,7 @@ node scripts/assert-column-align.cjs measure-columns.json --coverage-file covera
 node scripts/assert-edge-gutter.cjs measure-edge.json --expect r1 [--min-x 12] [--min-y 8]
 ```
 
-两个表格脚本的退出码为 `0=PASS`、`1=FAIL`、`2=用法/输入错误`、`3=NOT_APPLICABLE`、`4=INCONCLUSIVE`。`--expect-pass` 只接受 PASS，`--expect-fail` 只接受实际 FAIL；它们互斥。所有容差必须是有限且在支持范围内的数值。
+两个表格脚本默认退出码为 `0=PASS`、`1=FAIL`、`2=用法/输入错误`、`3=NOT_APPLICABLE`、`4=INCONCLUSIVE`。`--expect-pass` 与 `--expect-fail` 互斥，前者只接受 PASS，后者要求完整独立 coverage、有效量测和实际界面缺陷同时成立才返回 0。判红时发现缺字段、零宽文字、无效单元格宽度或覆盖不完整，即使另有真实缺陷，`--expect-fail` 也会返回 2。所有容差必须是有限且在支持范围内的数值。
 
 ## 4. 无障碍与交互判据（与布局判据一起过）
 

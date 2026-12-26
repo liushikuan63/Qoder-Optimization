@@ -250,6 +250,27 @@ function finishCoverage(measure, expectedByKey, failures, options = {}) {
   }
 }
 
+// Normal checks fail on either kind of error. A negative control only counts
+// if a complete, valid measurement independently demonstrates a UI defect.
+function tableResult({ coverage, failures, defects, notes, applicableTables }) {
+  const validMeasurement = coverage.state === 'complete' && failures.length === 0;
+  const status = failures.length > 0 || defects.length > 0 ? 'FAIL'
+    : coverage.state === 'inconclusive' ? 'INCONCLUSIVE'
+      : applicableTables === 0 ? 'NOT_APPLICABLE' : 'PASS';
+  return { status, ok: status === 'PASS', validMeasurement, failures: failures.concat(defects), notes, applicableTables };
+}
+
+function tableExitCode(result, args) {
+  if (args.expectFail) {
+    if (result.status !== 'FAIL') return 1;
+    if (result.validMeasurement) return 0;
+    console.error('INPUT_ERROR: --expect-fail 需要完整的 coverage 和有效量测');
+    return 2;
+  }
+  if (args.expectPass) return result.ok ? 0 : 1;
+  return { PASS: 0, FAIL: 1, NOT_APPLICABLE: 3, INCONCLUSIVE: 4 }[result.status];
+}
+
 function median(values) {
   const sorted = values.filter(value => finiteMetric(value, 1, MAX_ROW_HEIGHT)).sort((a, b) => a - b);
   if (!sorted.length) return null;
@@ -274,5 +295,7 @@ module.exports = {
   validateCoverageContract,
   compareCoverage,
   finishCoverage,
+  tableResult,
+  tableExitCode,
   median
 };

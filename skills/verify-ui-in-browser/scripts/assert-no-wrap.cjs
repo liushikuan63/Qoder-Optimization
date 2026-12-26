@@ -6,7 +6,6 @@
  * The complete design and measurement contract lives in references/table-layout-checklist.md.
  */
 const fs = require('node:fs');
-const path = require('node:path');
 const {
   SCHEMA_VERSION,
   MAX_ROW_HEIGHT,
@@ -17,6 +16,8 @@ const {
   sameFilePath,
   validateCoverageContract,
   compareCoverage,
+  tableResult,
+  tableExitCode,
   finishCoverage
 } = require('./measurement-contract.cjs');
 
@@ -26,6 +27,7 @@ const MAX_TOLERANCE = 64;
 function assertMeasure(measure, options = {}) {
   const tolerance = options.heightTolerance === undefined ? DEFAULT_TOLERANCE : options.heightTolerance;
   const failures = [];
+  const defects = [];
   const notes = [];
   if (!isRecord(measure) || measure.schemaVersion !== SCHEMA_VERSION) {
     return {
@@ -121,10 +123,10 @@ function assertMeasure(measure, options = {}) {
         || cell.selector !== table.operationColumnSelector) {
         failures.push(rowLabel + ' 操作单元格 selector 与表级选择器不一致');
       }
-      if (!finiteMetric(cell.scrollWidth, 0) || !finiteMetric(cell.clientWidth, 1)) {
+      if (!finiteMetric(cell.scrollWidth, 1) || !finiteMetric(cell.clientWidth, 1)) {
         failures.push(rowLabel + ' 操作单元格宽度读数缺失、非有限或不可见');
       } else if (cell.scrollWidth > cell.clientWidth + 1) {
-        failures.push(rowLabel + ' 操作单元格横向溢出：scrollWidth=' + cell.scrollWidth
+        defects.push(rowLabel + ' 操作单元格横向溢出：scrollWidth=' + cell.scrollWidth
           + ' > clientWidth=' + cell.clientWidth + ' + 1');
       }
       if (!Array.isArray(cell.groups)) {
@@ -164,7 +166,7 @@ function assertMeasure(measure, options = {}) {
           if (maxTop - minTop > tolerance) {
             const wrapped = visible.filter(button => button.top - minTop > tolerance)
               .map(button => typeof button.text === 'string' && button.text.trim() ? button.text.trim() : '(unnamed)');
-            failures.push(groupLabel + ' 同一操作组按钮换行：top 差 ' + (maxTop - minTop) + 'px（> '
+            defects.push(groupLabel + ' 同一操作组按钮换行：top 差 ' + (maxTop - minTop) + 'px（> '
               + tolerance + '），疑似被挤到第二行：' + wrapped.join(', '));
           }
         }
@@ -197,11 +199,9 @@ function assertMeasure(measure, options = {}) {
   if (applicableTables > 0 && measuredRows === 0) {
     failures.push('没有完成任何操作行量测');
   }
-  const status = failures.length > 0 ? 'FAIL'
-    : coverage.state === 'inconclusive' ? 'INCONCLUSIVE'
-      : applicableTables === 0 ? 'NOT_APPLICABLE' : 'PASS';
-  if (status === 'NOT_APPLICABLE') notes.push('没有声明含操作列的表，本判据不适用；该结果不计入表格布局覆盖率');
-  return { ok: status === 'PASS', status, failures, notes, measuredRows, measuredButtons, applicableTables };
+  const result = tableResult({ coverage, failures, defects, notes, applicableTables });
+  if (result.status === 'NOT_APPLICABLE') notes.push('没有声明含操作列的表，本判据不适用；该结果不计入表格布局覆盖率');
+  return { ...result, measuredRows, measuredButtons };
 }
 
 function fixturePass() {
@@ -391,10 +391,7 @@ function main() {
     failures: result.failures,
     notes: result.notes
   }, null, 2));
-  if (args.expectFail) process.exitCode = result.status === 'FAIL' ? 0 : 1;
-  else if (args.expectPass) process.exitCode = result.status === 'PASS' ? 0 : 1;
-  else process.exitCode = result.status === 'FAIL' ? 1
-    : (result.status === 'NOT_APPLICABLE' ? 3 : (result.status === 'INCONCLUSIVE' ? 4 : 0));
+  process.exitCode = tableExitCode(result, args);
 }
 
 if (require.main === module) main();
