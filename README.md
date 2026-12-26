@@ -25,7 +25,9 @@ Starting with v0.2.9, frontend design materials are in an optional `*-design-ass
 - **Latest:** https://github.com/liushikuan63/Qoder-Optimization/releases/latest
 - **All versions:** https://github.com/liushikuan63/Qoder-Optimization/releases
 
-| Version | Released | Highlights | Download |
+The main branch can include the next version before its ZIPs are available. Use **Latest** above for the most recent published build.
+
+| Version | Date | Highlights | Download |
 |---|---|---|---|
 | 0.4.7 | 2026-12-26 | Fix install and rollback behavior, merged skill lookup, client-specific prompts, kickoff preferences and session continuity. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7.zip) · [rules](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.7) |
 | 0.4.6 | 2026-12-21 | Choose the rules edition or the full edition with 21 domain plugins, guided setup and individual plugin updates. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6.zip) · [rules](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.6) |
@@ -266,7 +268,9 @@ MIT; see [LICENSE](LICENSE). This is an unofficial community project and is not 
 - **最新版**：https://github.com/liushikuan63/Qoder-Optimization/releases/latest
 - **全部版本**：https://github.com/liushikuan63/Qoder-Optimization/releases
 
-| 版本 | 发布日期 | 主要内容 | 下载 |
+主分支会提前列出下一版本。下载已发布的安装包，请使用上方的「最新版」链接。
+
+| 版本 | 日期 | 主要内容 | 下载 |
 |---|---|---|---|
 | 0.4.7 | 2026-12-26 | 修复安装与回滚、技能旧名检索、跨客户端提醒和接续记录，统一开工卡、授权与验证选档。 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7.zip) · [规则版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.7) |
 | 0.4.6 | 2026-12-21 | 新增整套安装的规则版，完整版提供 21 个领域插件，支持按使用场景推荐和单独更新。 | [完整版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6.zip) · [规则版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6-rules.zip) · [说明](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.6) |

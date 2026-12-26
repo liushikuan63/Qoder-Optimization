@@ -859,6 +859,35 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
+## [0.0.11] - 2026-11-01
+
+### Added
+- Restore 108 verified companion references and scripts for 19 shipped skills, with per-file source, license and sensitive-content receipts.
+- Add boundary regressions for MCP installation, authentication locking, fail-streak wiring, archive purge, release dispatch and catalog source integrity.
+
+### Fixed
+- Harden MCP installation: preserve malformed configuration, scope skip/preview, verify dbhub tgz integrity, call npm without a shell, require a non-system-drive empty Cua directory, verify archive entry/version, and fail without writing settings.
+- Harden authentication locking: merge aliases and counts across MCP/shell, keep blocked entries until manual clear, ignore quoted or documented commands, avoid mistaking query rows for authentication errors, avoid storing password text, and require an explicit clear target.
+- Isolate crash-guard self-tests and fail-streak installer verification; validate hook entries, quote command paths, require verified backups, clean temporary files, and stop on first failure.
+- Protect archive purge from copied manifests and failed restores; fix `cua-wait` read-only `$PID`, migration undo drive coverage and the phantom `-Cleanup` hint.
+- Tighten skill guidance on UAC denial, service restarts, memory writes, TLS downloads, runner process stops, RabbitMQ retries, forensic pristine claims, mtime-based ownership, Office copying and suggestion deduplication.
+- Make release dispatch test the selected tag, enumerate contract tests, and verify shipped catalog sources and dependency IDs.
+
+### Scope
+- Full isolated suite: 38/38 suites, 212/212 contracts, 487 source files unchanged; syntax checks cover 171 JS/JSON/Shell and 10 PowerShell + 7 Python/TOML files; metadata regenerated with zero drift.
+- Not verified: native host activation and routing for all 125 skills, external services or accounts, real npm/Cua installations, Windows UAC/Office/RabbitMQ workflows, and B05 user interactions.
+- 31 skills still have 129 located companion files without sufficient license evidence and are intentionally excluded; recursive references are not fully audited.
+
+### 中文摘要
+- 补齐 19 个技能中 108 个已核实来源与许可的配套文件，并逐文件记录来源、许可和敏感内容检查回执。
+- 修复 MCP 安装、认证锁库、fail-streak 安装器、崩溃守卫自测、归档清理、迁移脚本和发布门禁的边界问题。
+- 收紧提权/UAC、服务重启、记忆写入、TLS 下载、Runner 进程停止、RabbitMQ 重试、Electron 取证、mtime 归属、Office 复制和建议去重等技能指引。
+- 全量隔离回归 38/38 套件、212/212 契约、487 文件指纹一致；语法与元数据检查通过。
+- 未验证：125 技能的原生宿主触发与路由、外部服务/账号、真实 npm/Cua 安装、Windows UAC/Office/RabbitMQ 流程及 B05 用户交互；31 个技能仍有 129 个配套文件许可证据不足，未纳入本次包。
+
+### Contributors / 贡献者
+- @liushikuan63
+
 ## [0.0.10] - 2026-10-31
 
 ### 中文摘要
@@ -1007,6 +1036,8 @@ During the 0.x line, minor versions may contain breaking changes.
 
 [Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.7...HEAD
 [0.4.7]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.6...v0.4.7
+[0.4.6]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.5...v0.4.6
+[0.4.5]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.1...v0.4.2
@@ -1023,8 +1054,10 @@ During the 0.x line, minor versions may contain breaking changes.
 [0.3.1]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.2.9...v0.3.0
 [0.2.9]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.9
+[0.2.8]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.7
 [0.2.6]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.6
+[0.2.5]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.4
 [0.2.3]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.3
 [0.2.2]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.2
@@ -1038,6 +1071,28 @@ During the 0.x line, minor versions may contain breaking changes.
 [0.1.2]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.1.2
 [0.1.1]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.1.1
 [0.1.0]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.1.0
+[0.0.30]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.29...v0.0.30
+[0.0.29]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.28...v0.0.29
+[0.0.28]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.27...v0.0.28
+[0.0.27]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.26...v0.0.27
+[0.0.26]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.25...v0.0.26
+[0.0.25]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.24...v0.0.25
+[0.0.24]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.23...v0.0.24
+[0.0.23]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.22...v0.0.23
+[0.0.22]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.21...v0.0.22
+[0.0.21]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.20...v0.0.21
+[0.0.20]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.19...v0.0.20
+[0.0.19]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.18...v0.0.19
+[0.0.18]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.17...v0.0.18
+[0.0.17]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.16...v0.0.17
+[0.0.16]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.15...v0.0.16
+[0.0.15]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.14...v0.0.15
+[0.0.14]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.13...v0.0.14
+[0.0.13]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.12...v0.0.13
+[0.0.12]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.11...v0.0.12
+[0.0.11]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.10...v0.0.11
+[0.0.10]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.9...v0.0.10
+[0.0.9]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.0.8
 [0.0.7]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.0.7
 [0.0.6]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.0.6
