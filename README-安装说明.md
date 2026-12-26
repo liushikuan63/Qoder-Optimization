@@ -43,7 +43,7 @@ node scripts/install-package.cjs --yes --install skill:parallel-orchestration --
 ```
 
 - 交互安装仅对用 `--install` 明确选择的新技能询问是否常驻。更新和补装素材会保留已安装技能的层级。非交互安装可配合 `--install` 使用 `--resident <exact-id>`，已安装技能换层用 `tier-skills --promote/--demote`。
-- 开工提示卡：交互安装会再问一次是否常驻开工提示卡（默认沿用现状），非交互用 `--kickoff-resident yes|no` 显式写入；选 `no` 后 `rules-reminder.js` 不再自动注入开工确认，R16/R17 门禁也停用，其他提醒保持原样。配置在 `<客户端>/kickoff-preference.json`，之后可随时用 `--kickoff-resident yes` 恢复。
+- 开工提示卡：交互安装会再问一次是否常驻开工提示卡（默认沿用现状），非交互用 `--kickoff-resident yes|no` 显式写入；选 `no` 后 `rules-reminder.js` 不再自动注入开工确认，R16/R17 门禁也停用，其他提醒保持原样。配置在 `<客户端>/kickoff-preference.json`，之后可随时用 `--kickoff-resident yes` 恢复。切换时保留 `askTool` 和其他本地字段。`--status --json` 显示当前配置的有效开关，`inject=false` 时 `enforce` 同步关闭。
 - 未设置回复风格时，交互安装可选 `1` 白话为主（推荐）或 `2` 术语优先，直接回车跳过。已有选择会沿用，也可用 `--response-style plain|terminology` 显式设置。选择会写入 `<客户端>/response-style.json`，由 `rules-reminder.js` 每轮注入。白话为主时，术语首次出现补一句说明，只有你明确要求术语解释或切换术语时才展开。
 - 已有能力：与新包比较，只有本地完整匹配旧登记包的条目才自动更新；本地自改、额外文件或旧基线不明时列为 `REVIEW_UPDATE`，先核对，不覆盖。
 - 完整版默认用 `--skills-scope all` 更新工作流、已选插件和已有本地技能。未选领域只补齐规则依赖。用 `--skills-scope base` 可只安装工作流基础能力与 `--install <exact-id>` 明确选择的能力。

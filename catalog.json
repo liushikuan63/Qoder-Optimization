@@ -3767,6 +3767,7 @@
     "script:capability-advisor.cjs",
     "script:capability-roots.cjs",
     "script:client-root.js",
+    "script:kickoff-core.cjs",
     "script:pack-share-extras.cjs",
     "script:package-dependencies.cjs",
     "script:pkg-catalog.cjs",

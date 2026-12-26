@@ -283,7 +283,10 @@ function preferenceFile() {
 
 function readPreference() {
   const file = preferenceFile();
-  const data = readJson(file);
+  return parsePreference(readJson(file), file);
+}
+
+function parsePreference(data, file) {
   const split = data && data.schema === 1 && (typeof data.inject === 'boolean' || typeof data.enforce === 'boolean' || typeof data.askTool === 'boolean');
   if (!data || data.schema !== 1 || (typeof data.resident !== 'boolean' && !split)) {
     return { schema: 1, resident: true, inject: true, enforce: true, askTool: true, file, configured: false };
@@ -994,6 +997,6 @@ module.exports = {
   readPending, readConfirmed, clearPending, writePending, stateDir, cardDigest,
   ledgerStatus, gcLedger, jsonParseError, readInput,
   buildQuestions, recommendedParallel, VERIFICATION_IDS,
-  preferenceFile, readPreference, kickoffResidentEnabled, kickoffInjectEnabled, kickoffEnforceEnabled,
+  preferenceFile, parsePreference, readPreference, kickoffResidentEnabled, kickoffInjectEnabled, kickoffEnforceEnabled,
 };
 if (require.main === module) main(process.argv.slice(2));

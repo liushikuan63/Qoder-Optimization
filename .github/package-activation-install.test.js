@@ -516,6 +516,30 @@ test('installer writes the kickoff preference only when explicitly chosen and ke
   assert.match(bad.stdout + bad.stderr, /--kickoff-resident/);
 });
 
+test('kickoff status follows runtime settings and toggling the card preserves host preferences', t => {
+  const f = fixture(t);
+  const file = f.put('kickoff-preference.json', JSON.stringify({ schema: 1, inject: false, enforce: true, askTool: false, local: 42 }));
+  const status = f.run(['--status', '--json']);
+  assert.equal(status.status, 0, status.stderr);
+  const { kickoff } = JSON.parse(status.stdout);
+  assert.equal(kickoff.enforce, false, 'enforcement requires injection');
+  assert.equal(kickoff.askTool, false);
+  for (const flag of ['yes', 'no']) {
+    const result = f.run(['--yes', '--kickoff-resident', flag, '--json']);
+    assert.equal(result.status, 0, result.stderr);
+    const enabled = flag === 'yes';
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {
+      schema: 1, inject: enabled, enforce: enabled, resident: enabled, askTool: false, local: 42,
+    });
+  }
+  for (const invalid of ['{', '{"schema":2,"custom":1}']) {
+    fs.writeFileSync(file, invalid);
+    const update = f.run(['--yes', '--kickoff-resident', 'yes', '--json']);
+    assert.notEqual(update.status, 0);
+    assert.equal(fs.readFileSync(file, 'utf8'), invalid);
+  }
+});
+
 test('installer persists the reply style only when chosen and reports it in status', t => {
   const f = fixture(t);
   const file = path.join(f.client, 'response-style.json');

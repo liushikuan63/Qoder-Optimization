@@ -14,6 +14,7 @@ const { readResident } = require('./tier-skills.cjs');
 const { HOOKS, CORE_SKILLS, COMPLETE_IDS, RULES, managedRule, completeSettings, sameNodeCommand, localHookTimeout } = require('./workflow-profile.cjs');
 const capabilityRoots = require('./capability-roots.cjs');
 const { activeProviders } = require('./plugin-providers.cjs');
+const { parsePreference: kickoffPreference } = require('./kickoff-core.cjs');
 
 const BASE_IDS = [
   'script:rules-reminder.js', 'script:capability-advisor.cjs',
@@ -344,15 +345,20 @@ function prepare(options = {}) {
   plan.kickoffFile = path.join(client, 'kickoff-preference.json');
   assertPath(plan, plan.kickoffFile);
   plan.kickoffBefore = snapshot(plan.kickoffFile);
-  let existingKickoff = true;
-  try {
-    const data = JSON.parse(fs.readFileSync(plan.kickoffFile, 'utf8'));
-    if (data && data.schema === 1 && typeof data.resident === 'boolean') existingKickoff = data.resident;
-    else if (data && data.schema === 1 && typeof data.inject === 'boolean') existingKickoff = data.inject !== false && data.enforce !== false;
-  } catch {}
-  plan.kickoffResident = options.kickoffResident === undefined ? existingKickoff : options.kickoffResident;
+  let previousKickoff = null;
+  if (plan.kickoffBefore) {
+    try { previousKickoff = JSON.parse(fs.readFileSync(plan.kickoffFile, 'utf8')); }
+    catch (error) {
+      if (options.kickoffResident !== undefined) throw new Error('无法读取开工提示卡配置，请核对 ' + plan.kickoffFile, { cause: error });
+    }
+  }
+  plan.kickoffResident = options.kickoffResident ?? kickoffPreference(previousKickoff, plan.kickoffFile).resident;
   if (options.kickoffResident !== undefined) {
-    const bytes = Buffer.from(JSON.stringify({ schema: 1, resident: options.kickoffResident, inject: options.kickoffResident, enforce: options.kickoffResident }, null, 2) + '\n');
+    if (plan.kickoffBefore && previousKickoff?.schema !== 1) throw new Error('无法识别开工提示卡配置，请核对 ' + plan.kickoffFile);
+    // Changing the card must preserve the host's question channel and local extensions.
+    const enabled = plan.kickoffResident;
+    const next = { ...previousKickoff, schema: 1, resident: enabled, inject: enabled, enforce: enabled };
+    const bytes = Buffer.from(JSON.stringify(next, null, 2) + '\n');
     plan.kickoffBytes = fs.existsSync(plan.kickoffFile) && fs.readFileSync(plan.kickoffFile).equals(bytes) ? null : bytes;
   }
   // 回复风格偏好：安装流程问一次，非交互只认 --response-style；未给值不覆盖既有选择。
@@ -925,13 +931,7 @@ function printStatus(options) {
   const pref = read('kickoff-preference.json');
   const styleFile = read('response-style.json');
   const responseStyle = styleFile && styleFile.schema === 1 && ['plain', 'terminology'].includes(styleFile.style) ? styleFile.style : null;
-  const resident = pref && typeof pref.resident === 'boolean'
-    ? pref.resident
-    : pref && (typeof pref.inject === 'boolean' || typeof pref.enforce === 'boolean')
-      ? pref.inject !== false && pref.enforce !== false
-      : true;
-  const inject = pref && typeof pref.inject === 'boolean' ? pref.inject : resident;
-  const enforce = pref && typeof pref.enforce === 'boolean' ? pref.enforce : resident;
+  const { resident, inject, enforce, askTool, configured, file } = kickoffPreference(pref, path.join(client, 'kickoff-preference.json'));
   const status = {
     client,
     installedAt: activation.installedAt || null,
@@ -939,7 +939,7 @@ function printStatus(options) {
     ready: activation.ready === undefined ? null : activation.ready,
     pluginProviders: (activation.pluginProviders || []).map(({ id, version, components }) => ({ id, version, components })),
     hook: activation.hook || null,
-    kickoff: { resident, inject, enforce, receiptResident: activation.kickoffResident === undefined ? null : activation.kickoffResident, configured: Boolean(pref), file: path.join(client, 'kickoff-preference.json') },
+    kickoff: { resident, inject, enforce, askTool, receiptResident: activation.kickoffResident ?? null, configured, file },
     responseStyle: { style: responseStyle, configured: Boolean(responseStyle), file: path.join(client, 'response-style.json') },
   };
   if (options.json) console.log(JSON.stringify(status, null, 2));
