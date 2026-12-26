@@ -107,7 +107,8 @@ function loadCatalog() {
     fail(2, '找不到 catalog.json：请先 `pkg-catalog.cjs register <分享包目录>`，或加 --catalog <路径>');
   }
   const catalog = readCatalog(file);
-  return { file, root: path.dirname(file), catalog, entries: catalog.entries };
+  const root = path.dirname(file);
+  return { file, root, catalog, edition: packageEdition(root, catalog), entries: catalog.entries };
 }
 
 function readCatalog(file) {
@@ -119,6 +120,41 @@ function readCatalog(file) {
     throw new Error('分享包索引格式错误：需要 schema=1（或 "qoder-share-catalog/1"）和有效 entries');
   }
   return catalog;
+}
+
+function packageEdition(root, catalog) {
+  const file = path.join(root, 'edition.json');
+  if (!fs.existsSync(file)) return 'source';
+  const edition = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!['rules', 'full'].includes(edition.edition) || edition.version !== catalog.package?.version) {
+    throw new Error('edition.json 与包目录不一致');
+  }
+  return edition.edition;
+}
+
+function quoteShellArgument(value) {
+  const argument = String(value);
+  if (process.platform === 'win32') return "'" + argument.replace(/'/g, "''") + "'";
+  return "'" + argument.replace(/'/g, "'\\''") + "'";
+}
+
+function packagePreviewCommand(catalogFile, clientRoot = QODER) {
+  const root = path.dirname(path.resolve(catalogFile));
+  const installer = path.join(root, 'scripts', 'install-package.cjs').split(path.sep).join('/');
+  const client = path.resolve(clientRoot).split(path.sep).join('/');
+  return 'node ' + quoteShellArgument(installer) + ' --client-root ' + quoteShellArgument(client) + ' --dry-run';
+}
+
+function formatRulesPackagePrompt(catalogFile, clientRoot = QODER, action = 'ASK_INSTALL_OR_UPDATE') {
+  const operation = action === 'ASK_UPDATE' ? '更新' : '安装或更新';
+  return 'NEXT_ACTION: ' + action + ' — 规则版必须整套' + operation + '；先核对整套预演和本地差异，再询问是否应用，未获明确选择不得应用。\n' + packagePreviewCommand(catalogFile, clientRoot);
+}
+
+function formatPresenceLabel(presence, edition) {
+  if (edition !== 'rules') return presence.label;
+  if (presence.present === false) return '本地未发现（规则版需整套安装）';
+  if (presence.differs === true) return '本地文件已存在（与包内不同，需审查整套更新）';
+  return presence.label;
 }
 
 // 仅为有效 UTF-8 文本归一行尾。其他编码按原字节比对，避免不同字节都解码成 U+FFFD。
@@ -228,14 +264,15 @@ function needsAsk(e, presence) {
   return e.status === 'shipped' && (presence.present === false || presence.differs === true);
 }
 
-function formatEntry(e, catalogFile = '', presence = localPresence(e, catalogFile ? path.dirname(catalogFile) : '')) {
+function formatEntry(e, catalogFile = '', presence = localPresence(e, catalogFile ? path.dirname(catalogFile) : ''), edition = 'source') {
   const BADGE = { shipped: '随包', external: '外部', disabled: '来源已停用', template: '模板', recommended: '推荐', optional: '可选', 'on-demand': '按需', bundled: '随客户端' };
   const badge = BADGE[e.status] || e.status;
   const installer = path.join(QODER, 'scripts', 'pkg-catalog.cjs');
   const catalogArg = catalogFile ? ' --catalog ' + JSON.stringify(catalogFile) : '';
-  const lines = [`${e.id}  [${e.category}/${badge}]  ${e.name}`, '  ' + presence.label];
+  const lines = [`${e.id}  [${e.category}/${badge}]  ${e.name}`, '  ' + formatPresenceLabel(presence, edition)];
   if (e.description) lines.push('  ' + e.description.slice(0, 140));
-  if (e.install && e.install.command && (presence.present !== true || presence.differs === true)) lines.push('  ' + e.install.command);
+  if (edition !== 'rules' && e.install && e.install.command && (presence.present !== true || presence.differs === true)) lines.push('  ' + e.install.command);
+  if (edition === 'rules') return lines.join('\n');
   if (e.status === 'shipped' && presence.present === false) {
     lines.push(`  安装预演：node ${JSON.stringify(installer)} install ${JSON.stringify(e.id)}${catalogArg}`);
   } else if (e.status === 'shipped' && presence.differs === true) {
@@ -259,7 +296,7 @@ function searchEntries(entries, query, limit = 8) {
 }
 
 function cmdSearch() {
-  const { file, entries } = loadCatalog();
+  const { file, edition, entries } = loadCatalog();
   if (!value) fail(2, '用法：pkg-catalog.cjs search <关键词>');
   const hits = searchEntries(entries, value);
   if (!hits.length) { console.error(`NO_MATCH 包内索引没有「${value}」。可换同义词再查，或到技能库/扩展市场找。`); process.exit(3); }
@@ -268,10 +305,11 @@ function cmdSearch() {
   let ask = 0;
   for (const h of hits) {
     const presence = localPresence(h.e, root);
-    console.log(formatEntry(h.e, file, presence));
+    console.log(formatEntry(h.e, file, presence, edition));
     if (needsAsk(h.e, presence)) ask++;
   }
-  if (ask) console.log(`\nNEXT_ACTION: ASK_INSTALL_OR_UPDATE — ${ask} 条可安装或可更新；必须用 AskUserQuestion 询问用户，未获明确选择不得执行安装或更新。`);
+  if (ask && edition === 'rules') console.log('\n' + formatRulesPackagePrompt(file));
+  else if (ask) console.log(`\nNEXT_ACTION: ASK_INSTALL_OR_UPDATE — ${ask} 条可安装或可更新；必须用 AskUserQuestion 询问用户，未获明确选择不得执行安装或更新。`);
 }
 
 function cmdShow() {
@@ -283,17 +321,21 @@ function cmdShow() {
 }
 
 function cmdList() {
-  const { file, entries } = loadCatalog();
+  const { file, edition, entries } = loadCatalog();
   const root = path.dirname(file);
   const rows = CATEGORY ? entries.filter((e) => e.category === CATEGORY) : entries;
   const by = {};
   for (const e of rows) by[e.category] = (by[e.category] || 0) + 1;
   console.log(`共 ${rows.length} 条：` + Object.entries(by).map(([k, v]) => `${k}=${v}`).join(' / '));
+  let ask = false;
   for (const e of rows) {
     const presence = localPresence(e, root);
-    const tag = needsAsk(e, presence) ? (presence.present === false ? '  [可安装]' : '  [可更新]') : '';
-    console.log(`- ${e.id}  [包标记:${e.status}]  ${e.name}  ${presence.label}${tag}`);
+    const needsAction = needsAsk(e, presence);
+    const tag = needsAction && edition !== 'rules' ? (presence.present === false ? '  [可安装]' : '  [可更新]') : '';
+    ask ||= needsAction;
+    console.log(`- ${e.id}  [包标记:${e.status}]  ${e.name}  ${formatPresenceLabel(presence, edition)}${tag}`);
   }
+  if (ask && edition === 'rules') console.log('\n' + formatRulesPackagePrompt(file));
 }
 
 // 本机预期差异登记：每台机器单独生成，不入包（避免把某台机器的项目名/路径
@@ -308,7 +350,7 @@ function localDriftRegistry(client = QODER) {
 }
 
 function cmdDrift() {
-  const { file, entries } = loadCatalog();
+  const { file, edition, entries } = loadCatalog();
   const root = path.dirname(file);
   const registry = localDriftRegistry();
   const rows = [], unknown = [];
@@ -336,8 +378,12 @@ function cmdDrift() {
   if (!actionable.length) return;
   console.log(`DRIFT ${actionable.length} 条已安装但与包内不同（可更新或本地已改）：`);
   for (const { e, presence } of actionable) console.log(`- ${e.id}  ${e.name}\n  ${presence.label}`);
-  console.log('\nNEXT_ACTION: ASK_UPDATE — 必须用 AskUserQuestion 逐条询问是否更新；更新前三路比对并备份，未获明确选择不得 --force 覆盖。');
-  console.log('文案对比：先用 merge-inbound-qoder-package 的 pkg-diff review --inbound <包目录> --local <客户端目录> [--baseline <旧包>] 逐文件看差异，再逐条询问（保留本地 / 采纳包内 / 手工合并 / 跳过）。');
+  if (edition === 'rules') {
+    console.log('\n' + formatRulesPackagePrompt(file, QODER, 'ASK_UPDATE'));
+  } else {
+    console.log('\nNEXT_ACTION: ASK_UPDATE — 必须用 AskUserQuestion 逐条询问是否更新；更新前三路比对并备份，未获明确选择不得 --force 覆盖。');
+    console.log('文案对比：先用 merge-inbound-qoder-package 的 pkg-diff review --inbound <包目录> --local <客户端目录> [--baseline <旧包>] 逐文件看差异，再逐条询问（保留本地 / 采纳包内 / 手工合并 / 跳过）。');
+  }
 }
 
 function within(root, p) {
@@ -748,7 +794,7 @@ const usage = () => console.log([
   '  register [<包目录>]             登记分享包位置（供 skill-load 兜底检索）',
 ].join('\n'));
 
-module.exports = { resolveCatalog, readCatalog, searchEntries, formatEntry, localPresence, needsAsk, compareWithPackage };
+module.exports = { resolveCatalog, readCatalog, packageEdition, packagePreviewCommand, formatRulesPackagePrompt, searchEntries, formatEntry, localPresence, needsAsk, compareWithPackage };
 if (require.main === module) {
   try {
     validateArgs();

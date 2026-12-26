@@ -6,7 +6,7 @@ const { clientRoot } = require('./client-root.js');
 const client = clientRoot(undefined, process.argv[1]);
 process.env.QODER_HOME = client;
 const { collectSkills } = require('./build-skills-index.cjs');
-const { resolveCatalog, readCatalog, searchEntries, formatEntry, localPresence, needsAsk, compareWithPackage } = require('./pkg-catalog.cjs');
+const { resolveCatalog, readCatalog, packageEdition, formatRulesPackagePrompt, searchEntries, formatEntry, localPresence, needsAsk, compareWithPackage } = require('./pkg-catalog.cjs');
 
 const args = process.argv.slice(2);
 const record = args.includes('--record');
@@ -40,10 +40,14 @@ function packageUpdatesFor(hits, file, entriesInPackage) {
 }
 
 const hits = searchEntries(entries, query, 6);
-let file, packageEntries;
+let file, packageEntries, edition = 'source';
 try {
   file = resolveCatalog();
-  if (file) packageEntries = readCatalog(file).entries;
+  if (file) {
+    const catalog = readCatalog(file);
+    packageEntries = catalog.entries;
+    edition = packageEdition(path.dirname(file), catalog);
+  }
 } catch (error) {
   // A damaged registration must not hide local hits or select a different package.
   console.error('CATALOG_UNAVAILABLE: 分享包索引不可用；请核对包位置后重新 register。' + error.message);
@@ -68,7 +72,8 @@ if (hits.length) {
   if (updates.length) {
     console.log(`\n包内更新检查：${updates.length} 个已命中技能与包内内容不同（可更新或本地已改，更新前需三路比对）：`);
     for (const { e, cmp } of updates) console.log(`   - ${e.name}（${cmp.file}）`);
-    console.log('NEXT_ACTION: ASK_UPDATE — 必须用 AskUserQuestion 询问是否更新（查看差异 / 保持现状），未获明确选择不得覆盖。');
+    if (edition === 'rules') console.log(formatRulesPackagePrompt(file, client, 'ASK_UPDATE'));
+    else console.log('NEXT_ACTION: ASK_UPDATE — 必须用 AskUserQuestion 询问是否更新（查看差异 / 保持现状），未获明确选择不得覆盖。');
   }
 } else {
   console.log('NO_MATCH');
@@ -80,10 +85,11 @@ if (hits.length) {
         let ask = 0;
         for (const { e } of candidates) {
           const presence = localPresence(e, path.dirname(file));
-          console.log(formatEntry(e, file, presence));
+          console.log(formatEntry(e, file, presence, edition));
           if (needsAsk(e, presence)) ask++;
         }
-        if (ask) console.log(`\nNEXT_ACTION: ASK_INSTALL_OR_UPDATE — ${ask} 条可安装或可更新；必须用 AskUserQuestion 询问用户，未获明确选择不得执行安装或更新。`);
+        if (ask && edition === 'rules') console.log(formatRulesPackagePrompt(file));
+        else if (ask) console.log(`\nNEXT_ACTION: ASK_INSTALL_OR_UPDATE — ${ask} 条可安装或可更新；必须用 AskUserQuestion 询问用户，未获明确选择不得执行安装或更新。`);
       }
     } catch (error) {
       console.error('CATALOG_UNAVAILABLE: 分享包索引不可用；请核对包位置后重新 register。' + error.message);

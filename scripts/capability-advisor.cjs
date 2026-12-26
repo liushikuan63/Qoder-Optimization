@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { readCatalog, localPresence } = require('./pkg-catalog.cjs');
+const { readCatalog, packageEdition, packagePreviewCommand, localPresence } = require('./pkg-catalog.cjs');
 const { collectSkills } = require('./build-skills-index.cjs');
 const { clientRoot: resolveClientRoot } = require('./client-root.js');
 const { isReadOnlyRequest } = require('./kickoff-core.cjs');
@@ -337,6 +337,7 @@ function planCapabilities(options = {}) {
   const file = hasCatalog ? path.resolve(catalogFile) : null;
   const root = file ? path.dirname(file) : '';
   const catalog = hasCatalog ? readCatalog(file) : { schema: 1, entries: [] };
+  const edition = hasCatalog ? packageEdition(root, catalog) : 'source';
   if (new Set(catalog.entries.map(entry => entry.id)).size !== catalog.entries.length) fail('INVALID_CATALOG', 'duplicate catalog capability IDs');
   const prefs = loadPreferences(clientDir, options.preferences), previous = previousCatalog(clientDir, options.previousCatalogFile);
   const routeText = taskRouteText(prompt), discussion = discussionOnly(routeText);
@@ -449,7 +450,7 @@ function planCapabilities(options = {}) {
   if (phase === 'task') planned.sort((a, b) => (a.output.action === 'SKIP') - (b.output.action === 'SKIP')
     || ACTION_RANK[b.output.action] - ACTION_RANK[a.output.action] || b.score - a.score || a.index - b.index);
   const items = (phase === 'task' ? planned.slice(0, 3) : planned).map(item => item.output);
-  return { schema: 1, items, summary: { phase, reason: hasCatalog ? 'OK' : 'LOCAL_DISCOVERY_ONLY', total: items.length, considered: catalog.entries.length, omitted: planned.length - items.length, counts: Object.fromEntries(ACTIONS.map(action => [action, items.filter(item => item.action === action).length])), requiresConfirmation: items.filter(item => item.requiresConfirmation).length } };
+  return { schema: 1, items, summary: { phase, reason: hasCatalog ? 'OK' : 'LOCAL_DISCOVERY_ONLY', edition, packagePreview: hasCatalog && edition === 'rules' ? packagePreviewCommand(file, clientDir) : '', total: items.length, considered: catalog.entries.length, omitted: planned.length - items.length, counts: Object.fromEntries(ACTIONS.map(action => [action, items.filter(item => item.action === action).length])), requiresConfirmation: items.filter(item => item.requiresConfirmation).length } };
 }
 
 const WORKFLOW_CHOICES = { parallel: ['assess', 'skip'], goal: ['recommend', 'skip'], verification: ['assess', 'skip'], documentation: ['recommend', 'skip'] };

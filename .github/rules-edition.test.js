@@ -107,6 +107,83 @@ test('rules edition previews the whole workflow and rejects individual installs 
   assert.equal(fs.existsSync(client), false);
 });
 
+test('rules discovery previews one whole package for missing and modified skills', t => {
+  const home = workspace(t);
+  const dir = path.join(home, '规则 edition');
+  const client = path.join(home, "客户端's 空间", '.qoder-cn');
+  const catalogFile = path.join(dir, 'catalog.json');
+  buildRules(root, dir);
+  const run = (script, ...args) => {
+    const result = spawnSync(process.execPath, [path.join(dir, 'scripts', script), ...args], {
+      cwd: home, encoding: 'utf8', timeout: 30000,
+      env: { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client, QODER_SHARE_CATALOG: catalogFile },
+    });
+    if (result.error) throw result.error;
+    return result;
+  };
+  const name = 'skills-router';
+  const normalized = file => file.split(path.sep).join('/');
+  const escapedClient = normalized(client).replace(/'/g, process.platform === 'win32' ? "''" : "'\\''");
+  const preview = result => {
+    assert.match(result.stdout, /NEXT_ACTION: ASK_(?:INSTALL_OR_UPDATE|UPDATE).*规则版.*整套/);
+    assert.doesNotMatch(result.stdout, /pkg-catalog[.]cjs.* install |--force|--apply|逐条询问/);
+    const lines = result.stdout.split(/\r?\n/).filter(line => line.startsWith('node '));
+    assert.equal(lines.length, 1, result.stdout);
+    assert.ok(lines[0].includes(normalized(path.join(dir, 'scripts', 'install-package.cjs'))), lines[0]);
+    assert.ok(lines[0].includes("'" + escapedClient + "'"), lines[0]);
+    assert.match(lines[0], /--client-root .* --dry-run$/);
+  };
+  const search = () => run('pkg-catalog.cjs', 'search', name);
+  const missing = search();
+  assert.equal(missing.status, 0, missing.stderr);
+  preview(missing);
+  const fallback = run('skill-load.cjs', name);
+  assert.equal(fallback.status, 3, fallback.stderr);
+  preview(fallback);
+  const list = run('pkg-catalog.cjs', 'list', '--category', 'skill');
+  assert.equal(list.status, 0, list.stderr);
+  assert.match(list.stdout, /skills-router.*整套/);
+  assert.doesNotMatch(list.stdout, /可安装|可更新/);
+  assert.equal(fs.existsSync(client), false);
+  const hookPrompt = '请使用 safe-text-editing 修改文件';
+  const advisor = spawnSync(process.execPath, [path.join(dir, 'scripts', 'capability-advisor.cjs'), '--client-root', client, '--catalog', catalogFile, '--phase', 'task', '--prompt', hookPrompt, '--json'], {
+    cwd: home, encoding: 'utf8', timeout: 30000,
+    env: { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client },
+  });
+  assert.equal(advisor.status, 0, advisor.stderr);
+  const advice = JSON.parse(advisor.stdout);
+  assert.equal(advice.summary.edition, 'rules');
+  assert.ok(advice.summary.packagePreview.includes("'" + escapedClient + "'"));
+  assert.match(advice.summary.packagePreview, /--dry-run$/);
+  assert.ok(advice.items.some(item => item.action === 'ASK_INSTALL'), JSON.stringify(advice.items));
+  fs.mkdirSync(client, { recursive: true });
+  fs.writeFileSync(path.join(client, 'share-package.json'), JSON.stringify({ catalog: catalogFile }));
+  const hook = spawnSync(process.execPath, [path.join(dir, 'scripts', 'rules-reminder.js')], {
+    cwd: home, encoding: 'utf8', timeout: 30000,
+    env: { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client },
+    input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'rules-edition-hook', request_message_id: 'rules-edition-install', prompt: hookPrompt, cwd: home }),
+  });
+  assert.equal(hook.status, 0, hook.stdout + hook.stderr);
+  const hookContext = JSON.parse(hook.stdout).hookSpecificOutput.additionalContext;
+  assert.match(hookContext, /NEXT_ACTION: ASK_INSTALL_OR_UPDATE.*规则版必须整套安装或更新/);
+  assert.match(hookContext, /install-package[.]cjs.*--dry-run/);
+  assert.doesNotMatch(hookContext, /\(ASK_INSTALL\)|是否安装 safe-text-editing/);
+
+  const local = path.join(client, 'skills', name);
+  fs.cpSync(path.join(dir, 'skills', name), local, { recursive: true });
+  const file = path.join(local, 'SKILL.md');
+  fs.appendFileSync(file, '\nLocal change.\n');
+  for (const result of [search(), run('skill-load.cjs', name), run('pkg-catalog.cjs', 'drift')]) {
+    assert.equal(result.status, 0, result.stderr);
+    preview(result);
+  }
+  assert.match(fs.readFileSync(file, 'utf8'), /Local change/);
+  fs.copyFileSync(path.join(dir, 'skills', name, 'SKILL.md'), file);
+  const current = run('skill-load.cjs', name);
+  assert.equal(current.status, 0, current.stderr);
+  assert.doesNotMatch(current.stdout, /NEXT_ACTION|--dry-run/);
+});
+
 test('a fresh build excludes private files, refuses overwrites and fails closed on invalid source metadata', t => {
   const temp = workspace(t);
   const source = path.join(temp, 'source');

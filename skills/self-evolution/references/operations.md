@@ -117,13 +117,13 @@ node evolution.js commit --id '实际ID' --validation '实际执行的检查及�
 
 ### 改 hooks 时的额外要求
 
-hook 由两部分组成：`~/.qoder/scripts/` 下的脚本 + `settings.json` 的 `hooks` 接线。`settings.json` 在快照白名单内，**脚本目录不在**——所以脚本改动要用 `cp` 手动留备份（建议 `~/.qoder/.backups/<日期>-<tag>/`），并靠版本控制 / 分享包回滚。
+hook 由两部分组成：当前客户端根目录 `scripts/` 下的脚本 + `settings.json` 的 `hooks` 接线。`settings.json` 在快照白名单内，**脚本目录不在**——所以脚本改动要用 `cp` 手动留备份（建议客户端根目录 `.backups/<日期>-<tag>/`），并靠版本控制 / 分享包回滚。
 
 改完必须四件都做，缺一不算生效：
 
 1. 脚本自测跑通：`node <脚本>.test.js` 或 `<脚本> --selftest`（含"该拦必拦 + 不该拦不许拦"的对照）；
-2. **两侧** `settings.json` 都接线且逐条一致（只挂一侧即静默失效）：`node ~/.qoder/scripts/global-config-guard.js --check` 会报接线缺失、两侧不一致、以及**指向不存在的脚本**；
-3. 纳入周检：`node ~/.qoder/scripts/rules-weekly-audit.js --no-fix` 零新增告警；
+2. **两侧** `settings.json` 都接线且逐条一致（只挂一侧即静默失效）：`node scripts/global-config-guard.js --check` 会报接线缺失、两侧不一致、以及**指向不存在的脚本**；
+3. 若当前客户端已安装 `rules-weekly-audit.js`，纳入周检：`node scripts/rules-weekly-audit.js --no-fix` 零新增告警；规则版未必包含此可选维护脚本，先检查入口是否存在；
 4. **新开一次会话**确认真的触发（心跳日志 / 门禁台账有记录）——"接线在"不等于"真的跑过"。
 
 **只加严不放松**：不静默削弱或摘掉既有拦截；确要停用某条 hook，显式说明理由并留回退路径。hook 是 fail-open（非零退出码 / 超时默认放行），别当安全边界。
