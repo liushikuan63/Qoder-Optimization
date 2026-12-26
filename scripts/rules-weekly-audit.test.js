@@ -9,7 +9,7 @@ const { spawnSync } = require('child_process');
 
 const NODE = process.execPath;
 const AUDIT = path.join(__dirname, 'rules-weekly-audit.js');
-const SB = path.join(require('os').tmpdir(), 'q31', 'audit-sandbox');
+const SB = fs.mkdtempSync(path.join(require('os').tmpdir(), 'audit-sandbox-'));
 const H = path.join(SB, '.qoder');
 const C = path.join(SB, '.qoder-cn');
 
@@ -65,8 +65,13 @@ function buildSandbox({ slowMemory = false, staleHeartbeat = false } = {}) {
   }
 }
 
-function audit(extraArgs = []) {
-  const r = spawnSync(NODE, [AUDIT, ...extraArgs], { encoding: 'utf8', env: { ...process.env, HOME: SB, USERPROFILE: SB, HOOK_CRASH_LOG: path.join(SB, 'sandbox-hooks-crash.log') }, timeout: 120000 });
+function audit(extraArgs = [], script = AUDIT) {
+  const env = {
+    ...process.env, HOME: SB, USERPROFILE: SB, QODER_HOME: H, QODER_CN_HOME: C,
+    HOOK_CRASH_LOG: path.join(SB, 'sandbox-hooks-crash.log'),
+  };
+  const r = spawnSync(NODE, [script, ...extraArgs], { encoding: 'utf8', env, timeout: 120000 });
+  if (r.error) throw r.error;
   return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
 }
 
@@ -546,13 +551,14 @@ if (!/证据审计 — tampered\.json 结论 FAIL/.test(r.out)) console.log('   
   const source = fs.readFileSync(AUDIT, 'utf8');
   const mutant = source.replace('  checkEvidenceAudit();\n', '');
   check('V39 变异命中调用点', mutant !== source && !mutant.includes('  checkEvidenceAudit();'));
-  const mutantFile = path.join(__dirname, 'rules-weekly-audit.mutant.tmp.js');
+  const mutantFile = path.join(SB, 'rules-weekly-audit.mutant.js');
+  for (const file of ['client-root.js', 'hook-crash-guard.js']) {
+    fs.copyFileSync(path.join(__dirname, file), path.join(SB, file));
+  }
   fs.writeFileSync(mutantFile, mutant);
-  const mr = spawnSync(NODE, [mutantFile, '--no-fix'], { encoding: 'utf8', env: { ...process.env, HOME: SB, USERPROFILE: SB, HOOK_CRASH_LOG: path.join(SB, 'sandbox-hooks-crash.log') }, timeout: 120000 });
-  const mout = (mr.stdout || '') + (mr.stderr || '');
+  const mr = audit(['--no-fix'], mutantFile);
   check('V39b 变异负对照：摘掉接线后同一篡改报告不再被判红（证明告警确由接线产生）',
-    !/证据审计 —/.test(mout), `exit=${mr.status}`);
-  fs.unlinkSync(mutantFile);
+    mr.code === 0 && !/证据审计 —/.test(mr.out), `exit=${mr.code}`);
 }
 
 buildSandbox();

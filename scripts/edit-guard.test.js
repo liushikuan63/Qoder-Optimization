@@ -11,12 +11,17 @@ const SCRIPT = path.join(__dirname, 'edit-guard.js');
 const NODE = process.execPath;
 // 沙箱**不能建在临时目录下**：守卫会把 /tmp 与 AppData/Local/Temp 下的文件当临时文件跳过，
 // 建在那里等于让所有用例都走「临时跳过」分支（实测踩到，5 条用例假红）。
-const SB = path.join(require('os').homedir(), '.eg-sandbox');
+const SB = fs.mkdtempSync(path.join(require('os').homedir(), '.eg-sandbox-'));
+const tmpDir = path.join(SB, 'temp');
+fs.mkdirSync(tmpDir);
+const env = {
+  ...process.env, HOME: SB, USERPROFILE: SB, QODER_HOME: path.join(SB, '.qoder'),
+  TMPDIR: tmpDir, TEMP: tmpDir, TMP: tmpDir,
+  EDIT_GUARD_MIN_BYTES: '2048', EDIT_GUARD_STATE_DIR: path.join(SB, 'state'),
+  HOOK_CRASH_LOG: path.join(SB, 'crash.log'),
+};
 let fail = 0;
 const check = (l, ok, d) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${l}${d ? ' :: ' + d : ''}`); if (!ok) fail++; };
-
-fs.rmSync(SB, { recursive: true, force: true });
-fs.mkdirSync(SB, { recursive: true });
 
 function mkFile(rel, bytes) {
   const p = path.join(SB, rel);
@@ -29,7 +34,7 @@ function run(payload) {
   const r = spawnSync(NODE, [SCRIPT], {
     input: JSON.stringify(payload),
     encoding: 'utf8', timeout: 20000,
-    env: { ...process.env, EDIT_GUARD_STATE_DIR: path.join(SB, 'state') },
+    env,
   });
   let reason = null;
   try { reason = JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason; } catch (e) {}
@@ -58,9 +63,7 @@ check('git 仓库内（有版本库兜底）→ 静默', !run(W(gitFile)).reason
 const small = mkFile('norepo/tiny.json', 100);
 check('小文件（<2KB）→ 静默', !run(W(small)).reason);
 
-// 真临时目录（必须真的落在 /tmp 或 AppData/Local/Temp 下，才走得到"临时跳过"分支）
-const tmpDir = path.join(require('os').tmpdir(), 'eg-tmp');
-fs.mkdirSync(tmpDir, { recursive: true });
+// 子进程的临时根与普通测试文件分开。
 const tmpFile = path.join(tmpDir, 'scratch.md');
 fs.writeFileSync(tmpFile, 'x'.repeat(8192));
 check('临时路径 → 静默', !run(W(tmpFile)).reason);
@@ -90,7 +93,7 @@ check('Edit 工具不归它管 → 静默', !run({ hook_event_name: 'PreToolUse'
 
 // ── 异常与开关 ──
 {
-  const bad = spawnSync(NODE, [SCRIPT], { input: 'not json', encoding: 'utf8', timeout: 20000, env: { ...process.env, EDIT_GUARD_STATE_DIR: path.join(SB, 'state') } });
+  const bad = spawnSync(NODE, [SCRIPT], { input: 'not json', encoding: 'utf8', timeout: 20000, env });
   check('非法 stdin → fail-open 静默', bad.status === 0 && (bad.stdout || '').trim() === '');
   const cfg = path.join(SB, '.qoder');
   fs.mkdirSync(cfg, { recursive: true });
@@ -98,7 +101,7 @@ check('Edit 工具不归它管 → 静默', !run({ hook_event_name: 'PreToolUse'
   const off = spawnSync(NODE, [SCRIPT], {
     input: JSON.stringify(W(mkFile('norepo/off.json', 8192), 's9')),
     encoding: 'utf8', timeout: 20000,
-    env: { ...process.env, HOME: SB, USERPROFILE: SB, EDIT_GUARD_STATE_DIR: path.join(SB, 'state') },
+    env,
   });
   check('disabled=true → 静默', (off.stdout || '').trim() === '' && off.status === 0);
 }
@@ -111,6 +114,5 @@ check('Edit 工具不归它管 → 静默', !run({ hook_event_name: 'PreToolUse'
 }
 
 fs.rmSync(SB, { recursive: true, force: true });
-fs.rmSync(tmpDir, { recursive: true, force: true });
 console.log(fail === 0 ? '\nALL PASS' : `\n${fail} FAILURE(S)`);
 process.exit(fail === 0 ? 0 : 1);

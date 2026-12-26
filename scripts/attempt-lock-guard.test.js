@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SB = path.join(os.tmpdir(), `attempt-lock-${Date.now()}`);
+const SB = fs.mkdtempSync(path.join(os.tmpdir(), 'attempt-lock-'));
 const STATE = path.join(SB, 'state');
 let fail = 0;
 const check = (label, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ' :: ' + String(detail).replace(/\s+/g, ' ').slice(0, 140) : ''}`); if (!ok) fail++; };
@@ -34,19 +34,21 @@ try {
   fs.writeFileSync(path.join(RSTATE, 'memory-first.json'), JSON.stringify({ [SESS]: { memSeen: true, warned: {} } }));
 } catch (e) {}
 
+const env = {
+  ...process.env, HOME: SB, USERPROFILE: SB, QODER_HOME: path.join(SB, '.qoder'),
+  ATTEMPT_LOCK_STATE_DIR: STATE, ATTEMPT_LOCK_CONFIG: path.join(SB, 'no-such-config.json'),
+  AUTH_LOCK_STATE_DIR: path.join(SB, 'other-state'), AUTH_LOCK_CONFIG: path.join(SB, 'other-config.json'),
+  RISKY_MATCH_STATE_DIR: RSTATE, HOOK_CRASH_LOG: path.join(SB, 'crash.log'),
+};
 const spawn = (script, payload) => {
   const r = spawnSync(process.execPath, [script], {
     input: payload === undefined ? '' : JSON.stringify(payload),
     encoding: 'utf8', timeout: 15000,
-    env: {
-      ...process.env,
-      ATTEMPT_LOCK_STATE_DIR: STATE,
-      ATTEMPT_LOCK_CONFIG: path.join(SB, 'no-such-config.json'),
-      RISKY_MATCH_STATE_DIR: RSTATE,
-    },
+    env,
   });
-  let d = {};
-  try { d = JSON.parse(r.stdout || '{}'); } catch (e) {}
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(script + ' exited ' + r.status + ': ' + r.stderr);
+  const d = JSON.parse(r.stdout || '{}');
   return { code: r.status, blocked: d.decision === 'block', reason: d.reason || '', out: r.stdout || '' };
 };
 const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } });
@@ -86,7 +88,7 @@ reset();
 post('npm run build', FAILOUT); post('npm run build', FAILOUT); post('npm run build', FAILOUT);
 const cleared = spawnSync(process.execPath, [POST_SCRIPT, '--clear', 'ALL'], {
   encoding: 'utf8', timeout: 15000,
-  env: { ...process.env, ATTEMPT_LOCK_STATE_DIR: STATE, ATTEMPT_LOCK_CONFIG: path.join(SB, 'no-such-config.json') },
+  env,
 });
 check('⑧ --clear ALL 之后恢复放行', /cleared/.test(cleared.stdout) && !pre('npm run build').blocked);
 

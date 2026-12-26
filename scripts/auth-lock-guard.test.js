@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SB = path.join(os.tmpdir(), `auth-lock-${Date.now()}`);
+const SB = fs.mkdtempSync(path.join(os.tmpdir(), 'auth-lock-'));
 const STATE = path.join(SB, 'state');
 let fail = 0;
 const check = (label, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ' :: ' + String(detail).replace(/\s+/g, ' ').slice(0, 150) : ''}`); if (!ok) fail++; };
@@ -31,17 +31,21 @@ const SESS = 'algtest';
 // Pre 入口现在先过"记忆优先"门禁；本套件测的是认证计数，所以给这个会话预置"已查过记忆"，
 // 否则首次 execute_sql 会被 memory-first 顶掉——断言只看 blocked 就是假绿。
 try { fs.mkdirSync(RSTATE, { recursive: true }); fs.writeFileSync(path.join(RSTATE, 'memory-first.json'), JSON.stringify({ [SESS]: { memSeen: true, warned: {} } })); } catch (e) {}
+const env = {
+  ...process.env, HOME: SB, USERPROFILE: SB, QODER_HOME: path.join(SB, '.qoder'),
+  AUTH_LOCK_STATE_DIR: STATE, AUTH_LOCK_CONFIG: path.join(SB, 'no-such-config.json'),
+  ATTEMPT_LOCK_STATE_DIR: path.join(SB, 'other-state'), ATTEMPT_LOCK_CONFIG: path.join(SB, 'other-config.json'),
+  RISKY_MATCH_STATE_DIR: RSTATE, HOOK_CRASH_LOG: path.join(SB, 'crash.log'),
+};
 const spawn = (script, payload, extra) => {
   const r = spawnSync(process.execPath, [script, ...(extra || [])], {
     input: payload === undefined ? '' : JSON.stringify(payload),
     encoding: 'utf8', timeout: 15000,
-    env: {
-      ...process.env, AUTH_LOCK_STATE_DIR: STATE, AUTH_LOCK_CONFIG: path.join(SB, 'no-such-config.json'),
-      RISKY_MATCH_STATE_DIR: path.join(SB, 'risky-state'),   // risky-match-guard 自己的台账也隔离到沙箱
-    },
+    env,
   });
-  let d = {};
-  try { d = JSON.parse(r.stdout || '{}'); } catch (e) {}
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(script + ' exited ' + r.status + ': ' + r.stderr);
+  const d = JSON.parse(r.stdout || '{}');
   return { code: r.status, blocked: d.decision === 'block', reason: d.reason || '', out: r.stdout || '' };
 };
 const pre = (payload) => spawn(PRE_SCRIPT, Object.assign({ hook_event_name: 'PreToolUse', session_id: SESS }, payload));
@@ -140,7 +144,7 @@ check('⑱ --clear ALL 解除后可放行（--clear 自身退 0 并回报）', /
 check('⑲ 解除后同一目标 PreToolUse 放行', !pre(dbhub('prod_i')).blocked);
 
 // —— fail-open（守卫崩了不能卡住会话）——
-const garbage = spawnSync(process.execPath, [POST_SCRIPT], { input: 'not json at all {{{', encoding: 'utf8', timeout: 15000, env: { ...process.env, AUTH_LOCK_STATE_DIR: STATE, AUTH_LOCK_CONFIG: path.join(SB, 'none.json') } });
+const garbage = spawnSync(process.execPath, [POST_SCRIPT], { input: 'not json at all {{{', encoding: 'utf8', timeout: 15000, env });
 check('⑳ 垃圾 stdin：退 0、不输出（fail-open，绝不卡会话）', garbage.status === 0 && !garbage.stdout);
 // 合并的代价必须被盯住：risky-match-guard 自己 2026-10-08 那条职责不能被新入口吃掉
 reset();
