@@ -27,7 +27,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createStaticHandler } from '../../scripts/local-static.mjs';
-import { createProfile, removeProfile, closeChrome, terminateChild } from '../../scripts/chrome-profile.mjs';
+import { createProfile, removeProfile, closeChrome, terminateChild, waitForChromePort } from '../../scripts/chrome-profile.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -99,9 +99,8 @@ const STRESS = String.raw`(async (maxChars) => {
 })`;
 
 const profile = createProfile(inProject(profileArg, 'layout-check'));
-const portFile = path.join(profile, 'DevToolsActivePort');
 const [w0, h0] = sizes[0];
-let child, ws, launchError, cleanupPromise, closeBrowser = async () => {};
+let child, ws, cleanupPromise, closeBrowser = async () => {};
 const cleanup = () => {
   if (cleanupPromise) return cleanupPromise;
   cleanupPromise = (async () => {
@@ -151,10 +150,7 @@ try {
   child = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
     `--window-size=${w0},${h0}`, 'about:blank'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
-  child.once('error', error => { launchError = error; });
-  let port = null;
-  for (let i = 0; i < 150 && !port; i++) { await sleep(100); if (launchError) throw launchError; if (child.exitCode !== null) throw new Error('Chrome exited before startup'); try { port = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
-  if (!port) throw new Error('Chrome did not start');
+  const port = await waitForChromePort(profile, child);
   const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   ws = new WebSocket(ver.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });

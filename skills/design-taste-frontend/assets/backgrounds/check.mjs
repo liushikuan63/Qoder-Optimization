@@ -20,7 +20,7 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { createStaticHandler } from '../../scripts/local-static.mjs';
-import { createProfile, removeProfile } from '../../scripts/chrome-profile.mjs';
+import { createProfile, removeProfile, waitForChromePort } from '../../scripts/chrome-profile.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.resolve(HERE, '..', '..');
@@ -82,8 +82,8 @@ const PORT = +opt('port', 5967);
 if (!Number.isInteger(PORT) || PORT < 5965 || PORT > 5969) { console.error('check: --port must be 5965-5969'); process.exit(1); }
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
 const srv = http.createServer(createStaticHandler(SKILL, { mime: MIME }));
-const prof = createProfile(path.resolve(profile)), portFile = path.join(prof, 'DevToolsActivePort');
-let child, ws, launchError, cleaned = false, closeBrowser = async () => {};
+const prof = createProfile(path.resolve(profile));
+let child, ws, cleaned = false, closeBrowser = async () => {};
 const cleanup = () => {
   if (cleaned) return; cleaned = true;
   try { ws?.close(); } catch { /* not connected */ }
@@ -101,10 +101,7 @@ try {
   const executable = findChrome(); if (!executable) throw new Error('no Chrome found (set CHROME_PATH)');
   child = spawn(executable, ['--headless=new', `--user-data-dir=${prof}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=800,900', 'about:blank'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
-  child.once('error', error => { launchError = error; });
-  let port = null;
-  for (let i = 0; i < 150 && !port; i++) { await sleep(100); if (launchError) throw launchError; if (child.exitCode !== null) throw new Error('Chrome exited before startup'); try { port = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
-  if (!port) throw new Error('Chrome did not start');
+  const port = await waitForChromePort(prof, child);
   const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   ws = new WebSocket(ver.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });

@@ -7,11 +7,13 @@ import http from 'node:http';
 import zlib from 'node:zlib';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { CHROME_STARTUP_MS } from './chrome-profile.mjs';
 
 const skill = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const chrome = [process.env.DESIGN_ASSETS_BROWSER, process.env.CHROME_PATH,
   'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => p && fs.existsSync(p));
+const browserTest = { skip: !chrome, timeout: CHROME_STARTUP_MS + 30000 };
 const tools = {
   layout: 'assets/layout/check.mjs', backgrounds: 'assets/backgrounds/check.mjs',
   scenes: 'assets/scenes/_demo/shoot.mjs', posters: 'assets/objects/product-render/make-posters.mjs',
@@ -76,7 +78,7 @@ function kill(pid) {
   try { if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); else process.kill(pid, 'SIGKILL'); } catch { /* exited */ }
 }
 function alive(pid) { try { process.kill(pid, 0); return true; } catch { return false; } }
-async function finish(run, ms = 25000) {
+async function finish(run, ms = CHROME_STARTUP_MS + 15000) {
   let timer;
   try { return await Promise.race([run.done, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('maintenance CLI timed out\n' + run.output())), ms); })]); }
   finally { clearTimeout(timer); }
@@ -127,7 +129,7 @@ function cleanup(f, run) {
 }
 
 for (const kind of Object.keys(tools)) {
-  test(`${kind}: real CLI serves only its root, survives bad URLs, captures and cleans its child profile`, { skip: !chrome, timeout: 40000 }, async t => {
+  test(`${kind}: real CLI serves only its root, survives bad URLs, captures and cleans its child profile`, browserTest, async t => {
     const f = fixture(kind), run = launch(f, kind); t.after(() => cleanup(f, run));
     const endpoint = await address(run); assert.equal(endpoint.address, '127.0.0.1');
     const escape = await request(endpoint.port, '/escape/secret.txt');
@@ -146,7 +148,7 @@ for (const kind of Object.keys(tools)) {
     const result = await finish(run, 10000); assert.notEqual(result.code, 0); assert.match(result.output, /spawn|EACCES|EPERM|ENOENT/i);
     assertPreserved(f, run);
   });
-  test(`${kind}: HTTP 404 is a navigation failure, never a successful screenshot`, { skip: !chrome, timeout: 20000 }, async t => {
+  test(`${kind}: HTTP 404 is a navigation failure, never a successful screenshot`, browserTest, async t => {
     const f = fixture(kind); let endpoint;
     if (kind === 'layout') {
       endpoint = http.createServer((req, res) => { res.writeHead(404); res.end('missing fixture'); });
@@ -157,25 +159,25 @@ for (const kind of Object.keys(tools)) {
       fs.unlinkSync(path.join(f.root, page));
     }
     const run = launch(f, kind); t.after(() => { endpoint?.close(); endpoint?.closeAllConnections(); cleanup(f, run); });
-    const result = await finish(run, 15000); assert.notEqual(result.code, 0, result.output); assert.match(result.output, /HTTP 404/);
+    const result = await finish(run); assert.notEqual(result.code, 0, result.output); assert.match(result.output, /HTTP 404/);
     assert.equal(fs.existsSync(f.shot), false); assertPreserved(f, run);
   });
 }
 
-test('layout: a closed loopback endpoint fails navigation and cleans up', { skip: !chrome, timeout: 30000 }, async t => {
+test('layout: a closed loopback endpoint fails navigation and cleans up', browserTest, async t => {
   const endpoint = http.createServer(); await new Promise(resolve => endpoint.listen(0, '127.0.0.1', resolve));
   const port = endpoint.address().port; await new Promise(resolve => endpoint.close(resolve));
   const f = fixture('layout'); f.args[f.args.indexOf('--url') + 1] = `http://127.0.0.1:${port}/refused`;
   const run = launch(f, 'layout'); t.after(() => cleanup(f, run));
-  const result = await finish(run, 10000); assert.notEqual(result.code, 0); assert.match(result.output, /Navigation failed: net::ERR_(?:CONNECTION_REFUSED|INVALID_HTTP_RESPONSE|EMPTY_RESPONSE)/);
+  const result = await finish(run); assert.notEqual(result.code, 0); assert.match(result.output, /Navigation failed: net::ERR_(?:CONNECTION_REFUSED|INVALID_HTTP_RESPONSE|EMPTY_RESPONSE)/);
   assert.equal(fs.existsSync(f.shot), false); assertPreserved(f, run);
 });
 
-test('scenes: a scene that never announces readiness fails instead of reporting a probe result', { skip: !chrome, timeout: 20000 }, async t => {
+test('scenes: a scene that never announces readiness fails instead of reporting a probe result', browserTest, async t => {
   const f = fixture('scenes');
   put(f.root, 'assets/scenes/fixture/demo.html', '<!doctype html><section data-big-scene="fixture" style="height:600px">Not ready</section>');
   f.args = ['probe', '--only', 'fixture', '--expr', '42', '--profile', f.profile, '--w', '320'];
   const run = launch(f, 'scenes'); t.after(() => cleanup(f, run));
-  const result = await finish(run, 15000); assert.notEqual(result.code, 0, result.output); assert.match(result.output, /Scene readiness timed out/);
+  const result = await finish(run); assert.notEqual(result.code, 0, result.output); assert.match(result.output, /Scene readiness timed out/);
   assertPreserved(f, run);
 });

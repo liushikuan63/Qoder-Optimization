@@ -28,7 +28,7 @@ import http from 'node:http';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createStaticHandler } from '../../../scripts/local-static.mjs';
-import { createProfile, spawnChrome, cleanupChrome } from '../../../scripts/chrome-profile.mjs';
+import { createProfile, spawnChrome, cleanupChrome, waitForChromePort } from '../../../scripts/chrome-profile.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DIR = path.resolve(HERE, '..');                   // assets/scenes
@@ -184,8 +184,7 @@ function findChrome() {
 }
 async function chrome(parent, W, H) {
   const profile = createProfile(parent);
-  const portFile = path.join(profile, 'DevToolsActivePort');
-  let child, ws, launchError, requestClose;
+  let child, ws, requestClose;
   const close = async () => {
     // A Browser.close reply can arrive while Chrome still holds profile files.
     if (child) await cleanupChrome(profile, child, requestClose);
@@ -195,10 +194,7 @@ async function chrome(parent, W, H) {
     child = await spawnChrome(profile, findChrome, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
       '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
       `--window-size=${W},${H}`, 'about:blank'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
-    child.once('error', error => { launchError = error; });
-    let dport = null;
-    for (let i = 0; i < 150 && !dport; i++) { await sleep(100); if (launchError) throw launchError; if (child.exitCode !== null) throw new Error('Chrome exited before startup'); try { dport = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
-    if (!dport) throw new Error('Chrome did not start');
+    const dport = await waitForChromePort(profile, child);
     const ver = await (await fetch(`http://127.0.0.1:${dport}/json/version`)).json();
     ws = new WebSocket(ver.webSocketDebuggerUrl);
     await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });

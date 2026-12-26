@@ -49,7 +49,7 @@
   screen is as tall as consistency.mjs takes it: 1440x900, 1024x768, a tablet upright (820x1180,
   768x1024) and a phone (390x844), so a hero sized to the screen is shot as that device shows it.
 */
-import { createProfile, closeChrome, spawnChrome } from './chrome-profile.mjs';
+import { createProfile, closeChrome, spawnChrome, waitForChromePort } from './chrome-profile.mjs';
 import { createMainDocumentGuard } from './navigation-status.mjs';
 import { createStaticHandler } from './local-static.mjs';
 import fs from 'node:fs';
@@ -310,8 +310,6 @@ async function tilesOf(page, outDir, o) {
 }
 /* ---------------------------------------------------------------- Chrome */
 const profile = createProfile(inProject(profileArg, 'shoot'));
-const portFile = path.join(profile, 'DevToolsActivePort');
-try { fs.rmSync(portFile); } catch { /* none */ }
 const child = await spawnChrome(profile, findChrome, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run',
   '--no-default-browser-check', '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
   `--window-size=${W},${VH}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
@@ -322,9 +320,7 @@ let requestClose = null;
 let browserClosed = false;
 
 try {
-  let port = null;
-  for (let i = 0; i < 150 && !port; i++) { await sleep(100); try { port = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
-  if (!port) throw new Error('Chrome did not start');
+  const port = await waitForChromePort(profile, child);
   const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   const ws = new WebSocket(ver.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });

@@ -32,7 +32,7 @@
   or other product page gets an empty deal (exit 0), so the caller places no effect (house rule: effects fit the trade). --quiet leaves out the focal grounds (meta "focal": true: a sphere,
   a beam, peaks), for slots that carry a big UI window, a screenshot or text.
 */
-import { createProfile, cleanupChrome, spawnChrome } from './chrome-profile.mjs';
+import { createProfile, cleanupChrome, spawnChrome, waitForChromePort } from './chrome-profile.mjs';
 import { createMainDocumentGuard } from './navigation-status.mjs';
 import { createStaticHandler } from './local-static.mjs';
 import fs from 'node:fs';
@@ -418,8 +418,6 @@ async function launch(a) {
   // default Chrome profile folder: --profile, else $TASTE_SKILL_TMP/chrome/<tool>-<pid>, else a fresh folder under the system temp dir
   const defaultProfile = () => process.env.TASTE_SKILL_TMP ? path.join(process.env.TASTE_SKILL_TMP, 'chrome', 'fx-' + process.pid) : path.join(os.tmpdir(), 'taste-skill-fx-' + process.pid);
   const profile = createProfile(a.profile && a.profile !== true ? inProject(a.profile, 'fx') : path.resolve(defaultProfile()));
-  const portFile = path.join(profile, 'DevToolsActivePort');
-  try { fs.rmSync(portFile); } catch (_) { /* none */ }
   const w = +(a.w || 1440), h = +(a.h || 900);
   const args = [
     '--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
@@ -433,13 +431,7 @@ async function launch(a) {
   const close = cdp => cleanupChrome(profile, child, cdp ? () => cdp.send('Browser.close') : null);
   let cdp;
   try {
-    let port = null;
-    for (let i = 0; i < 150 && !port; i++) {
-      if (child.exitCode != null) throw new Error('Chrome exited before DevTools became available');
-      await sleep(100);
-      try { if (fs.existsSync(portFile)) port = parseInt(fs.readFileSync(portFile, 'utf8').split('\n')[0], 10) || null; } catch (_) { /* still being written */ }
-    }
-    if (!port) throw new Error('Chrome did not start (no DevToolsActivePort)');
+    const port = await waitForChromePort(profile, child);
     const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
     const ws = new WebSocket(ver.webSocketDebuggerUrl);
     await new Promise((res, rej) => { ws.addEventListener('open', res, { once: true }); ws.addEventListener('error', rej, { once: true }); });

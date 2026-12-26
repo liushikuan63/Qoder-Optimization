@@ -39,7 +39,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from './build.js';
 import { createStaticHandler } from '../../../scripts/local-static.mjs';
-import { createProfile, removeProfile } from '../../../scripts/chrome-profile.mjs';
+import { createProfile, removeProfile, waitForChromePort } from '../../../scripts/chrome-profile.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');              // assets/objects: ../_print-core resolves
@@ -95,8 +95,7 @@ function findChrome() {
 // default Chrome profile folder: --profile, else $TASTE_SKILL_TMP/chrome/<tool>-<pid>, else a fresh folder under the system temp dir
 const defaultProfile = () => process.env.TASTE_SKILL_TMP ? path.join(process.env.TASTE_SKILL_TMP, 'chrome', 'posters-' + process.pid) : path.join(os.tmpdir(), 'taste-skill-posters-' + process.pid);
 const profile = createProfile(path.resolve(opt('profile', defaultProfile())));
-const portFile = path.join(profile, 'DevToolsActivePort');
-let child, ws, launchError, cleaned = false, closeBrowser = async () => {};
+let child, ws, cleaned = false, closeBrowser = async () => {};
 const cleanup = () => {
   if (cleaned) return; cleaned = true;
   try { ws?.close(); } catch { /* not connected */ }
@@ -111,11 +110,8 @@ let code = 0;
 try {
   child = spawn(findChrome(), ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=900,900', 'about:blank'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
-  child.once('error', error => { launchError = error; });
   console.log(`chrome pid ${child.pid}, port ${port}`);
-  let dp = null;
-  for (let i = 0; i < 150 && !dp; i++) { await sleep(100); if (launchError) throw launchError; if (child.exitCode !== null) throw new Error('Chrome exited before startup'); try { dp = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
-  if (!dp) throw new Error('Chrome did not start');
+  const dp = await waitForChromePort(profile, child);
   const ver = await (await fetch(`http://127.0.0.1:${dp}/json/version`)).json();
   ws = new WebSocket(ver.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });

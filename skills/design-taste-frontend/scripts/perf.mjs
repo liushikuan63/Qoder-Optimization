@@ -26,7 +26,7 @@
   .taste-skill/chrome-perf.
   Exit code 1 when any check FAILs, 2 when the run timed out (partial results are printed).
 */
-import { createProfile, removeProfile, spawnChrome } from './chrome-profile.mjs';
+import { createProfile, removeProfile, spawnChrome, waitForChromePort } from './chrome-profile.mjs';
 import { createStaticHandler } from './local-static.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -368,7 +368,6 @@ const inProject = (p, name) => {
 // default profile folder: --profile, else $TASTE_SKILL_TMP/chrome/perf, else a folder under the system temp dir
 const profileBase = path.resolve(profileArg ? inProject(profileArg, 'perf') : (process.env.TASTE_SKILL_TMP ? path.join(process.env.TASTE_SKILL_TMP, 'chrome', 'perf') : path.join(os.tmpdir(), 'taste-skill-perf')));
 const profile = createProfile(profileBase);
-const portFile = path.join(profile, 'DevToolsActivePort');
 const loadBefore = await hostLoad();
 const child = await spawnChrome(profile, findChrome, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
   '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1440,900', 'about:blank'], { stdio: 'ignore', windowsHide: true });
@@ -378,9 +377,7 @@ const kill = () => { if (child.exitCode != null) return; try { execFileSync('tas
 const guard = setTimeout(() => { console.error('perf: timed out'); kill(); const f = report(true); process.exit(f ? 1 : 2); }, 150000 * widths.length * (RUNS + 1));
 let loadAfter = loadBefore;
 try {
-  let port = null;
-  for (let i = 0; i < 150 && !port; i++) { await sleep(100); try { port = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
-  if (!port) throw new Error('Chrome did not start');
+  const port = await waitForChromePort(profile, child);
   const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   const ws = new WebSocket(ver.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });

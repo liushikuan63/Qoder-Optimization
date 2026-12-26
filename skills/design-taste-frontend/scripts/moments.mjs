@@ -50,7 +50,7 @@
   state so load and enter moments are caught fresh. Files: <out>/<id>-<w>-<state>.png and a contact
   sheet <out>/index.html. Chrome is closed by its own PID.
 */
-import { createProfile, closeChrome, spawnChrome } from './chrome-profile.mjs';
+import { createProfile, closeChrome, spawnChrome, waitForChromePort } from './chrome-profile.mjs';
 import { createStaticHandler } from './local-static.mjs';
 import { createMainDocumentGuard } from './navigation-status.mjs';
 import fs from 'node:fs';
@@ -342,8 +342,6 @@ async function cmdShoot(a) {
   fs.mkdirSync(out, { recursive: true });
   const srv = await server(port);
   const profile = createProfile(profileBase);
-  const portFile = path.join(profile, 'DevToolsActivePort');
-  try { fs.rmSync(portFile); } catch { /* none */ }
   const W0 = widths[0], H0 = W0 < 600 ? 844 : 900;
   const child = await spawnChrome(profile, findChrome, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
@@ -354,9 +352,7 @@ async function cmdShoot(a) {
   let browserClosed = false;
   const report = [];
   try {
-    let dport = null;
-    for (let i = 0; i < 150 && !dport; i++) { await sleep(100); try { dport = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
-    if (!dport) throw new Error('Chrome did not start');
+    const dport = await waitForChromePort(profile, child);
     const ver = await (await fetch(`http://127.0.0.1:${dport}/json/version`)).json();
     const ws = new WebSocket(ver.webSocketDebuggerUrl);
     await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });
