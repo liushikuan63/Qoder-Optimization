@@ -236,6 +236,41 @@ test('context-governor core', async (t) => {
     assert.equal(fs.readdirSync(path.join(c.dataDir, 'reports')).length, 1);
   });
 
+  for (const input of [0, undefined]) {
+    await t.test('ratio-only usage with ' + (input === 0 ? 'zero' : 'missing') + ' input stays unmeasured in reports and ledgers', () => {
+      const c = makeCase();
+      const ratio = input === 0 ? 0.71 : 0;
+      const row = {
+        sessionId: c.parsed.sessionId,
+        usage: { input_tokens: input, context_usage_ratio: ratio, output_tokens: 4 },
+        compactMetadata: { postTokens: 23 },
+      };
+      fs.appendFileSync(c.transcriptPath, JSON.stringify(row) + '\n');
+      const participants = writeJson(c, 'participants.json', [c.transcriptPath]);
+      const result = gov.cmdReport({ transcript: c.transcriptPath, participants, dataDir: c.dataDir });
+      assert.equal(result.code, 0, JSON.stringify(result));
+      const { report } = result;
+      assert.equal(report.P, null);
+      assert.equal(report.U, ratio);
+      assert.equal(report.usageBasis, 'ratio-only');
+      assert.equal(report.usage.inputTokens, null);
+      assert.equal(report.cost.inputFreshTokens, null);
+      assert.equal(report.participants[0].measured, false);
+      assert.equal(report.participantsTotal.P, null);
+      assert.equal(report.participantsTotal.outputTokens, 4);
+      assert.equal(report.flags.includes('measured_usage'), false);
+      assert.equal(report.flags.includes('candidate_estimate_within_input'), false);
+      assert.equal(report.C, report.CUncapped);
+      const ledger = new DatabaseSync(path.join(c.dataDir, 'ledgers', 'fixture-session.db'), { readOnly: true });
+      try {
+        const stored = ledger.prepare('SELECT input_tokens, usage_basis, usage_ratio, measured, compact_count FROM snapshots').get();
+        assert.deepEqual({ ...stored }, { input_tokens: null, usage_basis: 'ratio-only', usage_ratio: ratio, measured: 0, compact_count: c.parsed.compacts.length + 1 });
+      } finally {
+        ledger.close();
+      }
+    });
+  }
+
   await t.test('readTranscript rejects malformed UTF-8 without retaining replacement text and accepts JSON null', () => {
     const dir = path.join(ROOT, 'transcript-decoding');
     fs.mkdirSync(dir, { recursive: true });
@@ -268,7 +303,7 @@ test('context-governor core', async (t) => {
     assert.equal(result.snapshot.protected.reasons['f-2'], undefined);
     const candidate = result.snapshot.candidates.find((item) => item.startUuid === 'u-first' && item.endUuid === 'f-15');
     assert.ok(candidate, JSON.stringify(result.snapshot.candidates));
-    assert.equal(candidate.rangeHash.length, 64);
+    assert.equal(candidate.rangeHash, sha256(c.parsed.buffer.subarray(candidate.startOffset, candidate.endOffset)));
     assert.ok(candidate.tokens > 8000);
     assert.equal(candidate.eligible, true);
   });

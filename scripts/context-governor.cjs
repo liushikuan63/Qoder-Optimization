@@ -919,16 +919,16 @@ function parseContentBlocks(message) {
 }
 
 function extractUsage(obj, msg) {
-  const usage = (obj && obj.usage) || (msg && msg.usage);
-  if (!usage || typeof usage !== 'object') return null;
+  const usage = obj?.usage || msg?.usage || {};
   const inputTokens = firstNumber(usage.input_tokens, usage.prompt_tokens);
-  if (inputTokens === null) return null;
+  const ratio = firstNumber(usage.context_usage_ratio, obj?.context_usage_ratio, msg?.context_usage_ratio);
+  if (inputTokens === null && ratio === null) return null;
   return {
     inputTokens,
     cacheReadTokens: firstNumber(usage.cache_read_input_tokens, usage.cached_tokens, usage.cache_read_tokens) || 0,
     cacheWriteTokens: firstNumber(usage.cache_creation_input_tokens, usage.cache_write_tokens) || 0,
     outputTokens: firstNumber(usage.output_tokens, usage.completion_tokens) || 0,
-    ratio: firstNumber(usage.context_usage_ratio, obj && obj.context_usage_ratio, msg && msg.context_usage_ratio),
+    ratio,
     window: firstNumber(usage.context_window, usage.window, obj && obj.context_window, msg && msg.context_window),
     model: (obj && obj.model) || (msg && msg.model) || null,
   };
@@ -1191,12 +1191,18 @@ function inferWindow(latest, windowHint) {
   return { tokens: FALLBACK_WINDOW, source: 'fallback' };
 }
 
+// Some hosts omit input_tokens or always send 0. Keep their reported ratio, including 0.
+function usageMetrics(latest, windowHint) {
+  const window = inferWindow(latest, windowHint);
+  const P = latest?.inputTokens > 0 ? latest.inputTokens : null;
+  const U = latest?.ratio ?? (P === null ? null : P / window.tokens);
+  const usageBasis = P !== null ? 'tokens' : U !== null ? 'ratio-only' : 'unknown';
+  return { window, P, U, usageBasis };
+}
+
 function buildSnapshot(parsed, pins = [], options = {}) {
   const latest = parsed.usages.length ? parsed.usages[parsed.usages.length - 1] : null;
-  const first = parsed.usages.length ? parsed.usages[0] : null;
-  const window = inferWindow(latest, options.window);
-  const P = latest ? latest.inputTokens : null;
-  const U = latest && latest.ratio !== null ? latest.ratio : (P ? P / window.tokens : null);
+  const { window, P, U, usageBasis } = usageMetrics(latest, options.window);
   const protection = buildProtection(parsed, pins);
   const threshold = Math.max(8000, Math.ceil(window.tokens * 0.02));
   const candidates = [];
@@ -1209,7 +1215,7 @@ function buildSnapshot(parsed, pins = [], options = {}) {
     const tokens = lineTokenTotal(parsed, startIndex, endIndex);
     const firstLine = parsed.lines[startIndex];
     const lastLine = parsed.lines[endIndex];
-    const rangeHash = sha256(parsed.lines.slice(startIndex, endIndex + 1).map((line) => line.raw).reduce((acc, raw) => Buffer.concat([acc, raw, Buffer.from('\n')]), Buffer.alloc(0)).subarray(0, -1));
+    const rangeHash = sha256(parsed.buffer.subarray(firstLine.start, lastLine.end));
     candidates.push({
       id: 'cand-' + sha256Text(`${parsed.sessionId}:${startIndex}:${endIndex}:${rangeHash}`).slice(0, 12),
       startUuid: firstLine.uuid,
@@ -1255,8 +1261,10 @@ function buildSnapshot(parsed, pins = [], options = {}) {
     window,
     P,
     U,
-    B: first ? first.inputTokens : null,
+    usageBasis,
+    B: usageMetrics(parsed.usages[0]).P,
     F: { tokens: protectedTokens, source: 'estimated' },
+    compactCount: parsed.compacts.length,
     compact: compact ? {
       preTokens: firstNumber(compact.preTokens),
       postTokens: firstNumber(compact.postTokens),
@@ -1326,7 +1334,7 @@ function readParticipantSnapshots(manifestPath, window) {
       outputTokens: snapshot.usage ? snapshot.usage.outputTokens : null,
       cacheReadTokens: snapshot.usage ? snapshot.usage.cacheReadTokens : null,
       messages: snapshot.messages,
-      measured: Boolean(snapshot.usage),
+      measured: snapshot.P !== null,
     });
   }
   return { participants };
@@ -1354,17 +1362,17 @@ function insertSnapshot(db, snapshot) {
       snapshot.sessionId,
       nowIso(),
       String(Date.now()),
-      'input_tokens_includes_cache',
+      snapshot.usageBasis === 'tokens' ? 'input_tokens_includes_cache' : snapshot.usageBasis,
       snapshot.P,
       snapshot.usage ? snapshot.usage.cacheReadTokens : null,
       snapshot.usage ? snapshot.usage.cacheWriteTokens : null,
       snapshot.usage ? snapshot.usage.outputTokens : null,
       snapshot.U,
       snapshot.compact ? snapshot.compact.postTokens : null,
-      snapshot.compact ? 1 : 0,
+      snapshot.compactCount,
       snapshot.transcriptBytes,
       snapshot.transcriptPath,
-      snapshot.usage ? 1 : 0,
+      snapshot.P === null ? 0 : 1,
     );
 }
 
@@ -1825,7 +1833,7 @@ function cmdReport(args) {
   }
   const participantsTotal = participants.reduce((total, item) => {
     if (!item.error) {
-      total.P += item.P || 0;
+      total.P = total.P === null || !item.measured ? null : total.P + item.P;
       total.outputTokens += item.outputTokens || 0;
       total.cacheReadTokens += item.cacheReadTokens || 0;
       total.messages += item.messages || 0;
@@ -1852,12 +1860,14 @@ function cmdReport(args) {
     cwd: parsed.cwd,
     model: snapshot.model,
     usage: snapshot.usage,
+    usageBasis: snapshot.usageBasis,
     window: snapshot.window,
     P: snapshot.P,
     U: snapshot.U,
     B: snapshot.B,
     F: snapshot.F,
     compact: snapshot.compact,
+    compactCount: snapshot.compactCount,
     cacheRatio: snapshot.cacheRatio,
     messages: snapshot.messages,
     protected: snapshot.protected,
@@ -1877,9 +1887,10 @@ function cmdReport(args) {
     participants,
     participantsTotal,
     flags: [
-      'measured_usage',
+      snapshot.P !== null ? 'measured_usage' : snapshot.usageBasis,
       snapshot.window.source === 'inferred' ? 'estimated_window' : 'window_' + snapshot.window.source,
-      snapshot.Capped ? 'candidate_estimate_capped_to_measured_input' : 'candidate_estimate_within_input',
+      snapshot.P === null ? 'candidate_estimate_without_measured_input'
+        : snapshot.Capped ? 'candidate_estimate_capped_to_measured_input' : 'candidate_estimate_within_input',
       'logical_backup_only',
       'physical_savings_not_observed',
     ],
@@ -2826,6 +2837,7 @@ module.exports = {
   canonicalJson,
   integrityOf,
   extractUsage,
+  usageMetrics,
   readTranscript,
   buildSnapshot,
   buildProtection,

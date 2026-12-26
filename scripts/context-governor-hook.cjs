@@ -3,6 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { createHash } = require('node:crypto');
 const gov = require('./context-governor.cjs');
 
 const DEFAULT_DATA_DIR = gov.DEFAULT_DATA_DIR;
@@ -12,7 +13,6 @@ const PRESSURE_RATIO = 0.75;
 const EMERGENCY_RATIO = 0.88;
 const SENTINEL_BYTES = 64;
 const SCAN_CHUNK_BYTES = 64 * 1024;
-const FALLBACK_WINDOW = 200000;
 
 function dataDir() {
   return path.resolve(process.env.CONTEXT_GOVERNOR_DATA || DEFAULT_DATA_DIR);
@@ -92,111 +92,91 @@ function sentinelAt(fd, position, length) {
   const start = Math.max(0, position - length);
   const buf = Buffer.alloc(position - start);
   const read = fs.readSync(fd, buf, 0, buf.length, start);
-  return buf.subarray(0, read).toString('hex');
+  if (read !== buf.length) throw new Error('transcript changed during read');
+  // The offset anchor can contain a user's message. Never persist its reversible bytes.
+  return createHash('sha256').update(buf).digest('hex');
 }
 
 function scanUsages(fd, start, end) {
-  const usages = [];
-  let tail = Buffer.alloc(0);
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let lastUsage = null;
+  let parts = [];
+  let nextOffset = start;
   let pos = start;
   while (pos < end) {
     const len = Math.min(SCAN_CHUNK_BYTES, end - pos);
     const buf = Buffer.alloc(len);
     const read = fs.readSync(fd, buf, 0, len, pos);
-    if (!read) break;
-    pos += read;
-    const chunk = tail.length ? Buffer.concat([tail, buf.subarray(0, read)]) : buf.subarray(0, read);
+    if (!read) throw new Error('transcript changed during read');
+    const chunk = buf.subarray(0, read);
     let lineStart = 0;
     let nl;
     while ((nl = chunk.indexOf(0x0a, lineStart)) !== -1) {
-      const text = chunk.subarray(lineStart, nl).toString('utf8').replace(/\r$/, '');
-      if (text.trim()) {
-        let obj = null;
-        try {
-          obj = JSON.parse(text);
-        } catch (err) {
-          obj = null;
-        }
-        if (obj && typeof obj === 'object') {
-          const msg = obj.message && typeof obj.message === 'object' ? obj.message : obj;
-          const usage = gov.extractUsage(obj, msg);
-          if (usage) usages.push(usage);
-        }
-      }
+      const piece = chunk.subarray(lineStart, nl);
+      const raw = parts.length ? Buffer.concat([...parts, piece]) : piece;
+      parts = [];
       lineStart = nl + 1;
+      nextOffset = pos + lineStart;
+      let obj;
+      try { obj = JSON.parse(decoder.decode(raw)); }
+      catch { continue; }
+      const usage = gov.extractUsage(obj, obj?.message);
+      if (usage) {
+        const { inputTokens, ratio, window } = usage;
+        lastUsage = { inputTokens, ratio, window };
+      }
     }
-    tail = chunk.subarray(lineStart);
+    if (lineStart < read) parts.push(chunk.subarray(lineStart));
+    pos += read;
   }
-  return { usages, nextOffset: end - tail.length };
+  return { lastUsage, nextOffset };
 }
 
 function snapshotFor(event, state) {
   const transcript = transcriptOf(event);
   if (!transcript) return null;
   const abs = path.resolve(transcript);
-  let stat;
-  try {
-    stat = fs.statSync(abs);
-  } catch (err) {
-    return null;
-  }
   let fd;
   try {
     fd = fs.openSync(abs, 'r');
-    let cache = state.snapshotCache && state.snapshotCache.path === abs ? state.snapshotCache : null;
-    let offset = cache ? Number(cache.offset) || 0 : 0;
-    let lastUsage = cache ? cache.lastUsage : null;
-    let fullScan = false;
-    if (cache && stat.size >= offset && offset > 0) {
-      const sentinel = sentinelAt(fd, offset, SENTINEL_BYTES);
-      if (sentinel !== (cache.sentinel || '')) {
-        cache = null;
-      }
-    }
-    if (!cache || stat.size < offset || offset === 0) {
-      fullScan = true;
-      offset = 0;
-      lastUsage = null;
-    }
-    let nextOffset = offset;
-    let scanBytes = 0;
-    if (stat.size > offset) {
-      const scanned = scanUsages(fd, offset, stat.size);
-      scanBytes = stat.size - offset;
-      if (scanned.usages.length) lastUsage = scanned.usages[scanned.usages.length - 1];
-      nextOffset = scanned.nextOffset;
-    }
-    const hasTokens = Boolean(lastUsage) && Number.isFinite(lastUsage.inputTokens) && lastUsage.inputTokens > 0;
-    const hasRatio = Boolean(lastUsage) && Number.isFinite(lastUsage.ratio);
-    const usageBasis = !lastUsage ? 'unknown' : (hasTokens ? 'tokens' : (hasRatio ? 'ratio-only' : 'unknown'));
-    const U = lastUsage
-      ? (hasRatio
-        ? lastUsage.ratio
-        : (hasTokens
-          ? lastUsage.inputTokens / (Number.isFinite(lastUsage.window) && lastUsage.window > 0 ? lastUsage.window : FALLBACK_WINDOW)
-          : null))
-      : null;
-    const P = hasTokens ? lastUsage.inputTokens : null;
+  } catch {
+    return null;
+  }
+  try {
+    const stat = fs.fstatSync(fd, { bigint: true });
+    if (!stat.isFile()) return null;
+    const size = Number(stat.size);
+    const fileId = String(stat.dev) + ':' + stat.ino;
+    const mtime = String(stat.mtimeNs);
+    const cache = state.snapshotCache;
+    // A rewrite can change the usage record while leaving the final line identical.
+    const incremental = cache?.path === abs && cache.fileId === fileId
+      && Number.isSafeInteger(cache.offset) && cache.offset > 0 && cache.offset <= cache.size
+      && (size > cache.size || (size === cache.size && mtime === cache.mtime))
+      && sentinelAt(fd, cache.offset, SENTINEL_BYTES) === cache.sentinel;
+    const offset = incremental ? cache.offset : 0;
+    const scanned = scanUsages(fd, offset, size);
+    const lastUsage = scanned.lastUsage ?? (incremental ? cache.lastUsage : null);
+    const metrics = gov.usageMetrics(lastUsage);
+    const sentinel = sentinelAt(fd, scanned.nextOffset, SENTINEL_BYTES);
+    const after = fs.fstatSync(fd, { bigint: true });
+    if (after.size !== stat.size || after.mtimeNs !== stat.mtimeNs) return null;
     state.snapshotCache = {
       path: abs,
-      size: stat.size,
-      offset: nextOffset,
-      sentinel: sentinelAt(fd, nextOffset, SENTINEL_BYTES),
-      lastUsage: lastUsage || null,
-      usageBasis,
+      fileId,
+      mtime,
+      size,
+      offset: scanned.nextOffset,
+      sentinel,
+      lastUsage,
+      usageBasis: metrics.usageBasis,
       updatedAt: new Date().toISOString(),
     };
-    state.lastScanBytes = scanBytes;
-    state.lastScanFull = fullScan;
-    return { U, P, usageBasis };
+    state.lastScanBytes = size - offset;
+    state.lastScanFull = !incremental;
+    return metrics;
   } finally {
-    if (fd !== undefined) {
-      try {
-        fs.closeSync(fd);
-      } catch (err) {
-        // fail-open: closing a read handle must never break the hook
-      }
-    }
+    fs.closeSync(fd);
   }
 }
 
@@ -218,7 +198,7 @@ function decideUserPrompt(event) {
   const state = readState(sessionId);
   state.turnsSinceInject = Number.isFinite(state.turnsSinceInject) ? state.turnsSinceInject + 1 : 1;
   const snapshot = snapshotFor(event, state);
-  if (snapshot) state.usageBasis = snapshot.usageBasis;
+  state.usageBasis = snapshot?.usageBasis ?? 'unknown';
   if (!snapshot || snapshot.U === null || snapshot.U < SOFT_RATIO) {
     writeState(sessionId, state);
     return { status: 'below-threshold' };
@@ -256,7 +236,7 @@ function main(argv = process.argv.slice(2)) {
       state.lastPreCompactAt = new Date().toISOString();
       state.lastKnownInputTokens = snapshot ? snapshot.P : null;
       state.lastKnownRatio = snapshot ? snapshot.U : null;
-      if (snapshot) state.usageBasis = snapshot.usageBasis;
+      state.usageBasis = snapshot?.usageBasis ?? 'unknown';
       writeState(sessionId, state);
       return 0;
     }

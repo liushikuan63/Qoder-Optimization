@@ -12,21 +12,25 @@ description: 实验性上下文治理：用量报告、逻辑折叠回执与压�
 ## 1. 安装（opt-in，脚本不会自动装）
 
 ```bash
-node scripts/install-package.cjs --yes --install script:context-governor.cjs --install script:context-governor-hook.cjs
+node scripts/install-package.cjs --dry-run --install script:context-governor-hook.cjs
 ```
 
-不带 `--yes` 先预演。命令条目本身不携带脚本依赖，两个脚本必须像上面这样显式选择。
+核对计划后把 `--dry-run` 换成 `--yes`。选 hook 时安装器会解析主脚本、接续脚本等依赖。只用 CLI 时选 `--install script:context-governor.cjs`。斜杠命令条目 `command:context-governor` 可单独选择。
 
 ## 2. CLI 用法
 
 ```bash
 node scripts/context-governor.cjs report --transcript <会话.jsonl> --json
-node scripts/context-governor.cjs fold --summary <摘要.md> --dry-run
-node scripts/context-governor.cjs show --range <句柄>
+node scripts/context-governor.cjs snapshot --transcript <会话.jsonl> --json
+node scripts/context-governor.cjs fold --summary <摘要.json> --transcript <会话.jsonl> --dry-run
+node scripts/context-governor.cjs show --id <fold-句柄>
+node scripts/context-governor.cjs show --range <seg-句柄>
 node scripts/context-governor.cjs search --query "<关键词>" --session <会话id>
 ```
 
-`--dry-run` 只校验不落账；确认后再去掉它提交回执。`show --full` 需要 `--ack-cost`（取回原文本身要花上下文）。数据目录优先级：`--data-dir <目录>` > `CONTEXT_GOVERNOR_DATA` > 默认（Windows 且存在 D: 盘用 `D:/qoder-data/context-governor`，否则 `~/.qoder/context-governor`）。
+默认读取 `~/.qoder` 或 `~/.qoder-cn` 下 `projects`、`logs/sessions` 里的会话。折叠摘要使用 schema 1 JSON，填写 `sessionId`、`taskId`、`goal`、`scope`、`state`、`sourceRange`、`evidence`、`handles`、`constraints`、`next` 和 `purpose`。`scope.mode` 说明范围，`scope.authorityRef` 指向当前会话的用户消息 UUID，`sourceRange` 可取快照候选的起止 UUID、字节偏移和 `rangeHash`。`evidence` 和 `handles` 为非空数组，`constraints`、`next` 为数组，`purpose.executor` 为 `logical`。
+
+`fold --dry-run` 只校验，确认后再去掉该选项提交回执。`show --full` 需要 `--ack-cost`。数据目录优先级为 `--data-dir <目录>` > `CONTEXT_GOVERNOR_DATA` > 默认（Windows 且存在 D: 盘用 `D:/qoder-data/context-governor`，否则 `~/.qoder/context-governor`）。
 
 ## 3. hook 接线（默认不接，须用户明确批准）
 
@@ -39,7 +43,7 @@ node scripts/context-governor.cjs search --query "<关键词>" --session <会话
 | `SessionStart` | 有 `pendingRestore` 时发**一条** ≤300 字恢复指针并清标志 | 是（仅一次） |
 | `UserPromptSubmit` | 开关打开且使用率 ≥65% 时提示 | 默认否 |
 
-安装器**不会**替你接这个 hook（它只接 `rules-reminder.js`）。要接线：先 `node scripts/backup-file.js <客户端>/settings.json` 备份，再在 `hooks` 里为上述四个事件各加一组，命令形如 `hooks/hooks.example.json` 里的写法：
+这个可选 hook 需要手动接线。先用 `node scripts/backup-file.js <客户端>/settings.json` 备份，再按 `hooks/hooks.example.json` 的写法，在 `hooks` 里为上述四个事件各加一组。
 
 ```text
 <node> "<客户端目录>/scripts/context-governor-hook.cjs"
@@ -69,6 +73,6 @@ echo '{"hook_event_name":"UserPromptSubmit","session_id":"probe","transcript_pat
 
 1. 只关注入：`CONTEXT_GOVERNOR_INJECT=0`，或删掉数据目录 `config.json` 里的 `inject`。
 2. 摘掉接线：从 `settings.json` 删除第 3 步加的四个事件组（或用备份还原），其余 hook 不动。
-3. 彻底移除：删掉已安装的两个脚本与数据目录；账本删除前先确认没有要追回的句柄。
+3. 彻底移除前检查依赖与账本。先保留需追回的句柄与原始会话，核对其他命令、hook 使用的共享脚本，再按需移除独占脚本和数据。
 
 相关：`README-安装说明.md` 的实验性工具节、`scripts/context-governor.test.js` 与 `scripts/context-governor-hook.test.js`（判据与负对照都在里面）。

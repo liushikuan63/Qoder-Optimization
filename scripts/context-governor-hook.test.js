@@ -308,6 +308,63 @@ test('context-governor hook', async (t) => {
     assert.equal(state.snapshotCache.usageBasis, 'ratio-only');
   });
 
+  await t.test('usage without a token count supports injection and a missing transcript clears the basis', () => {
+    const dir = path.join(ROOT, 'no-token-count');
+    const dataDir = path.join(dir, 'data');
+    const session_id = 'hook-no-tokens';
+    const transcript = makeTranscript(dir, session_id, 0.4);
+    fs.appendFileSync(transcript, JSON.stringify({ message: { usage: { context_usage_ratio: 0.89 } } }) + '\n');
+    const result = run({ hook_event_name: 'UserPromptSubmit', session_id, transcript_path: transcript }, dataDir, { CONTEXT_GOVERNOR_INJECT: '1' });
+    assert.match(result.stdout, /89%/);
+    run({ hook_event_name: 'PreCompact', session_id }, dataDir);
+    const state = JSON.parse(fs.readFileSync(path.join(dataDir, 'hook-state', session_id + '.json'), 'utf8'));
+    assert.equal(state.usageBasis, 'unknown');
+    assert.equal(state.lastKnownRatio, null);
+    assert.equal(state.lastKnownInputTokens, null);
+  });
+
+  await t.test('same-size rewrite with identical trailing bytes invalidates a cached low ratio', () => {
+    const dir = path.join(ROOT, 'same-size');
+    const dataDir = path.join(dir, 'data');
+    const session_id = 'hook-same-size';
+    const transcript = makeTranscript(dir, session_id, 0.4);
+    const event = { hook_event_name: 'UserPromptSubmit', session_id, transcript_path: transcript };
+    const env = { CONTEXT_GOVERNOR_INJECT: '1' };
+    assert.equal(run(event, dataDir, env).stdout, '');
+    const original = fs.readFileSync(transcript, 'utf8');
+    fs.writeFileSync(transcript, original.replace('0.4', '0.9'));
+    fs.utimesSync(transcript, new Date(0), new Date(0));
+    assert.match(run(event, dataDir, env).stdout, /90%/);
+  });
+
+  await t.test('incremental cache retains numeric usage without transcript fragments or model text', () => {
+    const dir = path.join(ROOT, 'cache-content');
+    const dataDir = path.join(dir, 'data');
+    const session_id = 'hook-cache-content';
+    const transcript = makeTranscript(dir, session_id, 0.4);
+    const row = { model: 'fixture-model-text', usage: { input_tokens: 2500 }, text: 'fixture-end-text' };
+    fs.appendFileSync(transcript, JSON.stringify(row) + '\n');
+    run({ hook_event_name: 'PreCompact', session_id, transcript_path: transcript }, dataDir);
+    const raw = fs.readFileSync(path.join(dataDir, 'hook-state', session_id + '.json'), 'utf8');
+    assert.equal(JSON.parse(raw).snapshotCache.lastUsage.inputTokens, 2500);
+    assert.equal(raw.includes(Buffer.from(row.text).toString('hex')), false);
+    assert.equal(raw.includes(row.model), false);
+  });
+
+  await t.test('UTF-8 input spanning chunks preserves BOM and rejects malformed later usage', () => {
+    const dir = path.join(ROOT, 'multichunk');
+    const dataDir = path.join(dir, 'data');
+    const session_id = 'hook-multichunk';
+    const transcript = path.join(dir, 'usage.jsonl');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(transcript, Buffer.concat([
+      Buffer.from('\uFEFF' + usageLine(session_id, 0.73, 50000, '汉'.repeat(70000)) + '\n'),
+      Buffer.from('{"note":"'), Buffer.from([0xff]), Buffer.from('","usage":{"context_usage_ratio":0.92}}\n'),
+    ]));
+    const event = { hook_event_name: 'UserPromptSubmit', session_id, transcript_path: transcript };
+    assert.match(run(event, dataDir, { CONTEXT_GOVERNOR_INJECT: '1' }).stdout, /73%/);
+  });
+
   await t.test('missing usage records report unknown basis', () => {
     const dir = path.join(ROOT, 'unknown-basis');
     const dataDir = path.join(dir, 'data');
