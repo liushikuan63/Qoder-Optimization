@@ -16,31 +16,33 @@
 ```js
 const f = document.createElement('iframe');
 f.id = 'probe-short';
-f.src = location.pathname; // 同源真实路由
+f.src = location.href; // 保留 SPA 的查询参数和 hash 路由
 f.style.cssText = 'position:fixed;left:0;top:0;width:1366px;height:768px;'
   + 'transform:scale(0.42);transform-origin:0 0;z-index:99999;border:0;';
+const loaded = new Promise(resolve => { f.onload = resolve; });
 document.body.appendChild(f);
-await new Promise(r => { f.onload = r; });
+await loaded;
 await new Promise(r => setTimeout(r, 3500)); // 等数据/图表渲染
 const d = f.contentDocument, w = f.contentWindow;
-const main = d.querySelector('main') || d.body;
 const region = d.querySelector('.ant-table-body, [class*=scroll]'); // 独立滚动区按现场选
 const measure = {
-  viewport: { width: 1366, height: 768 },
+  viewport: { width: w.innerWidth, height: w.innerHeight },
   page: { scrollWidth: d.documentElement.scrollWidth, clientWidth: d.documentElement.clientWidth,
           scrollHeight: d.documentElement.scrollHeight, clientHeight: d.documentElement.clientHeight },
   region: region ? { selector: region.className, scrollable: region.scrollHeight > region.clientHeight + 1,
           scrollHeight: region.scrollHeight, clientHeight: region.clientHeight } : null,
   legitOverflow: null, // 合法溢出必须写原因，见下
   keyControls: [...d.querySelectorAll('button[type=submit], .ant-btn-primary, input[placeholder]')]
-    .slice(0, 6).map(el => { const r = el.getBoundingClientRect();
-      return { name: el.textContent.trim() || el.placeholder || el.className, top: r.top, bottom: r.bottom }; }),
+    .map(el => { const r = el.getBoundingClientRect();
+      return { name: el.textContent.trim() || el.placeholder || el.className,
+        top: r.top, bottom: r.bottom, width: r.width,
+        visible: el.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) }; }),
 };
 console.log(JSON.stringify(measure)); // 导出喂 assert-shortscreen.cjs
 f.remove();
 ```
 
-注意：整页是否可滚要看**真实滚动容器**（如 `main.ant-layout-content`），不是只看 `document`；容器可滚而 document 不可滚时，把容器测量填进 `page`。
+按验收清单选择本状态的所有首屏关键控件，确认数量和名称。视口与页面宽高必须为正数，关键控件必须有正高度。旧记录缺少 `visible` 和 `width` 时只能核对垂直位置。整页是否可滚要看**真实滚动容器**（如 `main.ant-layout-content`），容器可滚而 document 不可滚时，把容器测量填进 `page`。
 
 ## 二、断言（每条都要能失败）
 
@@ -54,7 +56,7 @@ f.remove();
 8. **双滚动条缺陷**：存在独立滚动区（表格 body / 面板）时，整页纵向溢出 > 8px 即缺陷——用户会看到两条嵌套滚动条；修法是给滚动区 `max-height` 约束或压缩首屏占用，而不是放任整页滚。
 9. **合法溢出声明义务**：整页纵向溢出 > 8px 若确属合法（如窄屏竖排搜索表单），必须在测量 JSON 的 `legitOverflow` 写明原因并在汇报中说明；未声明的溢出一律判红。
 10. **滚动条视觉语言**（主题化站点必查）：滚动条宽/轨色/thumb 色/hover 取自项目调色板，不留浏览器默认粗亮条；用像素断言取证，见下节。
-11. **四向内缩（2026-11-21 补，实测能挡住的缺陷）**：文字与内容块距主容器左/右 ≥12px、上/下 ≥8px；分页条与主容器底边差 8–20px（=0 是贴边、>40 是死白）。用 `scripts/assert-edge-gutter.cjs` 判红绿，量测由 `scripts/harness-inset-probe.cjs` 产出。两档视口都要跑——贴边与视口宽度无关，只在一档出绿说明不了什么。
+11. **四向内缩**：按[内缩与布局清单](edge-gutter-layout-checklist.md)分别测文本、内容块和分页，两档视口都要跑。
 12. **横向溢出必须量真实滚动容器**：组件库常把 `overflow-x:hidden` 设在外层，其 `scrollWidth-clientWidth` 恒为 0（假绿）；要指到 `overflow-x:auto/scroll` 的内层，`harness-layout-probe.cjs` 会校验计算样式并在不符时记 `hOverflowUnusable`。
 13. **覆盖率判据**：断言前声明应测路由清单（来自路由表本身，不手写省略），缺一个即判红；只测被点名的那一页就报「全站通过」是本项目踩过的误报形态。
 

@@ -1,7 +1,7 @@
 # 四向内缩 / 布局塌陷 / 报错可读性 判据清单
 
 来源：真实前端验收与线上负对照实测（多页面、多视口、真实点击与截图）沉淀出的判据，不是通用审美口号。
-用法：先跑 `scripts/harness-inset-probe.cjs` + `scripts/harness-layout-probe.cjs` 取量测 JSON，再用
+用法：在浏览器执行 `scripts/harness-inset-probe.cjs` 和 `scripts/harness-layout-probe.cjs` 导出的探针，把两种量测分别存成 JSON，再用
 `scripts/assert-edge-gutter.cjs` / `scripts/assert-layout-collapse.cjs` 判红绿。**每条判据都必须能失败**——
 判据上线前先拿「已知有缺陷的旧构建」量测件跑一遍，跑出红才算成立。
 
@@ -19,7 +19,7 @@
 | F | 量测态污染（过渡类残留 / 加载超时） | `transitionSettled` 与 `pageLoadedMeasured` 两条前置判据先过，阈值读数才有意义：残留 >0 或超时即判红并**丢弃该条读数** | 两个 harness 的 `transitionStuck`/`residueCleared`/`hostVisibility`/`timeout` 字段 | **把隐藏标签页的 rAF 节流当成业务缺陷**——本项目实例：上一轮登记的「壳层底边整体偏低 15px」实为 `fade-slide-enter-from` 残留带来的 −20px 假读数，清理后 `containerBottom=768`＝视口高、`gap=16` | harness 默认注入 `*{transition:none!important;animation:none!important}` 并剥掉残留类（`clearTransitionResidue:false` 可关掉做负对照）；确认是真缺陷才登记，见 §四 |
 | G | 多语言列宽 | 有 i18n 的表格列一律 `min-width`（不是 `width`）；逐键核对各 locale 键数一致，且**用实际取键方式**比对而不是文本猜测 | `npm run build` + i18n 检查脚本 + 切语言实拍 | 只看中文视图；用正则数文件里的键（漏动态键、漏回退） | 列宽 `min-width`；最长语言（如英文/阿姆哈拉语）实拍一遍再放行 |
 | H | 覆盖率 | 声明的路由清单必须**全部**测到（缺一个直接判红），只测单页不得报「全站通过」 | `assert-edge-gutter.cjs --expect` | 抽样 top-N 后汇报「全部通过」 | 路由清单来自路由表本身，不手写省略；额外路由也报出来 |
-| I | 量测稳定 | settle 后测两次，差 >2px 记 `unstable` 并**以第二次为准** | 两个 harness 内置 | 首测就当真值（异步数据/图表落地前的框不同），或「多测取平均」掩盖抖动 | 等本轮网络静默再量；判据等待条件要能失败（不等空表、不等 svg 存在） |
+| I | 量测稳定 | settle 后测两次，差 >2px 记 `unstable` 并判红，稳定时使用第二次读数 | 两个 harness 内置 | 首测就当真值（异步数据/图表落地前的框不同），或「多测取平均」掩盖抖动 | 等本轮网络静默再量；判据等待条件要能失败（不等空表、不等 svg 存在） |
 | J | 像素 vs DOM 冲突 | 启发式像素扫描只作交叉核对，**与 DOM 盒模型冲突时以 DOM 为准** | 白块扫描 + `getBoundingClientRect` 对照 | 像素启发式把表格内部白色单元格当成卡片边，读出「已内缩」的假绿 | 记录冲突并保留 DOM 读数；截图用于视觉确认，不用于唯一裁决 |
 | K | 线上对照真伪 | 对照组用**不存在路径 + content-type** 判定，不看 HTTP 状态码 | 真实请求对照 | SPA fallback 下任何不存在路径都回 200，「旧 hash 仍 200」被误判成异常 | 真实资产 `application/javascript`，回退页 `text/html`；部署验收另按内容级 hash/md5 集合比对 |
 | L | 卡片/栅格沿边不齐 + 容器空白带（2026-12-01 补） | ①同一行并排卡片底边差 ≤1px；②跨行卡（如左列画面卡跨两行）拉伸后底边与右侧末卡差 ≤1px；③内容容器内最后一行卡片底边距容器可视底边 = 容器 padding（>padding+8px 即空白带缺陷）；④同行卡片顶边差 ≤1px | 对每张卡片取 `getBoundingClientRect()` 的 top/bottom，按行分组两两比对（见 §三 片段） | **`align-items:start` 让同行卡各按内容高度收缩**，看图「差不多」实际差 20–200px；只量一列/只截一张图就报通过；把滚动容器里被藏起来的溢出当成「铺满」 | 同行/跨行卡 `align-self:stretch`；弹性容器链（`display:flex; flex-direction:column` + 中间层 `flex:1; min-height:0` + 栅格 `flex:1` + 末行 `minmax(min-content,1fr)`）让内容铺满、末行吸收剩余高度；不要用固定 px 高度硬编码 |
@@ -31,15 +31,28 @@
 
 ## 三、命令速查（Windows + Git Bash）
 
-```bash
-# 1) 量测：把 harness 返回的函数交给 browser-use evaluate_script 执行，结果落盘成 measure.json
-#    base / pathPrefix / mainSelector / excludeSelector / routes 都要显式给
-# 2) 判红绿（正/负对照各跑一次）
-node <skill>/scripts/assert-edge-gutter.cjs   measure-fixed.json --expect /,/a,/b   # 期望 EXIT=0
-node <skill>/scripts/assert-edge-gutter.cjs   measure-old-build.json --expect /,/a,/b  # 期望 EXIT=1（负对照）
-node <skill>/scripts/assert-layout-collapse.cjs measure-fixed.json                    # 期望 EXIT=0
-node <skill>/scripts/assert-layout-collapse.cjs measure-old-build.json                 # 期望 EXIT=1
+在技能目录使用 Node 调用 `probeSource(options)`。它返回零参数异步函数的源码。下例中的 `page` 是已打开同源站点的 Playwright 页面，路由、视口和选择器按项目填写。使用 `evaluate_script` 时可把同一段函数源码传给 `function` 参数，保存它执行后返回的 JSON 字符串。
+
+```js
+const fs = require('node:fs');
+const inset = require('./scripts/harness-inset-probe.cjs');
+const layout = require('./scripts/harness-layout-probe.cjs');
+async function capture(page) {
+  const options = { base: new URL(page.url()).origin, vw: 1366, vh: 768, mainSelector: '.app-main' };
+  const save = async (file, source) => fs.writeFileSync(file, await page.evaluate('(' + source + ')()'));
+  await save('inset.json', inset.probeSource({ ...options, routes: ['/forward'], blockInset: 1 }));
+  await save('layout.json', layout.probeSource({ ...options, rt: '/forward',
+    scrollSelector: '.el-table__body-wrapper .el-scrollbar__wrap' }));
+}
 ```
+
+```bash
+export MSYS2_ARG_CONV_EXCL='*'
+node scripts/assert-edge-gutter.cjs inset.json --expect /forward --block-inset 1
+node scripts/assert-layout-collapse.cjs layout.json
+```
+
+`blockInset` 控制采样时的命中清单 `bh`。断言按 `--block-inset` 复核块数 `bn` 和两侧最小值 `bx`，任一侧 ≤ 指定值即失败，默认 1px，允许 0。旧量测只有 `bh` 时仅能验证默认阈值。空批次、缺失读数、隐藏的滚动容器以及两次量测间超过 2px 的几何变化均须复查。列表判据只计可见告警，告警文本还须按业务语义人工核实。
 
 ### 卡片沿边/空白带全页量测片段（判据 L/M 用）
 
@@ -68,18 +81,12 @@ Git Bash 两个坑（都会静默改变结论）：路由串以 `/` 开头会被
 
 ### 负对照两种模式（不改业务代码，harness 参数即可）
 
-```bash
-export MSYS2_ARG_CONV_EXCL='*'
-# 模式一：剥离内缩契约（把 .section-pad/.gutter-x/.page-footer 的缩进清零）→ 必须判红
-node <skill>/scripts/harness-inset-probe.cjs --emit > callN-css.js   # 在 options 里塞 probeCss
-node <skill>/scripts/assert-edge-gutter.cjs measure-neg-css.json --expect /forward   # 期望 EXIT=1，且带 probeCssApplied 横幅
-# 模式二：保留过渡残留（关掉清理）→ 必须判红 transitionSettled
-#   options: { clearTransitionResidue: false }
-node <skill>/scripts/assert-edge-gutter.cjs measure-neg-residue.json --expect /forward  # 期望 EXIT=1
-```
+在隔离页面用上面的 `capture(page)` 重新采样，给负对照单独命名文件，并按相同阈值运行断言。
 
-两种模式产出的记录都带自声明字段（`probeCssApplied` / `transitionResidue`），断言脚本会在横幅里
-点名"这一轮的 PASS 不能作为交付证据"，防止负对照轮被误当成正例。
+- 在 `inset.probeSource` 选项中加入 `probeCss: '.el-card{margin-left:0}'`，按实际布局选择能剥离内缩的样式。检查 `probeCssApplied`、实际读数和 `noFlushBlock` 判红，退出码须为 1。
+- 在确有过渡类残留的页面设置 `clearTransitionResidue: false`。出现 `transitionResidue` 后应由 `transitionSettled` 判红，退出码为 1。没有残留时这条负对照尚未建立。
+
+移除注入、恢复清理后重新采样和验证，交付时使用恢复后的记录。
 
 ## 四、只有真跑才暴露的坑（2026-11-21 实跑台账）
 
@@ -88,9 +95,9 @@ harness 缺陷和 2 个判据语义错误，全部已修：
 
 | 坑 | 症状 | 根因 | 修法 |
 |---|---|---|---|
-| D | 超时后 iframe 仍在后台加载完，补量把旧记录污染成"看起来正常" | `finish()` 之后 onload 还会再跑一次 | onload 与二次量测前都 `if (done) return;` 冻结读数 |
+| D | 超时后 iframe 仍在后台加载完，补量污染旧记录 | 超时后 onload 还会再跑一次 | 每条路由独享 iframe，超时后只保留超时记录并回收该 iframe |
 | E | 右/底轴系统性 −20px，并造假出「壳层底边偏低 15px」缺陷 | 隐藏标签页 rAF 被节流，Vue 路由过渡类（`fade-slide-enter-from/-active`，含 `position:absolute;width/height:100%;transform:translateX(20px)`）永久残留 | 默认注入 `transition:none` 并剥残留类，残留清不掉记 `transitionStuck` 判红；同时记录 `hostVisibility` |
-| F | 已完成的记录被标成 `timeout:true` | 超时定时器没随正常完成一起 clear | `finish()` 里 `clearTimeout(timer)` |
+| F | 已完成的记录被标成 `timeout:true` | 超时定时器没随正常完成一起 clear | `measureFrame()` 在 `finally` 里执行 `clearTimeout(timer)` |
 | 判据语义 1 | 每条健康页面都报 `errorStateExplained` 红 | 无条件要求"解释空态"，而真实空集显示空表本来就正确 | 只在 `alertCount+errorToastCount>0` 时要求可解释 |
 | 判据语义 2 | `paneHeight>=listHeight` 恒红 | `.el-table` 含表头，本就比 `.el-table__body-wrapper` 高，方向是反的 | 按 `paneIsAncestor` 分叉：祖先才判"面板不该比表格矮"，否则按下限判塌陷 |
 

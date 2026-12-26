@@ -150,7 +150,7 @@ const file = args.find(a => !a.startsWith('--'));
 const expectFail = args.includes('--expect-fail');
 const expectPass = args.includes('--expect-pass');
 const asJson = args.includes('--json');
-if (!file) {
+if (!file || (expectFail && expectPass)) {
   console.error('用法：node assert-control-placement.cjs <measure.json> [--expect-pass|--expect-fail] [--json] | --selftest');
   process.exit(2);
 }
@@ -170,8 +170,10 @@ else {
   console.log('ALL_PASS=' + report.allPass);
 }
 
-let code;
-if (expectFail) code = report.allPass ? 1 : 0;
-else code = report.allPass ? 0 : 1;
-if (expectPass && !report.allPass) code = 1;
-process.exit(code);
+// A broken collector must not satisfy the negative control on an old build.
+if (expectFail && report.results.some(r => r.issues.some(issue =>
+  issue.startsWith('INVALID_') || issue === 'NEIGHBOR_MEASUREMENT_MISSING'))) {
+  console.error('INPUT_ERROR --expect-fail 需要有效的控件、行和相邻区域量测');
+  process.exit(2);
+}
+process.exit(report.allPass === expectFail ? 1 : 0);

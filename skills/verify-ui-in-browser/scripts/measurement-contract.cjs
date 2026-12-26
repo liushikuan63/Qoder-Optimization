@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { parseArgs } = require('node:util');
 
 // Shared schema and coverage checks for the browser measurement assertions.
 // The checker can validate a declaration, but it cannot prove that a browser
@@ -28,6 +29,36 @@ function isRecord(value) {
 
 function finiteMetric(value, min = 0, max = MAX_METRIC) {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+function validViewport(viewport) {
+  return finiteMetric(viewport?.width, 1) && finiteMetric(viewport?.height, 1);
+}
+
+// The layout probes return JSON strings. Browser bridges may encode the result a second time.
+function readLayoutInput(defaults = {}) {
+  const options = {};
+  for (const [name, value] of Object.entries(defaults)) {
+    options[name] = { type: typeof value === 'boolean' ? 'boolean' : 'string' };
+  }
+  try {
+    const { values, positionals, tokens } = parseArgs({ options, allowPositionals: true, tokens: true });
+    if (positionals.length !== 1) throw new Error('expected one measurement JSON file');
+    const flags = tokens.filter(t => t.kind === 'option').map(t => t.name);
+    if (new Set(flags).size !== flags.length) throw new Error('duplicate option');
+    for (const [name, value] of Object.entries(values)) {
+      if (typeof defaults[name] !== 'number') continue;
+      if (!value.trim() || !finiteMetric(Number(value))) throw new Error('invalid limit: --' + name);
+      values[name] = Number(value);
+    }
+    const file = positionals[0];
+    let measure = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    if (typeof measure === 'string') measure = JSON.parse(measure);
+    return { file, measure, limits: { ...defaults, ...values } };
+  } catch (error) {
+    console.error('INPUT_ERROR ' + error.message);
+    process.exit(2);
+  }
 }
 
 function normalizeIndexList(value, label, failures) {
@@ -233,6 +264,8 @@ module.exports = {
   NO_ACTION_REASON_CODES,
   isRecord,
   finiteMetric,
+  validViewport,
+  readLayoutInput,
   normalizeIndexList,
   normalizeIdList,
   sameFilePath,
