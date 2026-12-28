@@ -6,9 +6,10 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
-## [0.4.7] - 2026-12-26
+## [0.4.7] - 2026-12-28
 
 ### 中文摘要
+- 修复旧版 convert 键名使整库无法读取的问题；输出过滤在 vault 缺失、解密失败、结构损坏、命令失败、运行期间失效或新敏感值超过脱敏上限时丢弃未过滤输出，Windows 状态 1 的歧义输出也会丢弃，补齐对应回归测试。
 - 修复安装与回滚、技能旧名检索、跨客户端提醒和接续记录，统一开工卡、授权与验证选档。
 - 规则版合并缺失和差异提示，只预演整套安装或更新。守卫自测改用隔离客户端，保护本地台账。MCP 安装菜单支持输入驱动目录，Windows 命令行保留安装失败退出码。
 - 修正插件接续和设计素材保留，校准 Office、界面验收、DevOps、数据处理与小游戏工具。九个设计工具共用 Chrome 启动检查，冷启动最长等待 30 秒，异常退出时及时报错。11 个变更插件独立升版，保留 160 个技能及 65 个旧名入口。
@@ -18,6 +19,7 @@ During the 0.x line, minor versions may contain breaking changes.
 - `scripts/evolution-candidates.cjs` 为每条候选标注 Harness² 维度（`INV` / `DOM`）与杠杆提示 `leverHint`（`skill > script > hook > always-on-rules`），并在 `--json` 与 Markdown 报告输出只读 `captureHealth` 区块，核查 `control.json` 布尔合法性与 `heartbeat.log` 末行及时间。
 
 ### English Summary
+- Keep legacy converted vault keys readable and normalize new names. Make output filtering fail closed when the vault is missing, undecryptable, malformed, unavailable during execution, or the new-sensitive-value limit is exceeded. Discard raw output on command errors and ambiguous Windows status 1, with regression coverage.
 - Fix install and rollback behavior, merged skill lookup, client-specific prompts, kickoff preferences and session continuity.
 - Consolidate rules-edition maintenance into one whole-package preview and isolate guard tests from local client records. Prompt for the driver directory in the MCP menu and preserve installer failures in the Windows launcher.
 - Preserve plugin assets during upgrades and correct Office, UI measurement, DevOps, data and minigame tools. Let nine design tools wait up to 30 seconds for a cold Chrome startup and report early exits. Update the eleven changed plugins independently while keeping 160 skills and 65 aliases.

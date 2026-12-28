@@ -3,6 +3,7 @@
 // 运行：node --test scripts/secret-vault.test.js（或直接 node scripts/secret-vault.test.js）
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -33,8 +34,22 @@ const ENV = {
 fs.mkdirSync(HOME, { recursive: true });
 
 function run(args, input = '') {
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { input, encoding: 'utf8', env: ENV, timeout: 30000 });
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { input, encoding: 'utf8', env: ENV, timeout: 30000, maxBuffer: 32 * 1024 * 1024 });
   return { code: r.status, out: r.stdout || '', err: r.stderr || '' };
+}
+function writeStore(store) {
+  const key = Buffer.from(fs.readFileSync(path.join(VAULT_DIR, 'secret-vault.key'), 'utf8').trim(), 'base64');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from('secret-vault/v1'));
+  const data = Buffer.concat([cipher.update(JSON.stringify(store), 'utf8'), cipher.final()]);
+  fs.writeFileSync(path.join(VAULT_DIR, 'secret-vault.json.enc'), JSON.stringify({
+    schema: 1,
+    alg: 'aes-256-gcm',
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: data.toString('base64'),
+  }));
 }
 const SECRET = 'S3cr3t-P@ss-42-alpha';
 const SECRET2 = 'tok-9f8e7d6c5b4a3210';
@@ -45,6 +60,16 @@ test('未初始化的库给出可操作错误', () => {
   assert.match(r.err, /尚未初始化/);
 });
 
+test('未初始化的库拒绝 filter，且不运行被包装命令', () => {
+  const marker = path.join(ROOT, 'filter-command-ran');
+  const script = 'require("node:fs").writeFileSync(process.argv[1], "ran"); process.stdout.write("raw-stdout"); process.stderr.write("raw-stderr");';
+  const r = run(['filter', '--', process.execPath, '-e', script, marker]);
+  assert.equal(r.code, 3, r.err);
+  assert.equal(r.out, '', '未初始化时不得返回未过滤的 stdout');
+  assert.ok(!r.err.includes('raw-stderr'), '未初始化时不得返回未过滤的 stderr');
+  assert.equal(fs.existsSync(marker), false, '过滤不可用时不得启动命令');
+});
+
 test('init 生成密钥与空库', () => {
   const r = run(['init']);
   assert.equal(r.code, 0, r.err);
@@ -53,6 +78,66 @@ test('init 生成密钥与空库', () => {
   const list = run(['list', '--json']);
   assert.equal(list.code, 0, list.err);
   assert.deepEqual(JSON.parse(list.out).secrets, []);
+});
+
+test('filter 拒绝解密成功但结构损坏的库，且不启动命令', () => {
+  const vaultFile = path.join(VAULT_DIR, 'secret-vault.json.enc');
+  const original = fs.readFileSync(vaultFile);
+  const marker = path.join(ROOT, 'filter-invalid-store-ran');
+  try {
+    writeStore({ schema: 1, secrets: null });
+    const script = 'require("node:fs").writeFileSync(process.argv[1], "ran"); process.stdout.write("raw-stdout"); process.stderr.write("raw-stderr");';
+    const r = run(['filter', '--', process.execPath, '-e', script, marker]);
+    assert.equal(r.code, 3, r.err);
+    assert.equal(r.out, '');
+    assert.ok(!r.err.includes('raw-stderr'));
+    assert.equal(fs.existsSync(marker), false);
+  } finally {
+    fs.writeFileSync(vaultFile, original);
+  }
+});
+
+test('旧版 convert 键名继续可读、可过滤并可回填', () => {
+  const legacyNames = ['s-App Data-env-db-user', 's-公司-env-db-user'];
+  const values = ['Legacy-App-Token-82qN7x', 'Legacy-Company-Pass-73mR4p'];
+  writeStore({
+    schema: 1,
+    secrets: {
+      [legacyNames[0]]: { value: values[0], note: 'convert:App Data.env' },
+      [legacyNames[1]]: { value: values[1], note: 'convert:公司.env' },
+      'existing-valid-key': { value: 'Existing-Valid-83kL5t' },
+    },
+  });
+
+  for (let i = 0; i < legacyNames.length; i++) {
+    const listed = run(['get', legacyNames[i]]);
+    assert.equal(listed.code, 0, listed.err);
+    assert.ok(listed.out.includes(legacyNames[i]));
+
+    const script = 'process.stdout.write(' + JSON.stringify(values[i]) + ');';
+    const filtered = run(['filter', '--', process.execPath, '-e', script]);
+    assert.equal(filtered.code, 0, filtered.err);
+    assert.equal(filtered.out, '{{vault:' + legacyNames[i] + '}}');
+
+    const restored = run(['rehydrate'], filtered.out);
+    assert.equal(restored.code, 0, restored.err);
+    assert.equal(restored.out, values[i]);
+  }
+});
+
+test('filter 丢弃命令执行期间 vault 失效时的 stdout 与 stderr', () => {
+  const keyFile = path.join(VAULT_DIR, 'secret-vault.key');
+  const originalKey = fs.readFileSync(keyFile);
+  const script = 'require("node:fs").unlinkSync(process.env.SECRET_VAULT_DIR + "/secret-vault.key"); process.stdout.write("raw-stdout"); process.stderr.write("raw-stderr");';
+  try {
+    const r = run(['filter', '--', process.execPath, '-e', script]);
+    assert.equal(r.code, 3, r.err);
+    assert.equal(r.out, '');
+    assert.ok(!r.err.includes('raw-stderr'));
+    assert.match(r.err, /命令执行期间变得不可用/);
+  } finally {
+    fs.writeFileSync(keyFile, originalKey);
+  }
 });
 
 test('set 从 stdin 入库；get 默认打码不回显；list 不含值', () => {
@@ -112,6 +197,27 @@ test('convert dry-run 不改文件；--apply 改写为占位符并留备份', ()
   assert.equal(fs.readFileSync(file + '.bak.' + baks[0].split('.bak.')[1], 'utf8'), body);
 });
 
+test('convert cleans new names from mixed-case, spaced filenames and reads them back', () => {
+  const file = path.join(ROOT, 'App Data.env');
+  const value = 'Convert-App-File-84pT6d';
+  const key = ['DB', 'PASS' + 'WORD'].join('_');
+  fs.writeFileSync(file, key + '=' + value + String.fromCharCode(10));
+
+  const applied = run(['convert', file, '--apply']);
+  assert.equal(applied.code, 0, applied.err);
+  const converted = fs.readFileSync(file, 'utf8');
+  const marker = converted.match(/\{\{vault:([^}]+)\}\}/)?.[0];
+  assert.ok(marker, 'conversion did not write a vault marker');
+  const name = marker.slice('{{vault:'.length, -2);
+  assert.match(name, /^[a-z0-9][a-z0-9._-]{0,63}$/);
+
+  const stored = run(['get', name]);
+  assert.equal(stored.code, 0, stored.err);
+  const restored = run(['rehydrate'], marker);
+  assert.equal(restored.code, 0, restored.err);
+  assert.equal(restored.out, value);
+});
+
 test('错误密钥与篡改密文都会拒绝，不覆盖原文件', () => {
   const before = fs.readFileSync(path.join(VAULT_DIR, 'secret-vault.json.enc'), 'utf8');
   const keyFile = path.join(VAULT_DIR, 'secret-vault.key');
@@ -166,6 +272,69 @@ test('filter 把输出里的已知值与新凭据/PII 换成占位符', () => {
   assert.ok(!r.out.includes(SECRET), '已知值必须脱敏');
   assert.ok(!r.out.includes('13812345678'), 'PII 必须脱敏');
   assert.match(r.out, /\{\{vault:/);
+});
+
+test('filter 同时脱敏 stdout 与 stderr 并透传非零退出码', () => {
+  const value = 'FilterSecret-82qN7x';
+  const set = run(['set', 'filter-secret'], value);
+  assert.equal(set.code, 0, set.err);
+  const script = [
+    'process.stdout.write(' + JSON.stringify('out=' + value) + ');',
+    'process.stderr.write(' + JSON.stringify('err=' + value) + ');',
+    'process.exit(7);',
+  ].join(' ');
+  const r = run(['filter', '--', process.execPath, '-e', script]);
+  assert.equal(r.code, 7, r.err);
+  assert.equal(r.out, 'out={{vault:filter-secret}}');
+  assert.equal(r.err, 'err={{vault:filter-secret}}');
+});
+
+test('filter 启动命令失败时不返回任何输出片段', () => {
+  const missingProgram = path.join(ROOT, 'filter-command-that-does-not-exist.exe');
+  const r = run(['filter', '--', missingProgram]);
+  assert.equal(r.code, 2);
+  assert.equal(r.out, '');
+  assert.doesNotMatch(r.err, /raw-stdout|raw-stderr/);
+  assert.match(r.err, /filter 执行失败：ENOENT/);
+});
+
+test('filter 对超过子进程缓冲上限的输出整流拒绝，不返回截断片段', () => {
+  const script = 'process.stdout.write("raw-fragment-".repeat(2 * 1024 * 1024));';
+  const r = run(['filter', '--', process.execPath, '-e', script]);
+  assert.equal(r.code, 2);
+  assert.equal(r.out, '');
+  assert.match(r.err, /filter 执行失败/);
+  assert.doesNotMatch(r.err, /raw-fragment/);
+});
+
+test('filter 超过新敏感值脱敏上限时拒绝整份输出', () => {
+  const key = ['API', 'KEY'].join('_');
+  const output = Array.from({ length: 201 }, (_, index) => key + '=Value-' + String(index).padStart(3, '0') + '-xQ7m')
+    .join(String.fromCharCode(10));
+  const script = 'process.stdout.write(' + JSON.stringify(output) + ');';
+  const r = run(['filter', '--', process.execPath, '-e', script]);
+  assert.equal(r.code, 3, r.err);
+  assert.equal(r.out, '');
+  assert.match(r.err, /超过脱敏上限/);
+  assert.doesNotMatch(r.err, /Value-\d{3}/);
+});
+
+test('filter 信号终止时不返回子进程已写出的片段', () => {
+  const script = 'process.stdout.write("partial-output", () => process.kill(process.pid, "SIGTERM"));';
+  const r = run(['filter', '--', process.execPath, '-e', script]);
+  assert.equal(r.out, '');
+  assert.equal(r.code, process.platform === 'win32' ? 1 : 2);
+  assert.match(r.err, /filter (?:执行失败|拒绝返回)/);
+});
+
+test('filter 完整写出较大的 stdout 与 stderr 后再退出', () => {
+  const size = 1024 * 1024;
+  const script = 'process.stdout.write("x".repeat(' + size + ')); process.stderr.write("y".repeat(' + size + '));';
+  const r = run(['filter', '--', process.execPath, '-e', script]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out.length, size);
+  assert.equal(r.out, 'x'.repeat(size));
+  assert.equal(r.err, 'y'.repeat(size));
 });
 
 test('rehydrate 把占位符还原为本机原值', () => {

@@ -39,9 +39,17 @@ const DIR = process.env.SECRET_VAULT_DIR ? path.resolve(process.env.SECRET_VAULT
 const VAULT_FILE = path.join(DIR, 'secret-vault.json.enc');
 const KEY_FILE = path.join(DIR, 'secret-vault.key');
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-const PLACEHOLDER_RE = /\{\{vault:([a-z0-9][a-z0-9._-]{0,63})\}\}/g;
+// Legacy convert keys may contain spaces, upper-case letters, or Unicode.
+const STORE_NAME_RE = /^[^\u0000-\u001f\u007f]{1,128}$/;
+const PLACEHOLDER_RE = /\{\{vault:([^\u0000-\u001f\u007f]{1,128}?)\}\}/g;
 const AAD = Buffer.from('secret-vault/v1');
 const SCHEMA = 1;
+
+function validStore(store) {
+  if (!store || store.schema !== SCHEMA || !store.secrets || typeof store.secrets !== 'object' || Array.isArray(store.secrets)) return false;
+  return Object.entries(store.secrets).every(([name, item]) => STORE_NAME_RE.test(name) && item && typeof item === 'object'
+    && !Array.isArray(item) && typeof item.value === 'string');
+}
 
 function die(code, msg) { console.error(msg); process.exit(code); }
 function ensureDir() { fs.mkdirSync(DIR, { recursive: true }); }
@@ -72,7 +80,7 @@ function decryptWith(key) {
     d.setAuthTag(Buffer.from(box.tag, 'base64'));
     const text = Buffer.concat([d.update(Buffer.from(box.data, 'base64')), d.final()]).toString('utf8');
     const store = JSON.parse(text);
-    if (!store || store.schema !== SCHEMA || typeof store.secrets !== 'object') die(3, '凭据库内容格式不支持');
+    if (!validStore(store)) die(3, '凭据库内容格式不支持');
     return store;
   } catch (e) {
     if (e && e.syscall) throw e;
@@ -130,7 +138,7 @@ function maskTextForModel(text, { base = 'auto', maxNew = 200, create = false } 
   if (!got && create) { try { got = loadStore({ create: true }); } catch { got = null; } }
   let out = String(text);
   const names = new Set();
-  if (!got) return { text: out, names: [] };
+  if (!got) throw new Error('secret vault unavailable');
   const { key, store } = got;
   if (!store.secrets) store.secrets = {};
   const entries = Object.entries(store.secrets)
@@ -143,7 +151,7 @@ function maskTextForModel(text, { base = 'auto', maxNew = 200, create = false } 
   let added = 0;
   const { extractSecretValues } = require('./secret-patterns.cjs');
   for (const item of extractSecretValues(out)) {
-    if (added >= maxNew) break;
+    if (added >= maxNew) throw new Error('sensitive value limit exceeded');
     const name = putSecretInto(store, key, base + '-' + slug(item.key || item.type), item.value, 'masked outbound');
     names.add(name);
     out = out.split(item.value).join('{{vault:' + name + '}}');
@@ -165,7 +173,7 @@ function tryLoadStore() {
     d.setAAD(AAD);
     d.setAuthTag(Buffer.from(box.tag, 'base64'));
     const store = JSON.parse(Buffer.concat([d.update(Buffer.from(box.data, 'base64')), d.final()]).toString('utf8'));
-    if (!store || store.schema !== SCHEMA || typeof store.secrets !== 'object') return null;
+    if (!validStore(store)) return null;
     return { key, store };
   } catch { return null; }
 }
@@ -284,7 +292,7 @@ function cmdGet(argv) {
   }
   console.log(name + ': ' + maskOf(item.value) + (item.note ? '  # ' + item.note : ''));
 }
-function storeHasName(name) { return NAME_RE.test(name); }
+function storeHasName(name) { return STORE_NAME_RE.test(name); }
 
 function cmdList(argv) {
   const { store } = loadStore({ create: false });
@@ -302,7 +310,7 @@ function cmdList(argv) {
 
 function cmdRm(argv) {
   const name = argv[0];
-  if (!name || !NAME_RE.test(name)) die(1, '用法：rm <name> --yes');
+  if (!name || !storeHasName(name)) die(1, '用法：rm <name> --yes');
   if (!argv.includes('--yes')) die(1, '删除需要显式 --yes');
   const { key, store } = loadStore();
   if (!store.secrets[name]) die(1, '未找到：' + name);
@@ -318,14 +326,14 @@ const KV_LINE = /^(\s*)(export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*([:=：])\s*(.*?
 
 function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'secret'; }
 function uniqueName(base, value, store) {
-  let name = base.slice(0, 64);
-  if (!/^[a-z0-9]/.test(name)) name = 's-' + name;
+  const normalizedBase = slug(base);
+  let name = normalizedBase;
   let i = 2;
   for (;;) {
-    const cur = store.secrets[name];
+    const cur = Object.hasOwn(store.secrets, name) ? store.secrets[name] : null;
     if (!cur) return name;
     if (String(cur.value) === String(value)) return name;
-    name = (base.slice(0, 60) + '-' + i++).replace(/[^a-z0-9-]/g, '-');
+    name = normalizedBase + '-' + i++;
   }
 }
 
@@ -483,7 +491,7 @@ function envBackendSet(varName, value) {
 
 function cmdEnvSet(argv) {
   const name = argv[0];
-  if (!name || !NAME_RE.test(name)) die(1, '用法：env-set <vault 名> [--var VAR_NAME]（把库里已有值导出为用户环境变量）');
+  if (!name || !storeHasName(name)) die(1, '用法：env-set <vault 名> [--var VAR_NAME]（把库里已有值导出为用户环境变量）');
   const vi = argv.indexOf('--var');
   const varName = vi >= 0 ? String(argv[vi + 1] || '') : envName(name);
   if (!validVarName(varName)) die(1, '变量名不合法：' + varName);
@@ -514,6 +522,9 @@ function cmdFilter(argv) {
     program = argv[sep + 1]; args = argv.slice(sep + 2);
     if (!program) die(1, 'filter 缺少命令');
   }
+  if (!tryLoadStore()) {
+    die(3, '输出过滤已停止：本机 vault 未初始化或无法解密；被包装命令未运行。');
+  }
   let r;
   if (cmdText !== null) {
     const shell = findShell();
@@ -522,12 +533,30 @@ function cmdFilter(argv) {
   } else {
     r = spawnSync(program, args, { encoding: 'utf8', env: process.env, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   }
-  const out = maskTextForModel(r.stdout || '', { base: 'out' });
-  const err = maskTextForModel(r.stderr || '', { base: 'err' });
+  if (r.error || r.status === null) {
+    const reason = r.error ? (r.error.code || r.error.message) : '子进程被信号结束（' + (r.signal || 'unknown') + '）';
+    process.stderr.write('filter 执行失败：' + reason + '\n');
+    process.exitCode = 2;
+    return;
+  }
+  if (process.platform === 'win32' && r.status === 1) {
+    process.stderr.write('filter 拒绝返回状态 1 的输出：Windows 可能无法区分普通退出与信号终止。\n');
+    process.exitCode = 1;
+    return;
+  }
+  let out, err;
+  try {
+    out = maskTextForModel(r.stdout || '', { base: 'out' });
+    err = maskTextForModel(r.stderr || '', { base: 'err' });
+  } catch (error) {
+    const reason = error && error.message === 'sensitive value limit exceeded'
+      ? '输出中的敏感条目超过脱敏上限'
+      : '本机 vault 在命令执行期间变得不可用';
+    die(3, '输出过滤已停止：' + reason + '；命令输出未返回。');
+  }
   if (out.text) process.stdout.write(out.text);
   if (err.text) process.stderr.write(err.text);
-  if (r.error) die(2, 'filter 执行失败：' + (r.error.code || r.error.message));
-  process.exit(r.status === null ? 2 : r.status);
+  process.exitCode = r.status;
 }
 
 function cmdRehydrate() {
