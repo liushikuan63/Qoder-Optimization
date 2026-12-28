@@ -41,7 +41,8 @@ const KEY_FILE = path.join(DIR, 'secret-vault.key');
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 // Legacy convert keys may contain spaces, upper-case letters, or Unicode.
 const STORE_NAME_RE = /^[^\u0000-\u001f\u007f]{1,128}$/;
-const PLACEHOLDER_RE = /\{\{vault:([^\u0000-\u001f\u007f]{1,128}?)\}\}/g;
+// 未闭合的外层模板不能吞掉内层可独立回填的引用。
+const PLACEHOLDER_RE = /\{\{vault:((?:(?!\{\{vault:)[^\u0000-\u001f\u007f]){1,128}?)\}\}/g;
 const AAD = Buffer.from('secret-vault/v1');
 const SCHEMA = 1;
 
@@ -131,6 +132,21 @@ function putSecret(name, value, note = '') {
   return finalName;
 }
 
+// 旧库中可能已有半个占位符或与键名重合的敏感词。只在可回填引用以外做字面替换，
+// 以免下一次替换破坏刚生成的引用。未知键仍参与已知值匹配。
+function replaceOutsideReferences(text, value, marker, store) {
+  const replace = part => part.includes(value) ? part.split(value).join(marker()) : part;
+  if (!text.includes('{{vault:')) return replace(text);
+  let result = '', start = 0;
+  for (const match of text.matchAll(PLACEHOLDER_RE)) {
+    if (!Object.hasOwn(store.secrets, match[1])) continue;
+    if (value !== match[0] && value.includes(match[0])) continue;
+    result += replace(text.slice(start, match.index)) + match[0];
+    start = match.index + match[0].length;
+  }
+  return result + replace(text.slice(start));
+}
+
 // 把"要发给模型"的文本脱敏：已知值（含自定义敏感词）→ 占位符；新出现的凭据/PII 自动入库 → 占位符。
 // 返回的文本只含占位符；名字可回填。调用方负责不把原文外发。
 function maskTextForModel(text, { base = 'auto', maxNew = 200, create = false } = {}) {
@@ -141,21 +157,37 @@ function maskTextForModel(text, { base = 'auto', maxNew = 200, create = false } 
   if (!got) throw new Error('secret vault unavailable');
   const { key, store } = got;
   if (!store.secrets) store.secrets = {};
-  const entries = Object.entries(store.secrets)
-    .filter(([, it]) => String(it.value).length >= 4)
-    .sort((a, b) => String(b[1].value).length - String(a[1].value).length);
-  for (const [n, it] of entries) {
-    const v = String(it.value);
-    if (v && out.includes(v)) { out = out.split(v).join('{{vault:' + n + '}}'); names.add(n); }
+  // 在原文上提取，长值先于已知短词处理。只保存实际替换的新值，避免把引用片段入库。
+  const { extractSecretValues } = require('./secret-patterns.cjs');
+  const candidates = new Map(), byValue = new Map();
+  for (const [name, { value }] of Object.entries(store.secrets)) {
+    if (byValue.has(value)) continue;
+    byValue.set(value, name);
+    if (value.length >= 4 && out.includes(value)) candidates.set(value, { name });
+  }
+  for (const item of extractSecretValues(out)) {
+    if (!candidates.has(item.value)) candidates.set(item.value, { label: item.key || item.type });
   }
   let added = 0;
-  const { extractSecretValues } = require('./secret-patterns.cjs');
-  for (const item of extractSecretValues(out)) {
-    if (added >= maxNew) throw new Error('sensitive value limit exceeded');
-    const name = putSecretInto(store, key, base + '-' + slug(item.key || item.type), item.value, 'masked outbound');
-    names.add(name);
-    out = out.split(item.value).join('{{vault:' + name + '}}');
-    added++;
+  for (const [value, item] of [...candidates].sort(([a], [b]) => b.length - a.length)) {
+    if (!out.includes(value)) continue;
+    const marker = () => {
+      if (!item.name) {
+        // 复合凭据中的已知引用在本机展开一次，确保一次 rehydrate 即可还原。
+        const plain = value.replace(PLACEHOLDER_RE, (ref, n) =>
+          Object.hasOwn(store.secrets, n) ? store.secrets[n].value : ref);
+        item.name = byValue.get(plain);
+        if (!item.name) {
+          if (added >= maxNew) throw new Error('sensitive value limit exceeded');
+          item.name = putSecretInto(store, key, base + '-' + slug(item.label), plain, 'masked outbound');
+          byValue.set(plain, item.name);
+          added++;
+        }
+      }
+      names.add(item.name);
+      return '{{vault:' + item.name + '}}';
+    };
+    out = replaceOutsideReferences(out, value, marker, store);
   }
   if (added) save(store, key);
   return { text: out, names: [...names] };

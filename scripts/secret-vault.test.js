@@ -289,6 +289,132 @@ test('filter 同时脱敏 stdout 与 stderr 并透传非零退出码', () => {
   assert.equal(r.err, 'err={{vault:filter-secret}}');
 });
 
+test('filter 重复过滤、两路输出和已过滤输入共用同一占位符，一次即可回填', () => {
+  const vault = path.join(VAULT_DIR, 'secret-vault.json.enc');
+  const before = fs.readFileSync(vault);
+  try {
+    writeStore({ schema: 1, secrets: {} });
+    const value = 'Quartz' + 7924 + 'Peach';
+    const raw = 'token=' + value + '; token="' + value + '"';
+    const marker = '{{vault:out-token}}';
+    const expected = 'token=' + marker + '; token="' + marker + '"';
+    const filter = (text, code) => run(['filter', '--', process.execPath, '-e',
+      'process.stdout.write(process.argv[1]);process.stderr.write(process.argv[1]);process.exitCode=' + code, text]);
+    let saved;
+    for (const [text, status] of [[raw, 0], [raw, 9], [expected, 0]]) {
+      const result = filter(text, status);
+      assert.equal(result.code, status);
+      for (const stream of [result.out, result.err]) {
+        assert.ok(!stream.includes(value));
+        assert.equal(stream, expected);
+        assert.deepEqual(run(['rehydrate'], stream), { code: 0, out: raw, err: '' });
+      }
+      if (!saved) saved = fs.readFileSync(vault);
+      else assert.deepEqual(fs.readFileSync(vault), saved);
+    }
+    const other = 'Pear' + 6845 + 'Lime';
+    const mixed = filter(expected + ', token=' + other, 0);
+    assert.equal(mixed.code, 0);
+    assert.equal(mixed.out, expected + ', token={{vault:out-token-2}}');
+    assert.equal(mixed.err, mixed.out);
+    assert.equal(run(['rehydrate'], mixed.out).out, raw + ', token=' + other);
+    assert.equal(JSON.parse(run(['list', '--json']).out).secrets.length, 2);
+  } finally {
+    fs.writeFileSync(vault, before);
+  }
+});
+
+test('filter 保护既有和新生成的占位符，兼容旧版曾误存的占位符片段', () => {
+  const vault = path.join(VAULT_DIR, 'secret-vault.json.enc');
+  const before = fs.readFileSync(vault);
+  try {
+    const value = 'Quartz' + 8412 + 'Plum';
+    const name = 'old Key-公司';
+    const marker = '{{vault:' + name + '}}';
+    writeStore({ schema: 1, secrets: {
+      [name]: { value },
+      'stale-copy': { value: marker.slice(0, -2) },
+      'stale-whole': { value: marker },
+      'stale-prefix': { value: 'vault' },
+    } });
+    const saved = fs.readFileSync(vault);
+    const r = run(['filter', '--', process.execPath, '-e', 'process.stdout.write(process.argv[1])',
+      'token=' + value + ', token=' + marker + ', vault']);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.out, 'token=' + marker + ', token=' + marker + ', {{vault:stale-prefix}}');
+    assert.equal(run(['rehydrate'], r.out).out, 'token=' + value + ', token=' + value + ', vault');
+    assert.deepEqual(fs.readFileSync(vault), saved);
+  } finally {
+    fs.writeFileSync(vault, before);
+  }
+});
+
+test('凭据提取跳过完整的 vault 占位符并保留相邻的新值和未闭合值', () => {
+  const { extractSecretValues } = require('./secret-patterns.cjs');
+  const raw = 'Pine' + 9417 + 'Brook';
+  const mixed = 'token={{vault:demo}}, token={{vault:old Key-公司}}, token=' + raw;
+  assert.deepEqual(extractSecretValues(mixed).map(item => item.value), [raw]);
+  assert.equal(extractSecretValues('token={{vault:unfinished').length, 1);
+});
+
+test('filter 不把引用后的普通字段或下一个键名一并入库', () => {
+  const vault = path.join(VAULT_DIR, 'secret-vault.json.enc');
+  const before = fs.readFileSync(vault);
+  try {
+    const known = 'Bronze' + 8765;
+    const fresh = 'Crystal' + 7321;
+    const ref = '{{vault:known}}';
+    writeStore({ schema: 1, secrets: { known: { value: known } } });
+    const raw = ['token=' + ref + ' preservedWord', 'token=' + ref + ' requestId=normalField',
+      'token=' + ref + ' token=' + fresh].join('\n');
+    const r = run(['filter', '--', process.execPath, '-e', 'process.stdout.write(process.argv[1])', raw]);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.out, raw.replace(fresh, '{{vault:' + 'out-token}}'));
+    assert.equal(run(['rehydrate'], r.out).out, raw.replaceAll(ref, known));
+    assert.equal(JSON.parse(run(['list', '--json']).out).secrets.length, 2);
+  } finally {
+    fs.writeFileSync(vault, before);
+  }
+});
+
+test('filter 整体保护含已知值或引用的新凭据，模板内部仍检测明文', () => {
+  const vault = path.join(VAULT_DIR, 'secret-vault.json.enc');
+  const before = fs.readFileSync(vault);
+  try {
+    const known = 'Bronze' + 8765;
+    const head = 'Raven' + 8944;
+    const tail = 'Crystal' + 7321;
+    const inner = 'Emerald' + 4188;
+    const ref = '{{vault:known}}';
+    const composite = head + known + tail;
+    const filter = text => run(['filter', '--', process.execPath, '-e', 'process.stdout.write(process.argv[1])', text]);
+    for (const raw of ['token="' + composite + '"', 'token=' + composite,
+      'https://robot:' + composite + '@h.invalid', 'token="' + head + ref + tail + '"',
+      'token="' + head + '{{vault:unknown}}' + tail + '"', '{{vault: token=' + inner + ' }}']) {
+      writeStore({ schema: 1, secrets: { known: { value: known } } });
+      const r = filter(raw);
+      assert.equal(r.code, 0, r.err);
+      for (const part of [head, known, tail, inner]) assert.ok(!r.out.includes(part));
+      assert.equal(run(['rehydrate'], r.out).out, raw.replace(ref, known));
+      const saved = fs.readFileSync(vault);
+      assert.deepEqual(filter(raw), r);
+      assert.deepEqual(filter(r.out), r);
+      assert.deepEqual(fs.readFileSync(vault), saved);
+    }
+  } finally {
+    fs.writeFileSync(vault, before);
+  }
+});
+
+test('URL 密码与主机名相邻时保留主机，短密码也不外露', () => {
+  const { extractSecretValues } = require('./secret-patterns.cjs');
+  for (const length of [4, 7, 8, 12]) {
+    const value = ('Plum' + 92167628).slice(0, length);
+    const hits = extractSecretValues('https://robot:' + value + '@h.invalid');
+    assert.deepEqual(hits.map(item => item.value), [value]);
+  }
+});
+
 test('filter 启动命令失败时不返回任何输出片段', () => {
   const missingProgram = path.join(ROOT, 'filter-command-that-does-not-exist.exe');
   const r = run(['filter', '--', missingProgram]);

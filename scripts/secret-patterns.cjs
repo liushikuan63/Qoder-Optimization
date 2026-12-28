@@ -22,7 +22,8 @@ const TOKEN_PATTERNS = [
 ];
 const KV_PATTERNS = [
   { re: /((?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token)\s*["']?\s*[:=：]\s*)(["'])([^"'\r\n]{8,})\2/gi, valueGroup: 3 },
-  { re: /((?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token)\s*["']?\s*[:=：]\s*)([^\s"',;)}\]]{8,})/gi, valueGroup: 2 },
+  // 把引用当作裸值中的一个完整单元。删除引用会让前面的等号吞掉下一个字段。
+  { re: /((?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token)\s*["']?\s*[:=：]\s*)((?:\{\{vault:[^{}\u0000-\u001f\u007f]{1,128}\}\}|[^\s"',;)}\]])+)/gi, valueGroup: 2 },
 ];
 // 通用敏感信息（不止凭据）：按"长模式优先"排序，避免 18 位证件号又被 16~19 位银行卡重复命中。
 const PII_PATTERNS = [
@@ -75,13 +76,16 @@ function scanSecrets(text, vaultValues = []) {
 // 只收 KV 值、常见令牌、Bearer、URL 密码；私钥块不自动入库（体积大且常是文件级资产）。
 function extractSecretValues(text) {
   const src = String(text || '');
+  const urlSeparators = new Set();
   const out = [];
   const seen = new Set();
   const push = (type, key, value) => {
     const v = String(value || '').trim();
-    if (v.length < 8 || seen.has(v)) return;
+    // URL 已由协议、用户名和主机分隔符约束，沿用 URL_CREDENTIALS 的四字符下限。
+    const urlPassword = type === 'URL_CREDENTIALS';
+    if (v.length < (urlPassword ? 4 : 8) || seen.has(v)) return;
     if (PLACEHOLDER_VALUE.test(v)) return;
-    if (!(looksReal(v) || looksSensitive(v))) return;
+    if (!urlPassword && !(looksReal(v) || looksSensitive(v))) return;
     seen.add(v);
     out.push({ type, key: String(key || ''), value: v });
   };
@@ -96,14 +100,20 @@ function extractSecretValues(text) {
     if (p.type === 'PRIVATE_KEY') continue;
     p.re.lastIndex = 0;
     for (const m of src.matchAll(p.re)) {
-      if (p.type === 'URL_CREDENTIALS') push(p.type, '', m[1]);
-      else if (p.type === 'BEARER_TOKEN') push(p.type, '', m[0].replace(/^Bearer\s+/i, ''));
+      if (p.type === 'URL_CREDENTIALS') {
+        // 密码与主机组成的伪邮箱会抢先遮掉密码后半段。
+        urlSeparators.add(m.index + m[0].length - 1);
+        push(p.type, '', m[1]);
+      } else if (p.type === 'BEARER_TOKEN') push(p.type, '', m[0].replace(/^Bearer\s+/i, ''));
       else push(p.type, '', m[0]);
     }
   }
   for (const p of PII_PATTERNS) {
     p.re.lastIndex = 0;
-    for (const m of src.matchAll(p.re)) if (looksSensitive(m[0])) push(p.type, '', m[0]);
+    for (const m of src.matchAll(p.re)) {
+      if (p.type === 'EMAIL' && urlSeparators.has(m.index + m[0].indexOf('@'))) continue;
+      if (looksSensitive(m[0])) push(p.type, '', m[0]);
+    }
   }
   return out;
 }

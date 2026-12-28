@@ -3,7 +3,7 @@
 **An opt-in toolkit for making Qoder workflows more repeatable and verifiable.** It adds rules, on-demand skills, hooks, commands, scripts, and MCP templates through Qoder's extension points; it does not modify Qoder itself.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.4.7-blue.svg)](VERSION)
+[![Version](https://img.shields.io/badge/version-0.4.8-blue.svg)](VERSION)
 [![Node](https://img.shields.io/badge/node-24-brightgreen.svg)](https://nodejs.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20(primary)-lightgrey.svg)](#requirements-and-limits)
 
@@ -29,6 +29,7 @@ The main branch can include the next version before its ZIPs are available. Use 
 
 | Version | Date | Highlights | Download |
 |---|---|---|---|
+| 0.4.8 | 2026-12-29 | Preserve vault references when filtering command output repeatedly so one local rehydration restores the original values without duplicate entries. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.8/Qoder-Optimization-0.4.8.zip) · [rules](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.8/Qoder-Optimization-0.4.8-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.8) |
 | 0.4.7 | 2026-12-28 | Fix install and rollback behavior, merged skill lookup, client-specific prompts, kickoff preferences and session continuity. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7.zip) · [rules](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.7) |
 | 0.4.6 | 2026-12-21 | Choose the rules edition or the full edition with 21 domain plugins, guided setup and individual plugin updates. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6.zip) · [rules](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.6) |
 | 0.4.5 | 2026-12-20 | Keep installed skills in their existing tier during asset updates and offer a response style during interactive setup. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.5/Qoder-Optimization-0.4.5.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.5) |
@@ -212,7 +213,7 @@ Details: [installation and tiers](README-安装说明.md), [working rules](Qoder
 
 ### Catalog snapshot
 
-In the catalog generated on 2026-12-28, 5 core skill descriptions total 1,046 characters; all 160 skill descriptions total 34,013 characters. The core descriptions are 3.1% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
+In the catalog generated on 2026-12-29, 5 core skill descriptions total 1,046 characters; all 160 skill descriptions total 34,013 characters. The core descriptions are 3.1% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
 
 ### Requirements and limits
 
@@ -272,6 +273,7 @@ MIT; see [LICENSE](LICENSE). This is an unofficial community project and is not 
 
 | 版本 | 日期 | 主要内容 | 下载 |
 |---|---|---|---|
+| 0.4.8 | 2026-12-29 | 修复重复过滤命令输出时占位符被截断、重复入库和一次回填失败的问题。 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.8/Qoder-Optimization-0.4.8.zip) · [规则版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.8/Qoder-Optimization-0.4.8-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.8) |
 | 0.4.7 | 2026-12-28 | 修复安装与回滚、技能旧名检索、跨客户端提醒和接续记录，统一开工卡、授权与验证选档。 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7.zip) · [规则版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.7) |
 | 0.4.6 | 2026-12-21 | 新增整套安装的规则版，完整版提供 21 个领域插件，支持按使用场景推荐和单独更新。 | [完整版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6.zip) · [规则版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6-rules.zip) · [说明](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.6) |
 | 0.4.5 | 2026-12-20 | 修复补装素材时的常驻选择冲突，补齐交互安装的回复风格选择。 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.5/Qoder-Optimization-0.4.5.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.5) |
@@ -456,7 +458,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 
 ### 目录快照
 
-截至 2026-12-28 生成的目录，5 个常驻技能的描述共 1,046 字符；160 个技能的描述共 34,013 字符。常驻描述占全部技能描述文本的 3.1%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
+截至 2026-12-29 生成的目录，5 个常驻技能的描述共 1,046 字符；160 个技能的描述共 34,013 字符。常驻描述占全部技能描述文本的 3.1%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
 
 ### 环境与限制
 
@@ -511,7 +513,7 @@ These repositories target different clients; their rules, skills, hooks and inst
 <!-- offline-bundle:start -->
 ### Optional offline bundle / 可选离线附件
 
-The core ZIP excludes MCP offline binaries. Download the [offline bundle](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7-offline.zip) only when needed; verify its separate .sha256 and extract both ZIPs into the same directory. Links become available when that version is published.
+The core ZIP excludes MCP offline binaries. Download the [offline bundle](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.8/Qoder-Optimization-0.4.8-offline.zip) only when needed; verify its separate .sha256 and extract both ZIPs into the same directory. Links become available when that version is published.
 
 核心包不含 MCP 离线二进制；需要时单独下载离线附件，核对各自的 .sha256 后解压到同一目录。无需离线组件时只取核心包；链接仅在对应版本发布后可用。
 <!-- offline-bundle:end -->
@@ -519,7 +521,7 @@ The core ZIP excludes MCP offline binaries. Download the [offline bundle](https:
 <!-- design-assets:start -->
 ### Optional frontend design assets / 可选前端设计素材
 
-Split builds keep the design skill rules, references and scripts in the core ZIP; photos, icons, demos, system.css, system.js and starter.html are in [design assets](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7-design-assets.zip). Verify its separate .sha256, then extract it beside the same-version core ZIP so both merge into one package directory. Install the skill from that merged directory. Without this attachment, use the design guidance only, not bundled templates or asset-copying commands.
+Split builds keep the design skill rules, references and scripts in the core ZIP; photos, icons, demos, system.css, system.js and starter.html are in [design assets](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.8/Qoder-Optimization-0.4.8-design-assets.zip). Verify its separate .sha256, then extract it beside the same-version core ZIP so both merge into one package directory. Install the skill from that merged directory. Without this attachment, use the design guidance only, not bundled templates or asset-copying commands.
 
 拆包版本另行提供素材附件；v0.2.8 及以前的已发布核心包仍内置素材，没有独立素材附件。拆包版本需要素材时，下载同版本 `*-design-assets.zip` 及 `.sha256`，校验后与核心包解压到同一父目录，合并到 `skills/design-taste-frontend/assets/`，再按安装说明安装或补装。只需规则时不必下载；源码仓库仍保留完整素材。
 <!-- design-assets:end -->

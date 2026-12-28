@@ -6,6 +6,16 @@ During the 0.x line, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-29
+
+### 中文摘要
+- 修复重复过滤命令输出时占位符被截断、重复入库和一次回填失败的问题。
+- 在原文中识别完整凭据，优先过滤包含已知短值的长凭据。保留相邻普通字段和 URL 主机名，覆盖标准输出、标准错误与旧版键名。
+
+### English Summary
+- Preserve vault references when filtering command output repeatedly so one local rehydration restores the original values without duplicate entries.
+- Match complete credentials before shorter known values. Preserve neighboring fields and URL hosts. Cover both output streams and legacy key names.
+
 ## [0.4.7] - 2026-12-28
 
 ### 中文摘要
