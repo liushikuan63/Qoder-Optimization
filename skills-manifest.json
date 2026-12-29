@@ -385,6 +385,11 @@
    "files": 4
   },
   {
+   "name": "local-plugin-release-verify",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "local-reverse-proxy-triage",
    "tier": "library",
    "files": 2
@@ -438,6 +443,11 @@
    "name": "mongodb-connection",
    "tier": "library",
    "files": 43
+  },
+  {
+   "name": "mq-consume-volume-forensics",
+   "tier": "library",
+   "files": 2
   },
   {
    "name": "mq-delivery-truth-verification",
@@ -565,6 +575,11 @@
    "files": 2
   },
   {
+   "name": "readonly-api-handoff-delivery",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "realtime-channel-delivery-triage",
    "tier": "library",
    "files": 2
@@ -640,6 +655,11 @@
    "files": 8
   },
   {
+   "name": "session-handoff-recovery-verify",
+   "tier": "library",
+   "files": 2
+  },
+  {
    "name": "setup-windows-selfhosted-runner",
    "tier": "library",
    "files": 1
@@ -648,6 +668,11 @@
    "name": "share-package-release",
    "tier": "library",
    "files": 6
+  },
+  {
+   "name": "share-package-skill-intake",
+   "tier": "library",
+   "files": 2
   },
   {
    "name": "ship-clean-pr",
@@ -703,6 +728,11 @@
    "name": "svg-scene-animation",
    "tier": "library",
    "files": 1
+  },
+  {
+   "name": "svn-branch-copy-merge",
+   "tier": "library",
+   "files": 2
   },
   {
    "name": "systemd-java-service-centos7",

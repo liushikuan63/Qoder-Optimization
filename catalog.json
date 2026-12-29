@@ -7,8 +7,8 @@
  "generated": "2026-12-29",
  "usage": "node ~/.qoder/scripts/pkg-catalog.cjs register <包目录> → search \"<关键词>\" → install <id> [--apply]",
  "counts": {
-  "skill": 160,
-  "script": 208,
+  "skill": 166,
+  "script": 210,
   "command": 14,
   "agent": 3
  },
@@ -1172,6 +1172,21 @@
    "aliases": []
   },
   {
+   "id": "skill:local-plugin-release-verify",
+   "category": "skill",
+   "name": "local-plugin-release-verify",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "本地插件（钩子/MCP/仪表板）的生效取证、发布打包与双副本同步验收：区分客户端与支持矩阵，查 enabledPlugins、进程、数据目录与 mcp_list 确认真生效，隔离数据目录跑钩子/MCP/UI/解压包测试，真实浏览器截图与 MCP Apps mock host 协议验证，移出插件目录内 .bak 与夹具污染，按显式清单核对已安装副本哈希并提醒手动重启；含 Qoder 插件（Tokenless、MCP Apps）入口。触发：Qoder 插件、Tokenless、MCP Apps、插件发布、插件生效、双副本同步、verify-sync。",
+   "source": "skills/local-plugin-release-verify",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
+  },
+  {
    "id": "skill:local-reverse-proxy-triage",
    "category": "skill",
    "name": "local-reverse-proxy-triage",
@@ -1345,6 +1360,21 @@
     "mongodb-schema-design",
     "mongodb-search-and-ai"
    ]
+  },
+  {
+   "id": "skill:mq-consume-volume-forensics",
+   "category": "skill",
+   "name": "mq-consume-volume-forensics",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "已部署 MQ 消费应用的消费量归因与重复消费取证：从控制器/监控接口定位只读指标，按数据源拉累计值找主导源，抽样目标表看内容构成，用只读 SQL 统计 msg_id 去重率、幂等命中与按小时分布，再与应用日志的收到/幂等/失败计数逐小时对照，区分指标计数器与实际入库行两套口径。触发：MQ 消费量、消费趋势、重复消费、幂等消费、msg_id 去重、消费归因、按小时统计。",
+   "source": "skills/mq-consume-volume-forensics",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
   },
   {
    "id": "skill:mq-delivery-truth-verification",
@@ -1741,6 +1771,21 @@
    "aliases": []
   },
   {
+   "id": "skill:readonly-api-handoff-delivery",
+   "category": "skill",
+   "name": "readonly-api-handoff-delivery",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "只读接口从定位到交接的端到端交付：确认前端调用的服务/现役版本与仓库归属，实现接口、离线 Maven 构建、备份替换部署、systemd/Nacos 健康确认、带鉴权正例与去重/空参/超限/无 token/404 负对照及旧接口回归，最后落盘独立 Markdown 对接文档（占位基地址与鉴权头、入参出参、实测样例、接入流程、降级口径、字段类型转换与未验证项，不含内网地址与令牌）。触发：只读接口交付、接口对接文档、hicon-monitor、离线 Maven 部署、Nacos 配置未生效、备份替换 jar。",
+   "source": "skills/readonly-api-handoff-delivery",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
+  },
+  {
    "id": "skill:realtime-channel-delivery-triage",
    "category": "skill",
    "name": "realtime-channel-delivery-triage",
@@ -1981,6 +2026,21 @@
    "aliases": []
   },
   {
+   "id": "skill:session-handoff-recovery-verify",
+   "category": "skill",
+   "name": "session-handoff-recovery-verify",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "会话交接与恢复的端到端验收：跨会话自动交接分层核对（真实调用计数、主子任务归属、回调补发、回执去重、独立会话验接手），只读交接单全文补齐与写权隔离，并行会话失败取证（jsonl 报错、模型切换、main.log 错误码、切模型继续），会话触顶后重建断点并单次派发，kickoff 确认过期重建。触发：交接验收、跨会话交接、会话失败诊断、会话触顶恢复、kickoff 过期、NO_PENDING。",
+   "source": "skills/session-handoff-recovery-verify",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
+  },
+  {
    "id": "skill:setup-windows-selfhosted-runner",
    "category": "skill",
    "name": "setup-windows-selfhosted-runner",
@@ -2012,6 +2072,21 @@
     "package-identity-migration",
     "share-package-rebuild-triage"
    ]
+  },
+  {
+   "id": "skill:share-package-skill-intake",
+   "category": "skill",
+   "name": "share-package-skill-intake",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "分享包新增技能到现役稳定触发的端到端流程（不含发版打包）：入包前脱敏与 description/触发词约束，补 capability-advisor 祈使句正负样本与相邻技能不抢占，重建 catalog/manifest/文档计数，跑契约门并按 diff 交集归因 RED_NEW，用基线/新包三路安装器 dry-run、baseReady 解封、--install 单条部署，核对字节、索引、skill-load 首位、hook 注入与哈希；含 git 502 只读复核与增量 catalog 部署。触发：分享包新增技能、技能入包、稳定触发、三路部署、增量部署、baseReady。",
+   "source": "skills/share-package-skill-intake",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
   },
   {
    "id": "skill:ship-clean-pr",
@@ -2197,6 +2272,21 @@
    },
    "dependencies": [],
    "aliases": []
+  },
+  {
+   "id": "skill:svn-branch-copy-merge",
+   "category": "skill",
+   "name": "svn-branch-copy-merge",
+   "status": "shipped",
+   "tier": "library",
+   "aliases": [],
+   "description": "SVN 本地分支副本、验证副本安全合回与干净导出前端发布：按修订建立保留历史的本地副本并核对两工作区归属；记录变更清单与文件哈希，合回前重查上游、对共同修改文件做三方合并，校验补丁正反向与重复应用，隔离导出后重新构建回归，仅提交明确路径并回读；从指定版本 svn export 干净构建、部署验收，中文提交走 -F UTF-8。触发：SVN 分支副本、SVN 副本合并、SVN 三方合并、svn export 干净构建、SVN 前端发布。",
+   "source": "skills/svn-branch-copy-merge",
+   "install": {
+    "mode": "copy-skill",
+    "tier": "library"
+   },
+   "dependencies": []
   },
   {
    "id": "skill:systemd-java-service-centos7",
@@ -4216,6 +4306,7 @@
     "script:hook-crash-guard.js",
     "script:image-detail-trigger.js",
     "script:secret-leak-guard.js",
+    "script:svn-sync-guard.js",
     "script:tool-payload-guard.js"
    ]
   },
@@ -4238,6 +4329,7 @@
     "script:memory-risk-guard.js",
     "script:risky-match-guard.js",
     "script:secret-vault-guard.js",
+    "script:svn-sync-guard.js",
     "script:win-path-guard.js"
    ]
   },
@@ -4923,6 +5015,32 @@
    "dependencies": [
     "script:kickoff-core.cjs",
     "script:stop-gate.js"
+   ]
+  },
+  {
+   "id": "script:svn-sync-guard.js",
+   "category": "script",
+   "name": "svn-sync-guard.js",
+   "status": "shipped",
+   "source": "scripts/svn-sync-guard.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:client-root.js"
+   ]
+  },
+  {
+   "id": "script:svn-sync-guard.test.js",
+   "category": "script",
+   "name": "svn-sync-guard.test.js",
+   "status": "shipped",
+   "source": "scripts/svn-sync-guard.test.js",
+   "install": {
+    "mode": "copy-file"
+   },
+   "dependencies": [
+    "script:svn-sync-guard.js"
    ]
   },
   {
