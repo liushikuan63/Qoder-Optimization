@@ -1071,6 +1071,7 @@ During the 0.x line, minor versions may contain breaking changes.
 - @liushikuan63
 
 [Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.7...HEAD
+[0.4.8]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.4...v0.4.5

@@ -28,9 +28,9 @@ description: "分享包新增技能到现役稳定触发的端到端流程（不
 ## 2. 元数据重建
 
 ```bash
-node scripts/pack-share-extras.cjs . --version <当前版本> --apply
-node scripts/pack-share-extras.cjs . --check          # changed=0
-node scripts/carrier-contract-gate.cjs                 # GREEN，硬违约 0
+node ./scripts/pack-share-extras.cjs . --version <当前版本> --apply
+node ./scripts/pack-share-extras.cjs . --check          # changed=0
+node ./scripts/carrier-contract-gate.cjs                 # GREEN，硬违约 0
 ```
 
 - 同步手写推荐清单与分组计数；catalog、manifest、README、INDEX、SKILLS-清单以生成物为准。

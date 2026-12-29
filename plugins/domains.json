@@ -12,7 +12,7 @@
       "name": "qo-engineering",
       "version": "0.4.5",
       "description": "工程与评审 · 架构设计、改动影响、代码评审、协作编辑与 PR 交付。",
-      "skills": ["architecture-designer", "blast-radius", "comment-review", "concurrent-edit-attribution-check", "foreign-subsystem-reuse-probe", "long-task-merge-takeover", "open-code-review-delegate", "reference-contract-to-domain-migration", "safe-text-editing", "ship-clean-pr", "structured-edit-safety", "versioned-workspace-freshness-audit", "why-from-record"],
+      "skills": ["architecture-designer", "blast-radius", "comment-review", "concurrent-edit-attribution-check", "foreign-subsystem-reuse-probe", "long-task-merge-takeover", "open-code-review-delegate", "reference-contract-to-domain-migration", "safe-text-editing", "ship-clean-pr", "structured-edit-safety", "versioned-workspace-freshness-audit", "why-from-record", "svn-branch-copy-merge"],
       "optionalSkills": ["repair-contract"],
       "agents": ["comment-auditor"],
       "note": "委托外部评审时需要单独安装并配置对应的评审工具。"
@@ -21,7 +21,7 @@
       "name": "qo-continuity",
       "version": "0.4.5",
       "description": "会话与接续 · 提取对话证据、核对上下文与任务队列状态。",
-      "skills": ["chat-session-evidence-extraction", "context-continuity-verification", "continuation-state-audit", "dsh-session-format-debug"]
+      "skills": ["chat-session-evidence-extraction", "context-continuity-verification", "continuation-state-audit", "dsh-session-format-debug", "session-handoff-recovery-verify"]
     },
     {
       "name": "qo-testing",
@@ -62,7 +62,7 @@
       "name": "qo-api",
       "version": "0.4.5",
       "description": "API 与集成 · 接口契约、从代码生成对接文档、OAuth 登录与静态文档部署。",
-      "skills": ["api-doc-from-code-evidence", "local-api-contracts", "knife4j-static-deploy", "oauth-login-failure-triage"],
+      "skills": ["api-doc-from-code-evidence", "local-api-contracts", "knife4j-static-deploy", "oauth-login-failure-triage", "readonly-api-handoff-delivery"],
       "scripts": ["integration-doc-check.cjs"]
     },
     {
@@ -99,7 +99,7 @@
       "name": "qo-messaging",
       "version": "0.4.5",
       "description": "消息与实时通信 · Kafka、RabbitMQ、WebSocket 与投递验证。",
-      "skills": ["kafka-best-practices", "mq-delivery-truth-verification", "rabbitmq-expert", "realtime-channel-delivery-triage"]
+      "skills": ["kafka-best-practices", "mq-delivery-truth-verification", "rabbitmq-expert", "realtime-channel-delivery-triage", "mq-consume-volume-forensics"]
     },
     {
       "name": "qo-devops",
@@ -142,13 +142,11 @@
     }
   ],
   "installer": {
-    "skills": [
-      "benign-request-triage", "byok-model-retry", "create-verification-skill", "db-credential-auth-lock-safety", "disk-junction-migration", "evidence-first-skill-redesign",
+    "skills": ["benign-request-triage", "byok-model-retry", "create-verification-skill", "db-credential-auth-lock-safety", "disk-junction-migration", "evidence-first-skill-redesign",
       "falsifiable-secret-scan-closure", "github-accelerator", "global-config-smoke-runner", "hid-device-protocol-probe", "injected-context-slimming",
       "mechanize-rule-into-hook-guard", "memory-link-and-credential-audit", "merge-inbound-qoder-package", "parallel-orchestration", "pause-writer-before-shared-file-edit",
       "proxy-rule-surgery", "remote-readonly-forensics", "rule-enforcement-effectiveness-audit", "rules-conflict-audit", "secret-vault", "self-evolution",
-      "share-package-release", "shipped-app-js-patch-hygiene", "single-client-config-root", "skill-authoring-closure", "skills-router", "verify-windows-cmd-tool"
-    ],
+      "share-package-release", "shipped-app-js-patch-hygiene", "single-client-config-root", "skill-authoring-closure", "skills-router", "verify-windows-cmd-tool", "local-plugin-release-verify", "share-package-skill-intake"],
     "commands": ["checkpoint", "clean-disk", "clean-temp", "context-governor", "converge", "edge-net-check", "fact", "mcp-toggle", "pkg-find", "skill-load", "update-share-package", "verify-package"]
   }
 }
