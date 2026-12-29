@@ -52,7 +52,7 @@
   From code: import { resolveIcon, loadIndex } from './icons.mjs' gives the same resolver (the CLI only runs when this file is
   run directly).
 */
-import { createProfile, removeProfile, spawnChrome } from './chrome-profile.mjs';
+import { createProfile, removeProfile, spawnChrome, waitForChromePort } from './chrome-profile.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -523,9 +523,7 @@ async function measureCmd() {
   const exited = new Promise(resolve => child.once('exit', resolve));
   const killChrome = () => { try { if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); else child.kill('SIGKILL'); } catch {} };
   try {
-    let port = 0;
-    for (let i = 0; i < 100 && !port; i++) { await new Promise(r => setTimeout(r, 150)); try { port = +fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch {} }
-    if (!port) throw new Error('Chrome did not start');
+    const port = await waitForChromePort(profile, child);
     let target;
     for (let i = 0; i < 50 && !target; i++) { try { target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page'); } catch {} if (!target) await new Promise(r => setTimeout(r, 150)); }
     if (!target) throw new Error('no page target');

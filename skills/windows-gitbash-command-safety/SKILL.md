@@ -13,7 +13,7 @@ description: 定位 Git Bash/MSYS 调 Windows 原生程序时的命令遮蔽、�
 
 ## 2. 已安装的 argv 对照
 
-选择本技能会带入 `scripts/shell-boundary-probe.cjs`。在自有目录准备小型普通 JSON 字符串数组 `expected.json`，例如 `["two words", "/groups"]`：
+选择本技能会带入 `<当前已绑定客户端绝对路径>/scripts/shell-boundary-probe.cjs`。在自有目录准备小型普通 JSON 字符串数组 `expected.json`，例如 `["two words", "/groups"]`：
 
 ```text
 node "<当前已绑定客户端绝对路径>/scripts/shell-boundary-probe.cjs" --expect-file "<自有目录的Windows路径>/expected.json" -- "two words" "/groups"

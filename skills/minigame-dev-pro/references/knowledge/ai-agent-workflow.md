@@ -219,6 +219,6 @@ Agent 提出方案 → 人确认 → Agent 执行
 | asset-check.mjs | 自动素材检查 | 可自主 |
 | screenshot.mjs | 自动截图 | 可自主 |
 | real-device.mjs | 真机预览 | 需人扫码 |
-| publish.mjs | 上传发布 | 需人确认 |
+| publish.mjs | 上传微信开发版 | 需获上传授权，提审与发布另核回执 |
 
 详细调用规则见 [references/engine/execution-protocol.md](../engine/execution-protocol.md)

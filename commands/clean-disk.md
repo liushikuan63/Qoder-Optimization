@@ -45,7 +45,8 @@ description: C 盘空间不足时清理早期任务记录 / 缓存——看水�
    node ~/.qoder/scripts/disk-sweeper.js --apply --archive "D:\qoder-archive"
    node ~/.qoder/scripts/disk-sweeper.js --apply --archive "D:\qoder-archive" --apply-extra npm-cache,win-temp
    ```
-   `--apply-extra` **必须与 `--apply` 同时给**，id 不存在直接退 `2`（不猜用户想清哪个）。
+   `--apply-extra` 必须与 `--apply` 同用。未知参数、缺值、缓存 id 缺失或有歧义均退出 `2`。
+   归档目录要选在本次清理范围外。每批使用独立目录，同名文件按条目分开保存。
 5. **复验并记录**：再跑一次不带 `--apply` 的扫描，核对
    `清理前 GB → 清理后 GB`、一档 / 三档剩余计数、`失败 N`；把
    **`--restore "<archivedTo>\manifest.json"` 整条命令**抄进汇报——用户日后要取回就靠它。
@@ -58,16 +59,18 @@ description: C 盘空间不足时清理早期任务记录 / 缓存——看水�
   `AGENTS.md` / `settings.json` / `qoder-*-cwd`（宿主为每个会话建的目录，实测数百个）。
   命中任一路径段就跳过，**即使被 `--root` / `--extra-root` 显式指到**——规则和记忆不能被"清理磁盘"顺手吃掉。
 - **三档只删超限文件、绝不删目录本身**：缓存目录通常被软件假定存在，连根删掉就是把"清理"做成"弄坏正在用的软件"。
-- **归档顺序不可反**：先复制 → 逐文件核字节数 → 才删源；任何一步不过就把源留下并记失败。
+- **保护会话记录**。`.qoder/projects` 和 `.qoder-cn/projects` 只统计体积，显式指定清理根时也跳过。
+- **归档与回取**。逐项核对字节数和 SHA-256，写好清单和索引后再复查并删除源文件。
+  回取使用 `node ~/.qoder/scripts/disk-sweeper.js --restore "<archivedTo>\manifest.json"`。
+  同内容可重复回取，已有不同内容时保留两份并退出 `2`。旧清单无摘要时按字节数检查副本，若多项共用同一路径则暂停回取。
+  需要删除副本时加 `--purge`。所有文件均成功回取且复核一致后才清理已登记的副本，目录中其他文件继续保留。
 - 不动用户文档目录（`Documents` / `Downloads` / 桌面）、不动数据库、不动注册表、不动服务。
 - 需要凭据或影响他人会话的动作先问；不确定归属的产物**保留并在清单里点名**。
 - 只想清本轮临时产物（截图 / 探针脚本）用 `/clean-temp`，它按"图片文本 >3 天、脚本 >15 天"的口径扫。
 
 ## 自测与失效排查
 
-- 改判据必须跑：`node ~/.qoder/scripts/disk-sweeper.test.js`（47 条断言，含"未点名不删""未知 id 退 2"
-  "硬否决 survives `--apply`""归档→回取→purge 闭环"）。
-- 心跳：`~/.qoder/tmp/disk-sweeper/heartbeat.log` 每次运行追加一行（`SCAN` / `APPLY`、剩余 GB、档位、计数）。
-  **验证过配置正确 ≠ 验证过它真的生效**，判"最近有没有跑"看这行。
+- 改判据后运行 `node ~/.qoder/scripts/disk-sweeper.test.js`，覆盖清理范围、同名归档、旧清单、冲突和回取清理。
+- 扫描及执行心跳写在当前客户端的 `tmp/disk-sweeper/heartbeat.log`，记录剩余 GB、档位和计数。`--read-only`、`--check` 和 `--restore` 会跳过心跳。
 - 低水位提醒由 `scripts/session-budget.js` 在 SessionStart 注入；**它读不到盘就返回空串**，
   磁盘检查失败绝不能把会话卡住。

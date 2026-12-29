@@ -41,7 +41,7 @@ description: "只在用户明确要求视觉等价迁移、像素级一致，或
 
 ## 采集截图
 
-若已安装 `responsive-craft`，复用其 [scripts/snapshot.js](../responsive-craft/scripts/snapshot.js) 固定路由与视口并留存基线和候选截图。例如：
+若已安装 `responsive-craft`，复用其 [截图工具](../responsive-craft/scripts/snapshot.js) 固定路由与视口并留存基线和候选截图。例如：
 
 ```powershell
 node <responsive-craft>/scripts/snapshot.js <url> --before --output <evidence-dir> --height <height> --breakpoints <widths>

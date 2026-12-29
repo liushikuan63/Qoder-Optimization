@@ -35,12 +35,25 @@ function rectValid(r) { return r && num(r.top) && num(r.bottom) && r.bottom > r.
 function center(r) { return (r.top + r.bottom) / 2; }
 function intervalGap(a, b) { return Math.max(b.top - a.bottom, a.top - b.bottom); }
 
+function measuredRects(value, label, issues) {
+  if (!Array.isArray(value)) {
+    issues.push(`INVALID_${label.toUpperCase()}_MEASUREMENTS`);
+    return [];
+  }
+  const valid = value.filter(rectValid);
+  if (valid.length !== value.length) issues.push(`INVALID_${label.toUpperCase()}_RECT`);
+  return valid;
+}
+
 function evaluateCheck(c) {
   const issues = [];
   if (!c || typeof c !== 'object') return { name: '?', pass: false, issues: ['INVALID_CHECK'] };
   if (!rectValid(c.control)) issues.push('INVALID_CONTROL_RECT');
   if (!rectValid(c.row)) issues.push('INVALID_ROW_RECT');
   if (issues.length) return { name: c.name || '?', pass: false, issues };
+
+  const siblings = measuredRects(c.siblings, 'sibling', issues);
+  const neighbors = measuredRects(c.neighbors, 'neighbor', issues);
 
   const ctrlH = c.control.bottom - c.control.top;
   const rowH = c.row.bottom - c.row.top;
@@ -51,12 +64,14 @@ function evaluateCheck(c) {
     issues.push(`OUTSIDE_ROW ctrl=[${c.control.top},${c.control.bottom}] row=[${c.row.top},${c.row.bottom}]`);
   }
   const cc = center(c.control);
-  const siblings = Array.isArray(c.siblings) ? c.siblings.filter(rectValid) : [];
   const sameRow = siblings.some(s => Math.abs(center(s) - cc) <= SAME_ROW_CENTER_TOL);
   if (!sameRow) {
-    const neighbors = Array.isArray(c.neighbors) ? c.neighbors.filter(rectValid) : [];
-    const gap = neighbors.length ? Math.min(...neighbors.map(n => intervalGap(c.control, n))) : Infinity;
-    if (gap < MIN_ROW_EXTRA) issues.push(`STANDALONE_FLOATING gap=${gap} < ${MIN_ROW_EXTRA}`);
+    if (!neighbors.length) {
+      issues.push('NEIGHBOR_MEASUREMENT_MISSING');
+    } else {
+      const gap = Math.min(...neighbors.map(n => intervalGap(c.control, n)));
+      if (gap < MIN_ROW_EXTRA) issues.push(`STANDALONE_FLOATING gap=${gap} < ${MIN_ROW_EXTRA}`);
+    }
   }
   return { name: c.name || '?', pass: issues.length === 0, issues };
 }
@@ -135,7 +150,7 @@ const file = args.find(a => !a.startsWith('--'));
 const expectFail = args.includes('--expect-fail');
 const expectPass = args.includes('--expect-pass');
 const asJson = args.includes('--json');
-if (!file) {
+if (!file || (expectFail && expectPass)) {
   console.error('用法：node assert-control-placement.cjs <measure.json> [--expect-pass|--expect-fail] [--json] | --selftest');
   process.exit(2);
 }
@@ -155,8 +170,10 @@ else {
   console.log('ALL_PASS=' + report.allPass);
 }
 
-let code;
-if (expectFail) code = report.allPass ? 1 : 0;
-else code = report.allPass ? 0 : 1;
-if (expectPass && !report.allPass) code = 1;
-process.exit(code);
+// A broken collector must not satisfy the negative control on an old build.
+if (expectFail && report.results.some(r => r.issues.some(issue =>
+  issue.startsWith('INVALID_') || issue === 'NEIGHBOR_MEASUREMENT_MISSING'))) {
+  console.error('INPUT_ERROR --expect-fail 需要有效的控件、行和相邻区域量测');
+  process.exit(2);
+}
+process.exit(report.allPass === expectFail ? 1 : 0);

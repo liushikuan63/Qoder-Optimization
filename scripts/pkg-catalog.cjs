@@ -8,17 +8,16 @@
 // 退出码：0 成功；1 安装失败/目标已存在；2 参数或条目错误；3 检索无命中。
 'use strict';
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { clientRoot } = require('./client-root.js');
 const { dependenciesFor } = require('./package-dependencies.cjs');
 const { isPublicFile, scriptDirectoryFiles } = require('./pack-share-extras.cjs');
 const { norm, CAT_LABEL, hay, scoreEntry } = require('./pkg-catalog-score.cjs');
-const CLIENT_ROOT = clientRoot();
+const CLIENT_ROOT = clientRoot(undefined, process.argv[1]);
 const { spawnSync } = require('child_process');
 const { createHash } = require('crypto');
+const { isUtf8 } = require('node:buffer');
 
-const HOME = os.homedir();
 const QODER = CLIENT_ROOT;
 const POINTER = path.join(QODER, 'share-package.json');
 const argv = process.argv.slice(2);
@@ -87,12 +86,19 @@ function validateArgs() {
 function resolveCatalog() {
   if (CATALOG_ARG) return path.resolve(CATALOG_ARG);
   if (process.env.QODER_SHARE_CATALOG) return path.resolve(process.env.QODER_SHARE_CATALOG);
-  try {
-    const p = readJson(POINTER);
-    if (p.catalog) return path.resolve(p.catalog);
-  } catch {}
-  const local = path.join(__dirname, '..', 'catalog.json');
-  return fs.existsSync(local) ? local : '';
+  let stat;
+  try { stat = fs.lstatSync(POINTER); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    const local = path.join(__dirname, '..', 'catalog.json');
+    return fs.existsSync(local) ? local : '';
+  }
+  // Only an absent registration permits the bundled fallback. Resolve older
+  // relative pointers like capability-advisor, independently of the caller cwd.
+  if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('share-package.json 必须是普通文件');
+  const pointer = readJson(POINTER);
+  if (typeof pointer?.catalog !== 'string' || !pointer.catalog.trim()) throw new Error('share-package.json 缺少有效的 catalog 路径');
+  return path.resolve(QODER, pointer.catalog);
 }
 
 function loadCatalog() {
@@ -101,7 +107,8 @@ function loadCatalog() {
     fail(2, '找不到 catalog.json：请先 `pkg-catalog.cjs register <分享包目录>`，或加 --catalog <路径>');
   }
   const catalog = readCatalog(file);
-  return { file, root: path.dirname(file), catalog, entries: catalog.entries };
+  const root = path.dirname(file);
+  return { file, root, catalog, edition: packageEdition(root, catalog), entries: catalog.entries };
 }
 
 function readCatalog(file) {
@@ -115,24 +122,51 @@ function readCatalog(file) {
   return catalog;
 }
 
-function digestOf(file, client, bindings) {
-  try {
-    if (client) return createHash('sha256').update(require('./capability-roots.cjs').readFileWithin(client, file, bindings)).digest('hex');
-    const st = fs.lstatSync(file);
-    if (!st.isFile() || st.isSymbolicLink()) return null;
-    return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-  } catch { return null; }
+// These two scripts run from the unpacked rules edition and have no client target.
+const RULES_INSTALLERS = ['script:install-package.cjs', 'script:install-node.ps1'];
+
+function packageEdition(root, catalog) {
+  const file = path.join(root, 'edition.json');
+  if (!fs.existsSync(file)) return 'source';
+  const { edition, version } = readJson(file);
+  if (!['rules', 'full'].includes(edition) || !version || version !== catalog.package?.version) {
+    throw new Error('edition.json 与包目录不一致');
+  }
+  return edition;
 }
 
-// 文本文件按行尾归一后再比对：本机 CRLF 与包内 LF 是环境约定差异，
-// 不能每次都当成“内容不同”报；二进制仍按原始字节。
+function quoteShellArgument(value) {
+  const argument = String(value);
+  if (process.platform === 'win32') return "'" + argument.replace(/'/g, "''") + "'";
+  return "'" + argument.replace(/'/g, "'\\''") + "'";
+}
+
+function packagePreviewCommand(catalogFile, clientRoot = QODER) {
+  const root = path.dirname(path.resolve(catalogFile));
+  const installer = path.join(root, 'scripts', 'install-package.cjs').split(path.sep).join('/');
+  const client = path.resolve(clientRoot).split(path.sep).join('/');
+  return 'node ' + quoteShellArgument(installer) + ' --client-root ' + quoteShellArgument(client) + ' --dry-run';
+}
+
+function formatRulesPackagePrompt(catalogFile, clientRoot = QODER, action = 'ASK_INSTALL_OR_UPDATE') {
+  const operation = action === 'ASK_UPDATE' ? '更新' : '安装或更新';
+  return 'NEXT_ACTION: ' + action + ' — 规则版必须整套' + operation + '；先核对整套预演和本地差异，再询问是否应用，未获明确选择不得应用。\n' + packagePreviewCommand(catalogFile, clientRoot);
+}
+
+function formatPresenceLabel(presence, edition) {
+  if (edition !== 'rules') return presence.label;
+  if (presence.present === false) return '本地未发现（规则版需整套安装）';
+  if (presence.differs === true) return '本地文件已存在（与包内不同，需审查整套更新）';
+  return presence.label;
+}
+
+// 仅为有效 UTF-8 文本归一行尾。其他编码按原字节比对，避免不同字节都解码成 U+FFFD。
 const TEXTUAL = /\.(md|markdown|txt|js|cjs|mjs|ts|tsx|jsx|vue|json|ya?ml|py|ps1|psm1|sh|bash|bat|cmd|html?|css|scss|less|svg|xml|ini|cfg|conf|toml|properties|gradle|java)$/i;
 function normalizedDigest(file, client, bindings) {
-  try {
-    const buf = client ? require('./capability-roots.cjs').readFileWithin(client, file, bindings) : fs.readFileSync(file);
-    if (!buf || !TEXTUAL.test(path.basename(file)) || buf.includes(0)) return createHash('sha256').update(buf).digest('hex');
-    return createHash('sha256').update(Buffer.from(buf.toString('utf8').replace(/\r\n/g, '\n'), 'utf8')).digest('hex');
-  } catch { return null; }
+  if (!client && !fs.lstatSync(file).isFile()) return null;
+  const bytes = client ? require('./capability-roots.cjs').readFileWithin(client, file, bindings) : fs.readFileSync(file);
+  const normalize = TEXTUAL.test(file) && bytes.includes(13) && !bytes.includes(0) && isUtf8(bytes);
+  return createHash('sha256').update(normalize ? bytes.toString('utf8').replace(/\r\n/g, '\n') : bytes).digest('hex');
 }
 
 // 只比对包内会安装的公开文件：本地新增文件与 .bak 不参与判断，
@@ -149,7 +183,7 @@ function packageFiles(root, rel) {
       if (st.isDirectory()) {
         if (!walk(full, next)) return false;
       } else if (st.isFile()) {
-        const hash = digestOf(full);
+        const hash = normalizedDigest(full);
         if (!hash) return false;
         files.push({ rel: next.slice(rel.length + 1), hash });
       } else {
@@ -169,28 +203,23 @@ function compareWithPackage(e, root, localTarget, client = path.dirname(path.dir
     if (!within(fs.realpathSync(root), fs.realpathSync(src))) return null;
     if (e.category === 'skill' || (e.category === 'script' && e.install?.mode === 'copy-directory')) {
       const files = packageFiles(root, e.source);
-      if (!files || !files.length) return null;
+      if (!files?.length || (e.category === 'skill' && !files.some(f => f.rel === 'SKILL.md'))) return null;
       for (const f of files) {
         const installed = path.join(localTarget, f.rel);
         try { require('./capability-roots.cjs').assertClientPath(client, installed, bindings); if (!fs.existsSync(installed) || !fs.lstatSync(installed).isFile()) return { differs: true, file: f.rel }; } catch { return null; }
-        if (f.hash === (digestOf(installed, client, bindings))) continue;
-        const installedHash = normalizedDigest(installed, client, bindings);
-        if (!installedHash) return null;
-        if (installedHash !== normalizedDigest(path.join(root, e.source, f.rel))) return { differs: true, file: f.rel };
+        if (f.hash !== normalizedDigest(installed, client, bindings)) return { differs: true, file: f.rel };
       }
       return { differs: false };
     }
-    const sourceHash = digestOf(src);
-    const localHash = digestOf(localTarget, client, bindings);
-    if (!sourceHash || !localHash) return null;
-    if (sourceHash !== localHash && normalizedDigest(src) !== normalizedDigest(localTarget, client, bindings)) return { differs: true, file: path.basename(localTarget) };
-    return { differs: false, file: path.basename(localTarget) };
+    const sourceHash = normalizedDigest(src);
+    if (!sourceHash) return null;
+    return { differs: sourceHash !== normalizedDigest(localTarget, client, bindings), file: path.basename(localTarget) };
   } catch {
     return null;
   }
 }
 
-function localPresence(e, root = '', client = QODER, bindings) {
+function localPresence(e, root = '', client = QODER, bindings, providers) {
   if (e.category === 'plugin' || e.category === 'mcp') return { label: '安装/连接状态未核验，先用平台工具核对', present: null, differs: null, installedPaths: [] };
   const roots = e.category === 'skill' ? ['skills', 'skills-library'] :
     ({ script: ['scripts'], command: ['commands'], agent: ['agents'] }[e.category] || []);
@@ -210,7 +239,16 @@ function localPresence(e, root = '', client = QODER, bindings) {
     } catch { unverified = true; }
   }
   if (unverified) return { present: null, differs: null, label: '按需目录尚未绑定，未读取其内容', installedPaths: found.map(item => item.target) };
-  if (!found.length) return { present: false, differs: null, label: '本地未发现', installedPaths: [] };
+  if (!found.length) {
+    // Installation explicitly passes null to examine the old, physical copy.
+    if (providers === undefined && fs.existsSync(path.join(client, 'plugins/installed_plugins_v2.json'))) {
+      providers = require('./plugin-providers.cjs').activeProviders(client);
+    }
+    const provider = providers?.get(e.id);
+    if (provider) return { present: true, differs: false, plugin: provider.plugin, label: '由用户插件提供：' + provider.plugin,
+      installedPaths: [e.category === 'skill' ? path.dirname(provider.file) : provider.file] };
+    return { present: false, differs: null, label: '本地未发现', installedPaths: [] };
+  }
   const installedPaths = found.map(item => item.target);
   const where = found.map(f => f.root).join(' + ');
   // Both tiers may exist even when a later index build would reject the duplicate.
@@ -225,18 +263,26 @@ function localPresence(e, root = '', client = QODER, bindings) {
   return { present: true, differs: null, installedPaths, label: `本地文件已存在（${where}；包内来源不可比对，未验装载）` };
 }
 
+function discoveryPresence(entry, root, edition) {
+  if (edition === 'rules' && RULES_INSTALLERS.includes(entry.id)) {
+    return { installerOnly: true, present: null, differs: null, label: '仅供解压包安装使用，无需复制到客户端' };
+  }
+  return localPresence(entry, root);
+}
+
 function needsAsk(e, presence) {
   return e.status === 'shipped' && (presence.present === false || presence.differs === true);
 }
 
-function formatEntry(e, catalogFile = '', presence = localPresence(e, catalogFile ? path.dirname(catalogFile) : '')) {
+function formatEntry(e, catalogFile = '', presence = localPresence(e, catalogFile ? path.dirname(catalogFile) : ''), edition = 'source') {
   const BADGE = { shipped: '随包', external: '外部', disabled: '来源已停用', template: '模板', recommended: '推荐', optional: '可选', 'on-demand': '按需', bundled: '随客户端' };
   const badge = BADGE[e.status] || e.status;
   const installer = path.join(QODER, 'scripts', 'pkg-catalog.cjs');
   const catalogArg = catalogFile ? ' --catalog ' + JSON.stringify(catalogFile) : '';
-  const lines = [`${e.id}  [${e.category}/${badge}]  ${e.name}`, '  ' + presence.label];
+  const lines = [`${e.id}  [${e.category}/${badge}]  ${e.name}`, '  ' + formatPresenceLabel(presence, edition)];
   if (e.description) lines.push('  ' + e.description.slice(0, 140));
-  if (e.install && e.install.command && (presence.present !== true || presence.differs === true)) lines.push('  ' + e.install.command);
+  if (edition !== 'rules' && e.install && e.install.command && (presence.present !== true || presence.differs === true)) lines.push('  ' + e.install.command);
+  if (edition === 'rules') return lines.join('\n');
   if (e.status === 'shipped' && presence.present === false) {
     lines.push(`  安装预演：node ${JSON.stringify(installer)} install ${JSON.stringify(e.id)}${catalogArg}`);
   } else if (e.status === 'shipped' && presence.differs === true) {
@@ -260,7 +306,7 @@ function searchEntries(entries, query, limit = 8) {
 }
 
 function cmdSearch() {
-  const { file, entries } = loadCatalog();
+  const { file, edition, entries } = loadCatalog();
   if (!value) fail(2, '用法：pkg-catalog.cjs search <关键词>');
   const hits = searchEntries(entries, value);
   if (!hits.length) { console.error(`NO_MATCH 包内索引没有「${value}」。可换同义词再查，或到技能库/扩展市场找。`); process.exit(3); }
@@ -268,11 +314,12 @@ function cmdSearch() {
   console.log(`命中 ${hits.length} 条（按相关度排序）：`);
   let ask = 0;
   for (const h of hits) {
-    const presence = localPresence(h.e, root);
-    console.log(formatEntry(h.e, file, presence));
+    const presence = discoveryPresence(h.e, root, edition);
+    console.log(formatEntry(h.e, file, presence, edition));
     if (needsAsk(h.e, presence)) ask++;
   }
-  if (ask) console.log(`\nNEXT_ACTION: ASK_INSTALL_OR_UPDATE — ${ask} 条可安装或可更新；必须用 AskUserQuestion 询问用户，未获明确选择不得执行安装或更新。`);
+  if (ask && edition === 'rules') console.log('\n' + formatRulesPackagePrompt(file));
+  else if (ask) console.log(`\nNEXT_ACTION: ASK_INSTALL_OR_UPDATE — ${ask} 条可安装或可更新；必须用 AskUserQuestion 询问用户，未获明确选择不得执行安装或更新。`);
 }
 
 function cmdShow() {
@@ -284,17 +331,21 @@ function cmdShow() {
 }
 
 function cmdList() {
-  const { file, entries } = loadCatalog();
+  const { file, edition, entries } = loadCatalog();
   const root = path.dirname(file);
   const rows = CATEGORY ? entries.filter((e) => e.category === CATEGORY) : entries;
   const by = {};
   for (const e of rows) by[e.category] = (by[e.category] || 0) + 1;
   console.log(`共 ${rows.length} 条：` + Object.entries(by).map(([k, v]) => `${k}=${v}`).join(' / '));
+  let ask = false;
   for (const e of rows) {
-    const presence = localPresence(e, root);
-    const tag = needsAsk(e, presence) ? (presence.present === false ? '  [可安装]' : '  [可更新]') : '';
-    console.log(`- ${e.id}  [包标记:${e.status}]  ${e.name}  ${presence.label}${tag}`);
+    const presence = discoveryPresence(e, root, edition);
+    const needsAction = needsAsk(e, presence);
+    const tag = needsAction && edition !== 'rules' ? (presence.present === false ? '  [可安装]' : '  [可更新]') : '';
+    ask ||= needsAction;
+    console.log(`- ${e.id}  [包标记:${e.status}]  ${e.name}  ${formatPresenceLabel(presence, edition)}${tag}`);
   }
+  if (ask && edition === 'rules') console.log('\n' + formatRulesPackagePrompt(file));
 }
 
 // 本机预期差异登记：每台机器单独生成，不入包（避免把某台机器的项目名/路径
@@ -309,17 +360,18 @@ function localDriftRegistry(client = QODER) {
 }
 
 function cmdDrift() {
-  const { file, entries } = loadCatalog();
+  const { file, edition, entries } = loadCatalog();
   const root = path.dirname(file);
   const registry = localDriftRegistry();
   const rows = [], unknown = [];
   for (const e of entries) {
-    const presence = localPresence(e, root);
+    const presence = discoveryPresence(e, root, edition);
+    if (presence.installerOnly) continue;
     if (e.status === 'shipped' && presence.present === true && presence.differs === true) rows.push({ e, presence });
-    if (e.status === 'shipped' && presence.present === true && presence.differs === null) unknown.push({ e, presence });
+    if (e.status === 'shipped' && presence.present !== false && presence.differs === null) unknown.push({ e, presence });
   }
   if (unknown.length) {
-    console.log(`DRIFT_UNVERIFIED ${unknown.length} 条已安装内容无法完成包内比对：`);
+    console.log(`DRIFT_UNVERIFIED ${unknown.length} 条本地状态或包内内容无法核验：`);
     for (const { e, presence } of unknown) console.log(`- ${e.id}  ${presence.label}`);
     process.exitCode = 2;
   }
@@ -337,8 +389,12 @@ function cmdDrift() {
   if (!actionable.length) return;
   console.log(`DRIFT ${actionable.length} 条已安装但与包内不同（可更新或本地已改）：`);
   for (const { e, presence } of actionable) console.log(`- ${e.id}  ${e.name}\n  ${presence.label}`);
-  console.log('\nNEXT_ACTION: ASK_UPDATE — 必须用 AskUserQuestion 逐条询问是否更新；更新前三路比对并备份，未获明确选择不得 --force 覆盖。');
-  console.log('文案对比：先用 merge-inbound-qoder-package 的 pkg-diff review --inbound <包目录> --local <客户端目录> [--baseline <旧包>] 逐文件看差异，再逐条询问（保留本地 / 采纳包内 / 手工合并 / 跳过）。');
+  if (edition === 'rules') {
+    console.log('\n' + formatRulesPackagePrompt(file, QODER, 'ASK_UPDATE'));
+  } else {
+    console.log('\nNEXT_ACTION: ASK_UPDATE — 必须用 AskUserQuestion 逐条询问是否更新；更新前三路比对并备份，未获明确选择不得 --force 覆盖。');
+    console.log('文案对比：先用 merge-inbound-qoder-package 的 pkg-diff review --inbound <包目录> --local <客户端目录> [--baseline <旧包>] 逐文件看差异，再逐条询问（保留本地 / 采纳包内 / 手工合并 / 跳过）。');
+  }
 }
 
 function within(root, p) {
@@ -346,9 +402,9 @@ function within(root, p) {
   return rel && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-function installTarget(e, root) {
-  const tier = TIER || e.install.tier || 'library';
+function installTarget(e) {
   if (e.category === 'skill') {
+    const tier = TIER || 'library';
     if (!['core', 'library'].includes(tier)) fail(2, '--tier 只能是 core 或 library');
     return { target: path.join(QODER, tier === 'core' ? 'skills' : 'skills-library', e.name), tier };
   }
@@ -394,7 +450,10 @@ function promptResidentTier(entry) {
 }
 
 function cmdInstall() {
-  const { root, entries } = loadCatalog();
+  const { file, root, entries, edition } = loadCatalog();
+  if (edition === 'rules') {
+    fail(2, '规则版固定整套安装，请运行以下命令核对整套更新：\n' + packagePreviewCommand(file));
+  }
   const rootBindings = require('./capability-roots.cjs').readBindings(QODER);
   const rootsFile = path.join(QODER, 'capability-roots.json');
   const bindingSnapshot = () => {
@@ -410,6 +469,13 @@ function cmdInstall() {
   if (!value) fail(2, '用法：pkg-catalog.cjs install <id|名称> [--apply] [--tier core|library] [--force]');
   const e = findEntry(entries, value);
   if (!e) fail(2, `没有条目「${value}」，先 search`);
+  if (fs.existsSync(path.join(QODER, 'plugins/installed_plugins_v2.json'))) {
+    const provider = require('./plugin-providers.cjs').activeProviders(QODER).get(e.id);
+    if (provider) {
+      console.log(e.id + ' 已由用户插件 ' + provider.plugin + ' 提供。若要改回本地副本，先停用插件再运行全量更新。');
+      return;
+    }
+  }
   if (!e.install || typeof e.install !== 'object' || Array.isArray(e.install)) {
     fail(2, '条目的 install 格式无效：请使用已修复的分享包索引');
   }
@@ -422,11 +488,6 @@ function cmdInstall() {
     console.log(`[模板] ${e.name} 需手工合并：`);
     console.log('  ' + (e.install.note || '见 mcp/README-mcp.md'));
     return;
-  }
-  // Resident count is a per-user choice, not a package constant: ask only for
-  // the skill actually selected, once, and only in a real interactive apply.
-  if (APPLY && !TIER && e.category === 'skill' && !NON_INTERACTIVE && process.stdin.isTTY && process.stdout.isTTY) {
-    TIER = promptResidentTier(e);
   }
   const assertNoLinks = (file, skipModules = false) => {
     const st = fs.lstatSync(file);
@@ -501,21 +562,25 @@ function cmdInstall() {
       if (!dependency) fail(2, '缺少依赖条目：' + id);
       visit(dependency);
     }
-    const t = installTarget(entry, root);
+    const t = installTarget(entry);
     assertDestination(t.target);
     if (entry.category === 'skill') {
       const other = path.join(QODER, t.tier === 'core' ? 'skills-library' : 'skills', entry.name);
+      assertDestination(other);
+      // 单项新增常驻由用户决定。更新沿用唯一的原落点，显式换层请走 tier-skills。
       if (fs.existsSync(other)) {
-        if (entry === e || fs.existsSync(t.target)) fail(1, '另一层已有同名技能，请先明确迁移：' + entry.name);
-        assertNoLinks(other);
-        if (!fs.existsSync(path.join(other, 'SKILL.md'))) fail(1, '已安装依赖不完整：' + entry.id);
+        if ((entry === e && TIER) || fs.existsSync(t.target)) fail(1, '另一层已有同名技能，请先明确迁移：' + entry.name);
         t.target = other;
+      } else if (entry === e && APPLY && !TIER && !NON_INTERACTIVE && process.stdin.isTTY && process.stdout.isTTY && !fs.existsSync(t.target)) {
+        TIER = promptResidentTier(e);
+        if (TIER === 'core') t.target = other;
       }
     }
     if (fs.existsSync(t.target)) {
       assertNoLinks(t.target, directoryScript && entry !== e);
       if (entry === e && !FORCE) fail(1, `目标已存在：${t.target}（确需覆盖加 --force）`);
       if (entry !== e) {
+        if (entry.category === 'skill' && !fs.lstatSync(path.join(t.target, 'SKILL.md'), { throwIfNoEntry: false })?.isFile()) fail(1, '已安装依赖不完整：' + entry.id);
         if (directoryScript) scriptDirectoryFiles(path.dirname(t.target), path.basename(t.target));
         visiting.delete(entry.id); visited.add(entry.id); return;
       }
@@ -526,7 +591,7 @@ function cmdInstall() {
   };
   visit(e);
   for (const item of plan) console.log(`[${APPLY ? '安装' : '预演'}] ${item.entry.id} → ${item.target}`);
-  if (e.category === 'skill' && !TIER) console.log('  技能默认进按需库；交互执行 --apply 时会询问是否常驻，非交互请显式 --tier core|library。');
+  if (e.category === 'skill' && !TIER) console.log('  新技能默认进按需库，交互执行 --apply 时会询问是否常驻，更新沿用原层级。可用 --tier core|library 显式指定。');
   if (!APPLY) { console.log('  未写盘；确认后加 --apply。'); return; }
   if (rootBindings && plan.some(item => item.entry.category === 'skill')) {
     const checked = new Set();
@@ -578,7 +643,7 @@ function cmdInstall() {
     for (let i = 0; i < plan.length; i++) {
       const item = plan[i];
       item.staged = path.join(stage, 'new-' + i);
-      if (rootBindings && path.basename(path.dirname(item.target)) === 'skills-library') {
+      if (item.previous && rootBindings && path.basename(path.dirname(item.target)) === 'skills-library') {
         assertDestination(item.target);
         if (!externalStages.length) {
           const dir = fs.mkdtempSync(path.join(rootBindings.library.real, '.pkg-install-')); externalStages.push(dir);
@@ -589,10 +654,12 @@ function cmdInstall() {
       fs.cpSync(item.src, item.staged, { recursive: true, force: false, errorOnExist: true,
         filter: file => isPublicFile(path.relative(root, file).split(path.sep).join('/')) });
     }
+    // The journal connects same-volume library backups to the client stage.
+    assertStages();
+    const targets = plan.map(item => ({ id: item.entry.id, target: item.target, backup: item.backup }));
+    fs.writeFileSync(path.join(stage, 'recovery.json'), JSON.stringify({ externalStages, targets }), { flag: 'wx', mode: 0o600 });
     for (const item of plan) {
       assertStages();
-      // The journal connects same-volume library backups to the client stage.
-      fs.writeFileSync(path.join(stage, 'recovery.json'), JSON.stringify({ externalStages, targets: plan.map(item => ({ id: item.entry.id, target: item.target, backup: item.backup })) }), { mode: 0o600 });
       assertDestination(item.target);
       fs.mkdirSync(path.dirname(item.target), { recursive: true });
       assertDestination(item.target);
@@ -602,6 +669,7 @@ function cmdInstall() {
         fs.renameSync(item.target, item.backup);
         item.originalMoved = true;
         assertStages();
+        if (fingerprint(item.backup) !== item.before) throw new Error('目标在移入备份时已变化：' + item.entry.id);
       }
       copyExclusive(item.staged, item.target, item.owned);
     }
@@ -674,61 +742,42 @@ function cmdInstall() {
           else copyExclusive(item.backup, item.target, []);
         }
       }
-      if (indexOwned.length) {
-        const owned = indexOwned[0];
-        let current;
-        try { current = indexSnapshot(indexPath); } catch { conflict = true; }
-        if (current) {
-          if (sameIndex(current, owned)) fs.unlinkSync(indexPath);
-          else conflict = true;
-        }
-      }
-      if (indexMoved) {
-        // Linking is exclusive: restoring a backup must never replace a path
-        // created by another writer while skill-file rollback was running.
-        try { fs.linkSync(indexBackup, indexPath); }
-        catch (restoreError) { if (restoreError.code === 'EEXIST') conflict = true; else throw restoreError; }
-      }
-      if (catalogOwned.length) {
-        const owned = catalogOwned[0];
-        let current;
-        try { current = indexSnapshot(catalogPath); } catch { conflict = true; }
-        if (current) {
-          if (!sameIndex(current, owned)) conflict = true;
-          else {
-            // Inspect the actual withdrawn object; an ownership read alone
-            // cannot authorize unlinking a path another writer has replaced.
-            const withdrawn = path.join(stage, 'withdrawn-catalog.md');
-            fs.renameSync(catalogPath, withdrawn);
-            if (sameIndex(indexSnapshot(withdrawn), owned)) fs.unlinkSync(withdrawn);
-            else {
-              try { fs.linkSync(withdrawn, catalogPath); } catch {}
+      const metadata = [
+        [indexPath, indexBackup, indexMoved, indexOwned[0]],
+        [catalogPath, catalogBackup, catalogMoved, catalogOwned[0]],
+        [residentPath, residentBackup, residentMoved, residentOwned[0]],
+      ];
+      for (const [file, backup, moved, owned] of metadata) {
+        if (!owned && !moved) continue;
+        assertStages();
+        if (owned) {
+          let current;
+          try { current = indexSnapshot(file); } catch { conflict = true; continue; }
+          if (current) {
+            if (!sameIndex(current, owned)) { conflict = true; continue; }
+            // Recheck the actual withdrawn file before restoring an old copy.
+            // Another writer may have replaced the path after our first read.
+            const withdrawn = path.join(stage, 'withdrawn-' + path.basename(file));
+            fs.renameSync(file, withdrawn);
+            if (!sameIndex(indexSnapshot(withdrawn), owned)) {
+              try { fs.linkSync(withdrawn, file); } catch {}
               conflict = true;
+              continue;
             }
           }
         }
-      }
-      if (catalogMoved) {
-        try { fs.linkSync(catalogBackup, catalogPath); }
-        catch (restoreError) { if (restoreError.code === 'EEXIST') conflict = true; else throw restoreError; }
-      }
-      if (residentOwned.length) {
-        const owned = residentOwned[0];
-        let current;
-        try { current = indexSnapshot(residentPath); } catch { conflict = true; }
-        if (current) {
-          if (sameIndex(current, owned)) fs.unlinkSync(residentPath);
-          else conflict = true;
+        if (moved) {
+          try { fs.linkSync(backup, file); }
+          catch (restoreError) { if (restoreError.code === 'EEXIST') conflict = true; else throw restoreError; }
         }
-      }
-      if (residentMoved) {
-        try { fs.linkSync(residentBackup, residentPath); }
-        catch (restoreError) { if (restoreError.code === 'EEXIST') conflict = true; else throw restoreError; }
       }
       if (conflict) throw new Error('目标内容或归属变化，未完整回滚；保留文件与备份供核对：' + stage);
       restored = true;
     } finally {
-      if (restored) fs.rmSync(stage, { recursive: true, force: true });
+      if (restored) {
+        assertStages();
+        for (const dir of [...externalStages, stage]) fs.rmSync(dir, { recursive: true, force: true });
+      }
     }
     fail(1, '安装失败，已回滚：' + error.message);
   }
@@ -755,7 +804,10 @@ const usage = () => console.log([
   '  register [<包目录>]             登记分享包位置（供 skill-load 兜底检索）',
 ].join('\n'));
 
-module.exports = { resolveCatalog, readCatalog, searchEntries, formatEntry, localPresence, needsAsk, compareWithPackage };
+module.exports = {
+  resolveCatalog, readCatalog, packageEdition, RULES_INSTALLERS, packagePreviewCommand, formatRulesPackagePrompt,
+  searchEntries, formatEntry, localPresence, discoveryPresence, needsAsk, compareWithPackage,
+};
 if (require.main === module) {
   try {
     validateArgs();

@@ -4,16 +4,35 @@ const path = require('path');
 
 const MAX_BYTES = 256 * 1024 * 1024;
 const MAX_ENTRIES = 20000;
+const MAX_TOTAL_ARCHIVE_BUFFER_BYTES = 512 * 1024 * 1024;
+// Archive names are metadata, not content. Bound them before decoding so a
+// single PAX/GNU record cannot create an outsized transient allocation.
+const MAX_MEMBER_NAME_BYTES = 4096;
+const MAX_METADATA_BYTES = 64 * 1024;
+const MAX_TOTAL_NAME_BYTES = 8 * 1024 * 1024;
 
 function safeName(name) {
+  if (typeof name !== 'string' || Buffer.byteLength(name, 'utf8') > MAX_MEMBER_NAME_BYTES) {
+    throw new Error('archive member name too long');
+  }
   const clean = name.replace(/^(?:\.\/)+/, '').replace(/\/$/, '');
   if (!clean || clean === '.') return '';
-  if (path.posix.isAbsolute(clean) || /[\\:\x00-\x1f]/.test(clean) || clean.split('/').some(p => p === '..' || !p)) throw new Error('unsafe archive member');
+  if (path.posix.isAbsolute(clean) || /[\\:\x00-\x1f]/.test(clean)) throw new Error('unsafe archive member');
+  let start = 0;
+  while (start <= clean.length) {
+    const end = clean.indexOf('/', start);
+    const segment = clean.slice(start, end < 0 ? clean.length : end);
+    if (!segment || segment === '..') throw new Error('unsafe archive member');
+    if (end < 0) break;
+    start = end + 1;
+  }
   return clean;
 }
 
 function tarEntries(bytes) {
   const entries = [];
+  const names = new Set();
+  let totalNameBytes = 0;
   let offset = 0;
   let pendingName;
   while (offset + 512 <= bytes.length) {
@@ -28,32 +47,46 @@ function tarEntries(bytes) {
     offset += 512 + Math.ceil(size / 512) * 512;
     const type = text(156, 157);
     if (type === 'x' || type === 'g') {
+      if (data.length > MAX_METADATA_BYTES) throw new Error('archive metadata limit exceeded');
       let p = 0;
       while (p < data.length) {
         const space = data.indexOf(32, p);
+        if (space < p) throw new Error('invalid pax record');
         const n = Number(data.subarray(p, space).toString());
-        if (space < p || !Number.isSafeInteger(n) || n <= space - p + 1 || p + n > data.length) throw new Error('invalid pax record');
+        if (!Number.isSafeInteger(n) || n <= space - p + 1 || p + n > data.length || n > MAX_METADATA_BYTES) throw new Error('invalid pax record');
         const record = data.subarray(space + 1, p + n - 1).toString();
-        if (record.startsWith('path=')) pendingName = record.slice(5);
+        if (record.startsWith('path=')) {
+          pendingName = record.slice(5);
+          if (Buffer.byteLength(pendingName, 'utf8') > MAX_MEMBER_NAME_BYTES) throw new Error('archive member name too long');
+        }
         if (record.startsWith('GNU.sparse')) throw new Error('sparse archive unsupported');
         p += n;
       }
       continue;
     }
-    if (type === 'L') { pendingName = data.toString().split('\0')[0]; continue; }
+    if (type === 'L') {
+      if (data.length > MAX_METADATA_BYTES) throw new Error('archive metadata limit exceeded');
+      const nul = data.indexOf(0);
+      pendingName = data.subarray(0, nul < 0 ? data.length : nul).toString();
+      if (Buffer.byteLength(pendingName, 'utf8') > MAX_MEMBER_NAME_BYTES) throw new Error('archive member name too long');
+      continue;
+    }
     const name = safeName(pendingName || (text(345, 500) ? text(345, 500) + '/' : '') + text(0, 100));
     pendingName = undefined;
     if (type === '5') continue;
     if (type !== '0' && type !== '') throw new Error('archive links and special members unsupported');
-    if (!name || entries.some(e => e.name === name)) throw new Error('duplicate or empty archive member');
+    if (!name || names.has(name)) throw new Error('duplicate or empty archive member');
+    totalNameBytes += Buffer.byteLength(name, 'utf8');
+    if (totalNameBytes > MAX_TOTAL_NAME_BYTES) throw new Error('archive member name budget exceeded');
     entries.push({ name, data });
+    names.add(name);
     if (entries.length > MAX_ENTRIES) throw new Error('archive entry limit exceeded');
   }
   if (!entries.length || offset > bytes.length) throw new Error('empty or truncated tar');
   return entries;
 }
 
-function zipEntries(bytes) {
+function zipEntries(bytes, maxInflatedBytes) {
   let end = bytes.length - 22;
   while (end >= Math.max(0, bytes.length - 65557) && bytes.readUInt32LE(end) !== 0x06054b50) end--;
   if (end < 0 || bytes.readUInt32LE(end) !== 0x06054b50 || end + 22 + bytes.readUInt16LE(end + 20) !== bytes.length) throw new Error('invalid zip directory');
@@ -64,7 +97,10 @@ function zipEntries(bytes) {
   if (centralStart + bytes.readUInt32LE(end + 12) !== end) throw new Error('zip directory size mismatch');
   let cursor = centralStart;
   let total = 0;
+  let totalInflated = 0;
+  let totalNameBytes = 0;
   const entries = [];
+  const names = new Set();
   for (let i = 0; i < count; i++) {
     if (cursor + 46 > end || bytes.readUInt32LE(cursor) !== 0x02014b50) throw new Error('invalid zip member');
     const flags = bytes.readUInt16LE(cursor + 8), method = bytes.readUInt16LE(cursor + 10);
@@ -76,25 +112,49 @@ function zipEntries(bytes) {
     const name = safeName(rawName);
     cursor += 46 + n + extra + comment;
     if (rawName.endsWith('/')) continue;
+    totalNameBytes += Buffer.byteLength(name, 'utf8');
+    if (totalNameBytes > MAX_TOTAL_NAME_BYTES) throw new Error('archive member name budget exceeded');
     total += size;
     if (total > MAX_BYTES || local + 30 > bytes.length || bytes.readUInt32LE(local) !== 0x04034b50) throw new Error('zip size limit or header invalid');
     const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
     if (start + packed > centralStart) throw new Error('truncated zip data');
     const compressed = bytes.subarray(start, start + packed);
-    const data = method === 0 ? compressed : zlib.inflateRawSync(compressed, { maxOutputLength: Math.max(1, size) });
-    if (data.length !== size || zlib.crc32(data) !== crc || !name || entries.some(e => e.name === name)) throw new Error('zip checksum, size or name mismatch');
+    let data = compressed;
+    if (method === 8) {
+      totalInflated += size;
+      if (totalInflated > maxInflatedBytes) throw new Error('archive total buffer budget exceeded');
+      data = zlib.inflateRawSync(compressed, { maxOutputLength: Math.max(1, size) });
+    }
+    if (data.length !== size || zlib.crc32(data) !== crc || !name || names.has(name)) throw new Error('zip checksum, size or name mismatch');
     entries.push({ name, data });
+    names.add(name);
   }
   if (cursor !== end) throw new Error('zip directory count mismatch');
   if (!entries.length) throw new Error('empty zip');
   return entries;
 }
 
-function archiveEntries(name, bytes) {
-  if (/\.zip$/i.test(name)) return zipEntries(bytes);
-  if (/\.(?:tar\.gz|tgz)$/i.test(name)) return tarEntries(zlib.gunzipSync(bytes, { maxOutputLength: MAX_BYTES }));
+function archiveEntries(name, bytes, options = {}) {
+  if (!Buffer.isBuffer(bytes) || bytes.length > MAX_BYTES) throw new Error('archive input limit exceeded');
+  const maxTotalBufferBytes = options.maxTotalBufferBytes === undefined
+    ? MAX_TOTAL_ARCHIVE_BUFFER_BYTES
+    : options.maxTotalBufferBytes;
+  if (!Number.isSafeInteger(maxTotalBufferBytes) || maxTotalBufferBytes < 0) {
+    throw new Error('invalid total archive buffer budget');
+  }
+  if (bytes.length > maxTotalBufferBytes) throw new Error('archive total buffer budget exceeded');
+  // zlib may retain output chunks while assembling its returned Buffer. Reserve
+  // twice the decompressed byte count alongside the still-live archive input.
+  const maxInflatedBytes = Math.floor((maxTotalBufferBytes - bytes.length) / 2);
+  if (/\.zip$/i.test(name)) return zipEntries(bytes, maxInflatedBytes);
+  if (/\.(?:tar\.gz|tgz)$/i.test(name)) {
+    return tarEntries(zlib.gunzipSync(bytes, { maxOutputLength: Math.max(1, Math.min(MAX_BYTES, maxInflatedBytes)) }));
+  }
   if (/\.tar$/i.test(name)) return tarEntries(bytes);
-  if (/\.gz$/i.test(name)) return [{ name: safeName(path.basename(name).slice(0, -3)), data: zlib.gunzipSync(bytes, { maxOutputLength: MAX_BYTES }) }];
+  if (/\.gz$/i.test(name)) {
+    return [{ name: safeName(path.basename(name).slice(0, -3)),
+      data: zlib.gunzipSync(bytes, { maxOutputLength: Math.max(1, Math.min(MAX_BYTES, maxInflatedBytes)) }) }];
+  }
   return null;
 }
 
@@ -124,4 +184,9 @@ function normalizeGzipHeader(bytes) {
   return copy;
 }
 
-module.exports = { archiveEntries, tarEntries, safeName, encodeTar, normalizeGzipHeader, MAX_BYTES };
+module.exports = {
+  archiveEntries, tarEntries, safeName, encodeTar, normalizeGzipHeader,
+  MAX_BYTES, MAX_ENTRIES, MAX_TOTAL_ARCHIVE_BUFFER_BYTES,
+  MAX_MEMBER_NAME_BYTES, MAX_METADATA_BYTES,
+  MAX_TOTAL_NAME_BYTES
+};

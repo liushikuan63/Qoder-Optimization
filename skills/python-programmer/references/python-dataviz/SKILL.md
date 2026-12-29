@@ -32,12 +32,7 @@ Create professional charts, graphs, and statistical visualizations using Python'
 
 ### Setup Environment
 
-```bash
-cd skills/python-dataviz
-python3 -m venv .venv
-source .venv/bin/activate
-pip install .
-```
+Copy this `python-dataviz` directory from `python-programmer/references/` into a fresh working directory and follow [Setup](README.md#setup). Run examples from that copy so generated charts, virtual environments and build metadata stay in your workspace.
 
 ### Create a Chart
 
@@ -208,11 +203,8 @@ plt.savefig('output.png', dpi=300)
 ## Troubleshooting
 
 **"No module named matplotlib"**
-```bash
-cd skills/python-dataviz
-source .venv/bin/activate
-pip install -r requirements.txt
-```
+
+In the working copy, activate the environment from [Setup](README.md#setup) and run `python -m pip install .` with the interpreter that will run the script. Dependencies are declared in `pyproject.toml`.
 
 **Blank output / "Figure is empty"**
 - Check that `plt.savefig()` comes AFTER plotting commands
@@ -232,11 +224,6 @@ plt.savefig('output.png', dpi=300)  # Not 72 or 100
 
 ## Environment
 
-The skill includes a venv with all dependencies. Always activate before use:
-
-```bash
-cd ~/.openclaw/workspace/skills/python-dataviz
-source .venv/bin/activate
-```
+Create the virtual environment locally. For subsequent sessions, activate `.venv` in your working copy or call its Python executable directly.
 
 Dependencies: matplotlib, seaborn, plotly, pandas, numpy, kaleido (for plotly static export)

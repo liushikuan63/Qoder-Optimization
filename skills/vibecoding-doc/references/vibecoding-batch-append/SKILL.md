@@ -15,7 +15,7 @@ when_to_use: 已存在带自带校验器的 vibecoding 任务包，需要新增�
 ## 第 0 步 定位与读规则（不可跳过）
 
 ```sh
-ls <包目录>   # 期望：B00 / 总发起指令 / 批次卡 / _FACTS / _AUTHORING / 验收与台账 / scripts/validate.mjs
+ls "<包目录>"   # 期望：B00 / 总发起指令 / 批次卡 / _FACTS / _AUTHORING / 验收与台账 / scripts/validate.mjs
 ```
 
 读五样：`_AUTHORING.md`（事实契约与轮次边界）、`<包目录>/scripts/validate.mjs`（**判红的真源**，逐条看硬规则）、最近一张已通过的批次卡（格式范本）、`_FACTS.md` 与台账末尾（现状、未验证项、接续入口）、根 `AGENTS.md` / `spec.md` / `plan.md`（若存在，卡内只引用它们的命令、不做清单与契约）。
@@ -35,8 +35,10 @@ ls <包目录>   # 期望：B00 / 总发起指令 / 批次卡 / _FACTS / _AUTHOR
 1. 引用前**打开文件读目标区间**，确认内容与卡片主张一致；不凭记忆或旧文档写行号。
 2. 用脚本列全部引用逐条对照：
 
+进入本文件所在的 `vibecoding-batch-append` 目录，在独立插件和本地技能中都可直接执行。使用主包时，也可先运行 `node "$QODER_HOME/scripts/skill-load.cjs" vibecoding-batch-append` 找到 `vibecoding-doc`，再进入它的 `references/vibecoding-batch-append` 子目录。
+
 ```sh
-node ~/.qoder/skills/vibecoding-batch-append/scripts/line-refs.mjs <包目录>/<新卡>.md
+node scripts/line-refs.mjs "<包目录绝对路径>/<新卡>.md"
 ```
 
 输出每条引用的解析路径、文件总行数、`OK/OUT_OF_RANGE/MISSING` 与首末行预览；坏引用退出码 1。
@@ -49,7 +51,7 @@ node ~/.qoder/skills/vibecoding-batch-append/scripts/line-refs.mjs <包目录>/<
 - 头部块：`# B13 · 名称` 式标题、`- 依赖：…`（**必须存在 `- 依赖：` 行**，内容含 `B\d\d` 且依赖存在、不成环）、`- 优先级/状态/工期/风险`。
 - **8 个必需二级标题**，用**精确字符串**（含空格；校验器按子串匹配，写错即判红）：
   `## 〇 现状`、`## 必做清单`、`## 输入 / 输出契约`、`## 固定约定`、`## 可勾选验收`、`## 产出文件清单`、`## 禁止项`、`## 开放问题`
-- **开工提示词**用「四个反引号 + text」围栏（`` ````text `` 开头、`` ```` `` 结尾，各自独占一行）：围栏必须闭合；写成三个反引号会让内层代码块提前闭合而判红。提示词里带上该包口径：先复核既有链路、先写可失败夹具、未授权项显式标注未验证。
+- **开工提示词**用「四个反引号 + text」围栏（`` ````text `` 开头、`` ```` `` 结尾，各自独占一行）：围栏必须闭合；写成三个反引号会让内层代码块提前闭合而判红。提示词里带上该包口径：先复核既有链路、先写可失败夹具、未授权项显式标注未验证。**提示词正文只用英文**（发给模型的执行面）；批次卡与总发起指令等审阅件保持中文 + English 双语成对（vibecoding-doc §9.5）。
 - **可勾选验收 ≥3 条 `- [ ]`，每条至少含一个数字**（组数/条数/次数/行数/秒数），并写清判定方式与对照。形容词（更快/更稳）不合格；真机、现场、未授权项单列一条，写明「未获授权时标注未验证，不以桩测代替」。
 - 事实契约（以包内 `_AUTHORING` 为准，常见条款）：新接口/DTO/表/字段名标"**拟新增**"；未确认的规模/工期/SLO 写"待确认"；静态问题写触发条件、不写成"已在线复现"；版本以 `pom.xml`/`package.json` 声明为准；严格区分"静态确定 / 待实测 / 建议新增"；不写真实口令与内网地址。
 - 卡内不重复 `AGENTS.md` 的命令/禁区，也不重复 `spec.md` 的目标/不做/验收与 `plan.md` 的技术栈（引用文件+节号即可），只写本批差异与契约。
@@ -59,7 +61,7 @@ node ~/.qoder/skills/vibecoding-batch-append/scripts/line-refs.mjs <包目录>/<
 - `总发起指令.md`：① 索引覆盖——包里**每个 `.md` 都必须**能从它以 `](文件名)` 链接到（新增文档不登记 → `index` 判红）；② 批次状态与装配表补一行（依赖产物 / 状态 / 装配边界）；③ 阅读顺序或说明句补一句新卡状态。
 - `_FACTS.md`：新增/更新现状条目（编号续号），写清"拟新增 / 未实施"并附证据行号。
 - `验收与台账.md`：追加台账行（`日期 / 单元 | 做了什么 | 怎么验的 | 没做什么 / 已知边界 | 下一项`）；"未验证与接续入口"补本批待授权项。
-- **整包收口必须含最终审计**：台账单列「最终审计」章节与证据行——落地后只读跑 `production-readiness-audit`，报告过 `node ~/.qoder/scripts/readiness-report-check.cjs <report.json> --json` 且 **EXIT=0** 才计入全绿；报告路径与退出码入台账，未执行写「未执行 + 原因」。小项目可裁剪清单子集，不得整段省略。
+- **整包收口必须含最终审计**：台账单列「最终审计」章节与证据行——落地后只读跑 `production-readiness-audit`，报告过 `node "<当前已绑定客户端绝对路径>/scripts/readiness-report-check.cjs" "<report.json>" --json` 且 **EXIT=0** 才计入全绿；报告路径与退出码入台账，未执行写「未执行 + 原因」。小项目可裁剪清单子集，不得整段省略。
 - 接续载体：项目有 `.qoder-work-queue.md` 时补接续入口（卡片路径 + 提交号 + 当前状态），并跑 `node ~/.qoder/scripts/work-queue-check.js` 自检；有项目记忆则同步一句。
 
 ## 第 5 步 双命令校验 + 存档刷新（提交前最后一步）
@@ -91,6 +93,7 @@ node <包目录>/scripts/validate.mjs --self-test  # 全部变异分支都必须
 - [ ] 包内 `_AUTHORING` 与 `validate.mjs` 已读，卡内容与其一致
 - [ ] 批次号连续、`- 依赖：` 行存在且依赖存在无环
 - [ ] 8 章节精确标题齐、四反引号提示词块闭合、验收 ≥3 条且每条含数字
+- [ ] 审阅件中文 + English 双语成对、语义等价；开工提示词只含英文版本
 - [ ] 每条行号引用已现读核对（边界 + 语义）、无 `-svn`/副本路径、无私网地址/凭据
 - [ ] 总发起指令索引与批次表已更新；`_FACTS`、台账、接续载体已登记
 - [ ] 双命令退出码 0，且存档是最后编辑之后重跑的；台账数字与存档一致
@@ -101,7 +104,7 @@ node <包目录>/scripts/validate.mjs --self-test  # 全部变异分支都必须
 包：`wiki/lite-evolution-vibecoding/`（guanyun Git lite 演进）。流程：四问裁决 → 现读核对 15 条行号引用 → 写卡 → `_FACTS` R04 / 总发起指令 / 路线图 / 台账登记 → 双命令退出 0（20 文档 / 13 批次 / 235 内部链接 / 83 源码引用）→ 本地 3 个提交（`ca4551bc` / `2f1ce6aa` / `a930208b`）。
 
 ```sh
-node ~/.qoder/skills/vibecoding-batch-append/scripts/line-refs.mjs wiki/lite-evolution-vibecoding/B13-进程自启与守护检测及自愈.md
+node "$LINE_REFS" wiki/lite-evolution-vibecoding/B13-进程自启与守护检测及自愈.md
 node wiki/lite-evolution-vibecoding/scripts/validate.mjs
 node wiki/lite-evolution-vibecoding/scripts/validate.mjs --self-test
 ```

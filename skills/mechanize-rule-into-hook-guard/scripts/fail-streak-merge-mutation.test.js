@@ -2,8 +2,7 @@
 // fail-streak 变异验证：**每条关键判据做一次「破坏它」的变异，变异后行为必须翻转**。
 // 翻不过来 ⇒ 上一条自测里的那条断言是恒真断言（假绿），守卫其实没在守。
 //
-// 变异体一律写在**被测脚本同目录**（落到 os.tmpdir() 会让 `__dirname` 解析不到 core，
-// 表现为成片假红，然后你会去查一个不存在的缺陷——本机踩过）。跑完即删。
+// 沙箱内并排放置入口、core 和变异体，保证相对引用可解析，允许多组测试并发执行。
 // 每个变异体先跑一次原始实现拿基线，确认基线行为符合预期，再确认变异把它翻掉。
 'use strict';
 const fs = require('fs');
@@ -11,12 +10,15 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const DIR = __dirname;
-const SB = path.join(os.tmpdir(), `fst-mut-${Date.now()}`);
+const SB = fs.mkdtempSync(path.join(os.tmpdir(), 'fst-mut-'));
 const STATE = path.join(SB, 'state');
-fs.mkdirSync(STATE, { recursive: true });
-const HOME = process.env.USERPROFILE || process.env.HOME || os.homedir();
-const REAL_DIR = path.join(HOME, '.qoder', 'tmp', 'fail-streak-guard');
+const HOME = path.join(SB, 'home');
+const CLIENT = path.join(HOME, '.qoder');
+const DIR = path.join(CLIENT, 'scripts');
+fs.mkdirSync(DIR, { recursive: true });
+for (const name of ['fail-streak-core.js', 'fail-streak-guard.js']) {
+  fs.copyFileSync(path.join(__dirname, name), path.join(DIR, name));
+}
 
 const CORE = path.join(DIR, 'fail-streak-core.js');
 const GUARD = path.join(DIR, 'fail-streak-guard.js');
@@ -35,15 +37,19 @@ const check = (label, ok, detail) => {
 function run(guardPath, cmd, resp, opts) {
   const o = opts || {};
   const env = Object.assign({}, process.env, {
-    FAIL_STREAK_STATE_DIR: o.stateDir || STATE,
+    HOME, USERPROFILE: HOME, QODER_HOME: CLIENT,
+    HOOK_CRASH_LOG: path.join(SB, 'crash.log'),
+    FAIL_STREAK_STATE_DIR: STATE,
     FAIL_STREAK_CONFIG: o.config || path.join(SB, 'no-such-config.json'),
   });
-  if (o.dropStateEnv) delete env.FAIL_STREAK_STATE_DIR;   // 变异：去掉沙箱隔离
+  if (o.dropStateEnv) delete env.FAIL_STREAK_STATE_DIR;   // 只撤掉显式状态目录，仍在模拟客户端内
   const r = spawnSync(process.execPath, [guardPath], {
     input: JSON.stringify({ hook_event_name: 'PostToolUse', session_id: 'mut', tool_name: 'Bash', tool_input: { command: cmd }, tool_response: resp }),
     encoding: 'utf8', timeout: 15000, env,
   });
-  let d = {}; try { d = JSON.parse(r.stdout || '{}'); } catch (e) {}
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(guardPath + ' exited ' + r.status + ': ' + r.stderr);
+  const d = JSON.parse(r.stdout || '{}');
   return { blocked: d.decision === 'block', reason: d.reason || '', out: r.stdout || '' };
 }
 function drive(guardPath, cmds, resp, opts) {
@@ -56,7 +62,6 @@ function drive(guardPath, cmds, resp, opts) {
 function resetState() { try { fs.rmSync(STATE, { recursive: true, force: true }); } catch (e) {} fs.mkdirSync(STATE, { recursive: true }); }
 function writeMut(name, src) { const p = path.join(DIR, name); fs.writeFileSync(p, src); return p; }
 function rmMut(p) { try { fs.unlinkSync(p); } catch (e) {} }
-const realSnap = () => { const g = (f) => { try { return fs.readFileSync(path.join(REAL_DIR, f), 'utf8'); } catch (e) { return '<absent>'; } }; return g('state.json') + '@@' + g('decisions.log'); };
 // 状态与台账读法：基线与变异各跑一轮后要**逐轮**比对，只看最后一轮会不会出声看不出「建没建账」
 const stateFile = () => path.join(STATE, 'state.json');
 const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), 'utf8')); } catch (e) { return { entries: {} }; } };
@@ -75,24 +80,19 @@ const ledgerText = () => { try { return fs.readFileSync(path.join(STATE, 'decisi
   rmMut(p);
 }
 
-// —— 变异 2：去掉沙箱 env 隔离 → 真实台账必须被改动（证明「逐字节一致」那条断言不是恒真）——
+// —— 变异 2：仅移除状态目录覆盖，核对写入从专用目录切换到沙箱内的客户端默认目录 ——
 {
-  const before = realSnap();
   resetState();
-  const isolated = drive(GUARD, ['curl -sS http://198.51.100.251/api'], F1, {});
-  const untouched = realSnap() === before;
-  const noIso = drive(GUARD, ['curl -sS http://198.51.100.251/api'], F1, { dropStateEnv: true });
-  const polluted = realSnap() !== before;
-  check('变异2 去掉 env 隔离 → 真实台账出现改动；带隔离时逐字节不变', untouched && polluted && isolated.blocked === false && noIso.blocked === false,
-    'untouched=' + untouched + ' polluted=' + polluted);
-  // 变异体故意写进真实目录的那条测试目标必须清干净
-  try { const core = require(GUARD.replace('fail-streak-guard.js', 'fail-streak-core.js')); void core; } catch (e) {}
-  try {
-    const st = path.join(REAL_DIR, 'state.json');
-    if (fs.existsSync(st)) { const j = JSON.parse(fs.readFileSync(st, 'utf8')); delete (j.entries || {})['198.51.100.251:-']; fs.writeFileSync(st, JSON.stringify(j, null, 1)); }
-    const lg = path.join(REAL_DIR, 'decisions.log');
-    if (fs.existsSync(lg)) fs.writeFileSync(lg, fs.readFileSync(lg, 'utf8').split('\n').filter((l) => !/198\.51\.100\.251/.test(l)).join('\n'));
-  } catch (e) {}
+  const target = '198.51.100.251';
+  const command = 'curl -sS http://' + target + '/api';
+  const defaultDir = path.join(CLIENT, 'tmp', 'fail-streak-guard');
+  const isolated = run(GUARD, command, F1);
+  const previous = ledgerText();
+  const untouched = !fs.existsSync(defaultDir) && previous.includes(target);
+  const fallback = run(GUARD, command, F1, { dropStateEnv: true });
+  const recorded = fs.readFileSync(path.join(defaultDir, 'decisions.log'), 'utf8').includes(target);
+  check('变异2 移除状态目录覆盖 → 仅模拟客户端默认台账新增记录',
+    untouched && recorded && ledgerText() === previous && !isolated.blocked && !fallback.blocked);
 }
 
 // —— 变异 3：阈值调成不可能命中 → 必须放行（证明阈值不是摆设）——
@@ -208,8 +208,8 @@ const ledgerText = () => { try { return fs.readFileSync(path.join(STATE, 'decisi
   rmMut(mutCore); rmMut(mutGuard);
 }
 
-try { fs.rmSync(SB, { recursive: true, force: true }); } catch (e) {}
-const leftovers = fs.readdirSync(DIR).filter((f) => /__mut\d/.test(f));
-check('收尾 变异体全部删除（不留半成品在技能目录里）', leftovers.length === 0, leftovers.join(','));
+const leftovers = fs.readdirSync(DIR).filter((f) => f.startsWith('__mut'));
+check('收尾 变异体全部删除', leftovers.length === 0, leftovers.join(','));
+fs.rmSync(SB, { recursive: true, force: true });
 console.log(fail === 0 ? `\n变异验证全绿：${total} 项判据（变异 + 收尾残留检查）都能被破坏` : `\nRED: ${fail}/${total} 项没有翻转行为 —— 对应断言是假绿`);
 process.exit(fail === 0 ? 0 : 1);

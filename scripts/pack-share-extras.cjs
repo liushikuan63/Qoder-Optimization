@@ -10,7 +10,7 @@ function memoryArchiveFor(root) {
   const name = 'qoder-memory-export-generic.tar.gz';
   const entries = new Map(archiveEntries(name, fs.readFileSync(path.join(root, name))).map(e => [e.name, e.data]));
   entries.set('scripts/import-memory.sh', Buffer.from('#!/bin/bash\nset -euo pipefail\nSCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"\nexec node "$SCRIPT_DIR/import-memory.cjs" "$@"\n'));
-  for (const file of ['import-memory.cjs', 'archive-entries.cjs', 'client-root.js', 'capability-roots.cjs']) entries.set('scripts/' + file, fs.readFileSync(path.join(root, 'scripts', file)));
+  for (const file of ['import-memory.cjs', 'archive-entries.cjs', 'client-root.js', 'capability-roots.cjs', 'continuity-store-lock.cjs', 'memory-risk.cjs', 'secret-patterns.cjs']) entries.set('scripts/' + file, fs.readFileSync(path.join(root, 'scripts', file)));
   return normalizeGzipHeader(gzipSync(encodeTar([...entries].sort(([a], [b]) => a.localeCompare(b, 'en')).map(([name, data]) => ({ name, data }))), { level: 9 }));
 }
 
@@ -18,7 +18,7 @@ const PUBLIC_PATHS = [
   '.gitattributes', '.gitignore', 'VERSION', 'README.md', 'LICENSE', 'CHANGELOG.md',
   'INDEX.md', 'README-安装说明.md', 'Qoder-AI编码通用规则.md', 'Qoder-个人规则生成提示词.md',
   'SKILLS-清单.md', 'catalog.json', 'skills-manifest.json', 'qoder-memory-export-generic.tar.gz',
-  'install.cmd', 'skills', 'scripts', 'commands', 'agents', 'hooks', 'mcp', 'plugins',
+  'install.cmd', 'edition.json', 'skills', 'scripts', 'commands', 'agents', 'hooks', 'mcp', 'plugins',
 ];
 const PRIVATE_FILE = /(^|\/)(?:\.git|\.github|node_modules|logs?|backups|credentials(?:\.[^/]*)?|settings\.json|share-package\.json|capability-roots\.json|\.env(?:\.[^/]*)?|\.qoder-work-queue\.md|\.export-[^/]*|Thumbs\.db|desktop\.ini|\.DS_Store)(?:\/|$)|\.bak(?:[._-]|\d|$)|(?:~|\.tmp|\.swp|\.orig|\.log|\.pem|\.key)$/i;
 
@@ -65,6 +65,19 @@ function descriptionOf(file) {
   // 唯一解析真源；此前只取首行，多行 description 被静默截断
   // （实测 postgresql 系技能丢了续行 "PostgreSQL operations."）。
   return require('./skill-description.cjs').descriptionOfFile(file);
+}
+
+// Use the first bullet in each language as the short download-table entry.
+function releaseHighlights(changelog, version) {
+  const sections = changelog.split(/^## /m);
+  const release = sections.find(section => section.startsWith('[' + version + ']')) || '';
+  const headings = release.split(/^### /m);
+  function firstBullet(title, fallback) {
+    const section = headings.find(text => text.startsWith(title + '\n'));
+    const bullet = section?.match(/^[-*][ \t]+(.+)$/m);
+    return bullet ? bullet[1].trim().replace(/(?<!\\)\|/g, '\\|') : fallback;
+  }
+  return [firstBullet('English Summary', 'See release notes'), firstBullet('中文摘要', '详见发布说明')];
 }
 
 function metadataFor(root, options = {}) {
@@ -174,18 +187,20 @@ function metadataFor(root, options = {}) {
     .replace(/all \d+ skill descriptions total [\d,]+ characters/g, `all ${skills.length} skill descriptions total ${fmt(totalChars)} characters`)
     .replace(/\d+ 个常驻技能的描述共 [\d,]+ 字符/g, `${core.length} 个常驻技能的描述共 ${fmt(coreChars)} 字符`)
     .replace(/\d+ 个技能的描述共 [\d,]+ 字符/g, `${skills.length} 个技能的描述共 ${fmt(totalChars)} 字符`)
-    .replace(/\d+\.\d+%/g, percentage + '%')
+    .replace(/(The core descriptions are |常驻描述占全部技能描述文本的 )\d+\.\d+%/g, (_, label) => label + percentage + '%')
     .replace(/catalog generated on \d{4}-\d{2}-\d{2}/g, 'catalog generated on ' + date)
     .replace(/截至 \d{4}-\d{2}-\d{2} 生成的目录/g, '截至 ' + date + ' 生成的目录');
-  if (version !== originalVersion) {
+  if (version !== originalVersion && !readme.includes('| ' + version + ' |')) {
+    const highlights = releaseHighlights(readDoc('CHANGELOG.md'), version);
+    const editions = fs.existsSync(path.join(root, 'plugins/rules-edition.cjs'));
     let row = 0;
     readme = readme.split('\n').flatMap(line => {
       if (!line.startsWith('| ' + originalVersion + ' |')) return [line];
-      // 这两行是**本次发版**的编辑性摘要，生产者无法从代码推导，每次升版必须手工更新；
-      // 留着上一版的文案会让 README 新版本行描述旧内容（四道包契约门禁抓不到这种漂移）。
-      const summary = row++ === 0 ? 'Slim core with optional same-version frontend design assets; three-way archive and evidence checks, merge-before-install and baseline-safe add-on updates' : '设计素材独立可选包，核心保留规则与脚本；补齐三分区证据校验、同版本合并与安全补装';
+      const summary = highlights[row++];
       const url = 'https://github.com/liushikuan63/Qoder-Optimization/releases/';
-      return [`| ${version} | ${date} | ${summary} | [zip](${url}download/v${version}/${name}-${version}.zip) · [notes](${url}tag/v${version}) |`, line];
+      const archive = url + 'download/v' + version + '/' + name + '-' + version;
+      const rules = editions ? ' · [' + (row === 1 ? 'rules' : '规则版') + '](' + archive + '-rules.zip)' : '';
+      return ['| ' + version + ' | ' + date + ' | ' + summary + ' | [zip](' + archive + '.zip)' + rules + ' · [notes](' + url + 'tag/v' + version + ') |', line];
     }).join('\n');
   }
   const offlineUrl = 'https://github.com/liushikuan63/Qoder-Optimization/releases/download/v' + version + '/' + name + '-' + version + '-offline.zip';
@@ -199,7 +214,11 @@ function metadataFor(root, options = {}) {
   install = install.replace(/^包内实物：.*$/m, `包内实物：${skills.length} 个技能（${core.length} 常驻 + ${skills.length - core.length} 按需）；常驻描述 ${coreChars} 字符，全部技能描述 ${totalChars} 字符，占比 ${percentage}%。按 catalog 计算，不是接收者的已安装数量；${core.length} 只是默认起点，常驻数量由使用者按习惯在安装时与使用中决定。`);
   const oldList = readDoc('SKILLS-清单.md');
   const exclusion = oldList.indexOf('## 明确不随包');
-  const skillList = [`# ${name} - ${version} 技能清单`, '', `共 ${skills.length} 个源码随包技能：常驻 ${core.length} / 按需 ${skills.length - core.length}。机器可读版见 skills-manifest.json 与 catalog.json。`, '', '默认按需选择安装，安装时按使用习惯询问是否常驻；层级默认值与依赖以 catalog 为准，最终常驻数量由使用者决定。', '', '- `design-taste-frontend` 的完整建站素材由同版本可选 `*-design-assets.zip` 提供；核心包保留规则、参考与脚本，安装与补装见 `README-安装说明.md`。v0.2.8 及以前的已发布包未拆分素材。', '', '## 源码随包', '', ...skillEntries.map(e => '- `' + e.name + '`（' + (e.tier === 'core' ? '常驻' : '按需') + '）—— ' + e.description), '', exclusion >= 0 ? oldList.slice(exclusion).trimEnd() : '', ''].join('\n');
+  const skillRows = skillEntries.map(entry => {
+    const aliases = entry.aliases.length ? '；合并入口：' + entry.aliases.map(alias => '`' + alias + '`').join('、') : '';
+    return '- `' + entry.name + '`（' + (entry.tier === 'core' ? '常驻' : '按需') + '）—— ' + entry.description + aliases;
+  });
+  const skillList = [`# ${name} - ${version} 技能清单`, '', `共 ${skills.length} 个源码随包技能：常驻 ${core.length} / 按需 ${skills.length - core.length}。机器可读版见 skills-manifest.json 与 catalog.json。`, '', '完整版默认全量更新（`--skills-scope all`）。选中的领域由插件提供，规则依赖随工作流安装。未选领域保留已有本地技能。只装基础能力和明确选择的条目时用 `--skills-scope base`。更新保留已有层级。', '', '- `design-taste-frontend` 的完整建站素材由同版本可选 `*-design-assets.zip` 提供；核心包保留规则、参考与脚本，安装与补装见 `README-安装说明.md`。v0.2.8 及以前的已发布包未拆分素材。', '', '## 源码随包', '', ...skillRows, '', exclusion >= 0 ? oldList.slice(exclusion).trimEnd() : '', ''].join('\n');
   return { catalog, manifest, files: {
     VERSION: `v${version}\n${date}\n`,
     'README.md': readme,

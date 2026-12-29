@@ -52,6 +52,36 @@ export function removeProfile(run) {
   active.delete(run);
 }
 
+// A cold launch may take more than 15s. Chrome writes the port on the first
+// line and the browser path on the next, sometimes across separate writes.
+export const CHROME_STARTUP_MS = 30000;
+
+export async function waitForChromePort(profile, child) {
+  const portFile = path.join(profile, 'DevToolsActivePort');
+  const deadline = performance.now() + CHROME_STARTUP_MS;
+  let launchError;
+  const onError = error => { launchError = error; };
+  child.once('error', onError);
+  try {
+    while (performance.now() < deadline) {
+      if (launchError) throw launchError;
+      const status = child.exitCode ?? child.signalCode;
+      if (status != null) throw new Error('Chrome exited before startup: ' + status);
+      try {
+        const line = /^(\d{1,5})\r?\n/.exec(fs.readFileSync(portFile, 'utf8'));
+        const port = Number(line?.[1]);
+        if (port > 0 && port <= 65535) return port;
+      } catch (error) {
+        if (!['ENOENT', 'EBUSY', 'EACCES', 'EPERM'].includes(error.code)) throw error;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error('Chrome did not start within ' + CHROME_STARTUP_MS + 'ms (no valid DevToolsActivePort)');
+  } finally {
+    child.off('error', onError);
+  }
+}
+
 function waitForExit(child, timeoutMs) {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
   return new Promise(resolve => {

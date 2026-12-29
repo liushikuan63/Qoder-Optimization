@@ -103,7 +103,7 @@ const { statusBarHeight } = wx.getSystemInfoSync();
 - **WebGL兼容性**：iOS 15以下部分扩展不支持
 - **橡皮筋效果**：触摸边缘有回弹（游戏场景通常已禁用）
 - **键盘弹出**：会压缩可视区域（输入框场景注意）
-- **虚拟支付**：微信小游戏 iOS **未开放**（仅 Android 支持，API `wx.requestMidasPayment`）；`requestVirtualPayment` 等为小程序 API，不适用于小游戏。iOS 开放状态以官方小游戏文档为准
+- **虚拟支付**：微信小游戏 iOS 需核实“MP-虚拟支付-iOS资金概况”签约及开通状态。未开通时核验充值、商城等页面与按钮完全隐藏，包括深链、活动页和禁用态。已开通时按实际支持能力测试购买、取消、重进和补发，始终禁止外部支付引导。[微信运营规范 §3.3](https://developers.weixin.qq.com/minigame/product/)
 
 ### 2.4 iOS 性能注意
 - 低端iOS设备（SE/8）是最低保障机型

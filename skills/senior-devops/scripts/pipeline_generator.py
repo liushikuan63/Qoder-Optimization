@@ -10,7 +10,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 VALID_STAGES = ["build", "test", "security", "deploy"]
 
@@ -71,6 +71,12 @@ CIRCLECI_IMAGES = {
 }
 
 
+def setup_commands(runtime: str, project: Optional[Path]) -> List[str]:
+    if runtime == "python" and project and not (project / "requirements.txt").is_file():
+        return ["python -m pip install ."]
+    return RUNTIME_COMMANDS[runtime]["setup"]
+
+
 def github_job(name: str, runtime: str, commands: List[str], needs: List[str],
                extra: str = "") -> str:
     lines = [f"  {name}:"]
@@ -84,8 +90,6 @@ def github_job(name: str, runtime: str, commands: List[str], needs: List[str],
     setup = GITHUB_SETUP_STEPS[runtime]
     if setup and name in ("build", "test"):
         lines.append(setup)
-        for cmd in RUNTIME_COMMANDS[runtime]["setup"]:
-            lines.append(f"      - run: {cmd}")
     for cmd in commands:
         lines.append(f"      - run: {cmd}")
     if extra:
@@ -93,14 +97,13 @@ def github_job(name: str, runtime: str, commands: List[str], needs: List[str],
     return "\n".join(lines)
 
 
-def generate_github(stages: List[str], runtime: str) -> str:
+def generate_github(stages: List[str], runtime: str, project: Optional[Path] = None) -> str:
     jobs = []
     prev: List[str] = []
     for stage in stages:
-        if stage == "build":
-            jobs.append(github_job("build", runtime, RUNTIME_COMMANDS[runtime]["build"], prev))
-        elif stage == "test":
-            jobs.append(github_job("test", runtime, RUNTIME_COMMANDS[runtime]["test"], prev))
+        if stage in ("build", "test"):
+            commands = setup_commands(runtime, project) + RUNTIME_COMMANDS[runtime][stage]
+            jobs.append(github_job(stage, runtime, commands, prev))
         elif stage == "security":
             extra = """      - name: Run Trivy filesystem scan
         uses: aquasecurity/trivy-action@master
@@ -133,7 +136,7 @@ jobs:
 """
 
 
-def generate_circleci(stages: List[str], runtime: str) -> str:
+def generate_circleci(stages: List[str], runtime: str, project: Optional[Path] = None) -> str:
     image = CIRCLECI_IMAGES[runtime]
     job_blocks = []
     workflow_jobs = []
@@ -144,7 +147,7 @@ def generate_circleci(stages: List[str], runtime: str) -> str:
         elif stage == "deploy":
             commands = ["echo 'replace with your deploy command'"]
         else:
-            commands = RUNTIME_COMMANDS[runtime]["setup"] + RUNTIME_COMMANDS[runtime][stage]
+            commands = setup_commands(runtime, project) + RUNTIME_COMMANDS[runtime][stage]
         steps = "\n".join(f"      - run: {cmd}" for cmd in commands)
         job_blocks.append(f"""  {stage}:
     docker:
@@ -188,35 +191,37 @@ def main():
 
     project = Path(args.target)
     if not project.is_dir():
-        print(f"❌ Error: target path is not a directory: {project}", file=sys.stderr)
+        print(f"Error: target path is not a directory: {project}", file=sys.stderr)
         sys.exit(1)
 
-    stages = [s.strip() for s in args.stages.split(",") if s.strip()]
+    # Repeating a stage would duplicate a YAML job key and may create a self-dependency.
+    stages = list(dict.fromkeys(s.strip() for s in args.stages.split(",") if s.strip()))
     invalid = [s for s in stages if s not in VALID_STAGES]
     if invalid or not stages:
-        print(f"❌ Error: invalid stages {invalid or '(none)'}; "
+        print(f"Error: invalid stages {invalid or '(none)'}; "
               f"choose from {','.join(VALID_STAGES)}", file=sys.stderr)
         sys.exit(1)
 
     runtime = detect_runtime(project)
     if args.verbose:
-        print(f"📊 Detected runtime: {runtime}")
+        print(f"Detected runtime: {runtime}", file=sys.stderr)
 
     if args.platform == "github":
-        config = generate_github(stages, runtime)
+        config = generate_github(stages, runtime, project)
         config_path = project / ".github" / "workflows" / "ci.yml"
     else:
-        config = generate_circleci(stages, runtime)
+        config = generate_circleci(stages, runtime, project)
         config_path = project / ".circleci" / "config.yml"
 
     if config_path.exists() and not args.force:
-        print(f"❌ Error: {config_path} already exists (use --force to overwrite)", file=sys.stderr)
+        print(f"Error: {config_path} already exists (use --force to overwrite)", file=sys.stderr)
         sys.exit(1)
 
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(config, encoding="utf-8")
-    print(f"✅ Pipeline written: {config_path} (platform={args.platform}, "
-          f"stages={','.join(stages)}, runtime={runtime})")
+    if not args.json:
+        print(f"Pipeline written: {config_path} (platform={args.platform}, "
+              f"stages={','.join(stages)}, runtime={runtime})")
 
     results = {
         "status": "success",
@@ -229,8 +234,8 @@ def main():
         output = json.dumps(results, indent=2)
         if args.output:
             Path(args.output).write_text(output, encoding="utf-8")
-            print(f"Results written to {args.output}")
-        else:
+            print(f"Results written to {args.output}", file=sys.stderr)
+        if args.json:
             print(output)
 
 

@@ -9,8 +9,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const SCRIPT = path.join(__dirname, 'win-path-guard.js');
-const SB = path.join(os.homedir(), '.wpg-sandbox');
-fs.rmSync(SB, { recursive: true, force: true });
+const SB = fs.mkdtempSync(path.join(os.tmpdir(), 'wpg-sandbox-'));
 fs.mkdirSync(path.join(SB, '.qoder'), { recursive: true });
 
 let fail = 0;
@@ -20,7 +19,11 @@ const check = (label, ok, detail) => {
 };
 
 function run(command, opts = {}) {
-  const env = { ...process.env, USERPROFILE: SB, HOME: SB, WIN_PATH_GUARD_STATE_DIR: path.join(SB, 'state'), ...opts.env };
+  const env = {
+    ...process.env, USERPROFILE: SB, HOME: SB, QODER_HOME: path.join(SB, '.qoder'),
+    WIN_PATH_GUARD_STATE_DIR: path.join(SB, 'state'), HOOK_CRASH_LOG: path.join(SB, 'crash.log'),
+    ...opts.env,
+  };
   const r = spawnSync(process.execPath, [SCRIPT], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
     env,
@@ -73,5 +76,6 @@ fs.writeFileSync(path.join(SB, '.qoder', 'win-path-guard.json'), '{"disabled":tr
 const off = run(CASES_BLOCK[0][1]);
 check('关闭开关后完全静默', !off.decision, String(off.decision));
 
+fs.rmSync(SB, { recursive: true, force: true });
 console.log(fail ? `\n${fail} 项失败` : '\n全部通过');
 process.exit(fail ? 1 : 0);

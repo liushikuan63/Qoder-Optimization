@@ -20,13 +20,14 @@ function fixture() {
   fs.mkdirSync(home);
   const put = (file, data) => { const p = path.join(root, file); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); };
   for (const name of ['skills/demo', 'scripts', 'commands', 'agents', 'hooks', 'mcp', 'plugins']) fs.mkdirSync(path.join(root, name), { recursive: true });
-  for (const file of PUBLIC_PATHS.filter(name => name.includes('.') && !['catalog.json', 'skills-manifest.json'].includes(name))) put(file, 'fixture\n');
+  // The edition marker is generated only when building a distribution with both editions.
+  for (const file of PUBLIC_PATHS.filter(name => name.includes('.') && !['catalog.json', 'skills-manifest.json', 'edition.json'].includes(name))) put(file, 'fixture\n');
   put('LICENSE', 'Fixture license\n');
   put('.gitattributes', fs.readFileSync(path.join(source, '.gitattributes')));
   put('VERSION', 'v0.0.2\n2026-10-28\n');
   put('skills/demo/SKILL.md', '---\nname: demo\ndescription: 离线报表 export report\n---\n\n# Demo\n');
   put('skills/demo/LICENSE', 'Fixture license retained\n');
-  for (const name of ['pkg-catalog.cjs', 'pkg-catalog-score.cjs', 'client-root.js', 'capability-roots.cjs', 'package-dependencies.cjs', 'archive-entries.cjs', 'import-memory.cjs', 'memory-risk.cjs', 'secret-patterns.cjs', 'pack-folder.js', 'pack-share-extras.cjs', 'skill-description.cjs']) put('scripts/' + name, fs.readFileSync(path.join(source, 'scripts', name)));
+  for (const name of ['pkg-catalog.cjs', 'pkg-catalog-score.cjs', 'client-root.js', 'capability-roots.cjs', 'plugin-providers.cjs', 'continuity-store-lock.cjs', 'package-dependencies.cjs', 'archive-entries.cjs', 'import-memory.cjs', 'memory-risk.cjs', 'secret-patterns.cjs', 'pack-folder.js', 'pack-share-extras.cjs', 'skill-description.cjs']) put('scripts/' + name, fs.readFileSync(path.join(source, 'scripts', name)));
   put('qoder-memory-export-generic.tar.gz', require('zlib').gzipSync(require('../scripts/archive-entries.cjs').encodeTar([{ name: 'MEMORY.md', data: Buffer.from('fixture memory') }])));
   put('scripts/demo.cmd', Buffer.from([64, 101, 99, 104, 111, 32, 0x81, 0x40, 10]));
   put('commands/demo.md', '# Command\n');
@@ -45,7 +46,7 @@ function fixture() {
     const coreEntries = skillEntries.filter(entry => entry.tier === 'core');
     const coreChars = coreEntries.reduce((sum, entry) => sum + entry.description.length, 0);
     const totalChars = skillEntries.reduce((sum, entry) => sum + entry.description.length, 0);
-    put('SKILLS-清单.md', skillEntries.map(entry => '- `' + entry.name + '`（' + (entry.tier === 'core' ? '常驻' : '按需') + '）').join('\n'));
+    put('SKILLS-清单.md', skillEntries.map(entry => '- `' + entry.name + '`（' + (entry.tier === 'core' ? '常驻' : '按需') + '）' + (entry.aliases.length ? '；合并入口：' + entry.aliases.map(alias => '`' + alias + '`').join('、') : '')).join('\n'));
     put('README.md', ['# English / 简体中文', 'version-0.0.2-blue', `| 0.0.2 | 2026-10-28 | English | [zip](${link}) |`, `| 0.0.2 | 2026-10-28 | 中文 | [zip](${link}) |`, ...rows,
       `${coreEntries.length} core skill descriptions total ${coreChars} characters; all ${skillEntries.length} skill descriptions total ${totalChars} characters`,
       `${coreEntries.length} 个常驻技能的描述共 ${coreChars} 字符；${skillEntries.length} 个技能的描述共 ${totalChars} 字符`, ''].join('\n'));
@@ -88,6 +89,36 @@ test('generator is dry-run by default, ignores private HOME, preserves third-par
   assert.equal(generated.entries.find(entry => entry.id === 'skill:demo').install.tier, 'library');
 }));
 
+test('version bump uses the requested bilingual changelog bullets in the download tables', () => withFixture(f => {
+  f.put('CHANGELOG.md', [
+    '## [Unreleased]', '### English Summary', '- Work in progress',
+    '## [0.0.3] - 2026-10-29', '### 中文摘要', '- 更新安装器', '- 其他变更',
+    '### English Summary', '- Update A | B',
+    '## [0.0.2] - 2026-10-28', '### 中文摘要', '- 旧版内容',
+  ].join('\r\n'));
+  const readme = metadataFor(f.root, { version: '0.0.3', date: '2026-10-29' }).files['README.md'];
+  const rows = readme.split('\n').filter(line => line.startsWith('| 0.0.3 |'));
+  assert.equal(rows.length, 2);
+  assert.ok(rows[0].includes('| Update A \\| B | [zip]('), rows[0]);
+  assert.ok(rows[1].includes('| 更新安装器 | [zip]('), rows[1]);
+}));
+
+test('missing release summary falls back per language without borrowing another version', () => withFixture(f => {
+  f.put('CHANGELOG.md', '## [0.0.3]\n### 中文摘要\n- 更新安装器\n## [0.0.2]\n### English Summary\n- Old release\n');
+  const readme = metadataFor(f.root, { version: '0.0.3' }).files['README.md'];
+  const rows = readme.split('\n').filter(line => line.startsWith('| 0.0.3 |'));
+  assert.ok(rows[0].includes('| See release notes |'), rows[0]);
+  assert.ok(rows[1].includes('| 更新安装器 |'), rows[1]);
+}));
+
+test('catalog percentages update without rewriting historical release figures', () => withFixture(f => {
+  f.put('README.md', 'Saved 24.5% in v0.0.1.\nThe core descriptions are 3.1% of the full catalog description text.\n常驻描述占全部技能描述文本的 3.1%。\n');
+  const readme = metadataFor(f.root).files['README.md'];
+  assert.ok(readme.includes('Saved 24.5% in v0.0.1.'));
+  assert.ok(readme.includes('The core descriptions are 0.0%'));
+  assert.ok(readme.includes('常驻描述占全部技能描述文本的 0.0%'));
+}));
+
 test('rule header skill count is regenerated from disk on every run', () => withFixture(f => {
   f.put('Qoder-AI编码通用规则.md', '# Qoder-Optimization - 0.0.2\n\n> 版本：0.0.2；fixture\n> 包内技能 99 个（99 常驻 + 0 按需），不等于接收者已安装数量。\n');
   f.refresh();
@@ -106,6 +137,9 @@ test('metadata aliases resolve only shipped merged skill members before installa
   const catalog = metadataFor(f.root).catalog;
   const entry = catalog.entries.find(item => item.id === 'skill:demo');
   assert.deepEqual(entry.aliases, ['alpha-legacy', 'zebra-legacy']);
+  const list = metadataFor(f.root).files['SKILLS-清单.md'];
+  assert.match(list, /合并入口：`alpha-legacy`、`zebra-legacy`/);
+  assert.doesNotMatch(list, /phantom-member|wrapped-member|pretend-member|Invalid-Member|private-member\.bak|invented-member/);
   for (const alias of entry.aliases) assert.deepEqual(searchEntries(catalog.entries, alias).map(hit => hit.e.id), ['skill:demo']);
   for (const name of ['phantom-member', 'wrapped-member', 'pretend-member', 'Invalid-Member', 'private-member.bak', 'invented-member']) {
     assert.deepEqual(searchEntries(catalog.entries, name), [], name);

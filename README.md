@@ -3,7 +3,7 @@
 **An opt-in toolkit for making Qoder workflows more repeatable and verifiable.** It adds rules, on-demand skills, hooks, commands, scripts, and MCP templates through Qoder's extension points; it does not modify Qoder itself.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.3.9-blue.svg)](VERSION)
+[![Version](https://img.shields.io/badge/version-0.4.8-blue.svg)](VERSION)
 [![Node](https://img.shields.io/badge/node-24-brightgreen.svg)](https://nodejs.org)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20(primary)-lightgrey.svg)](#requirements-and-limits)
 
@@ -15,15 +15,29 @@
 
 ### Download
 
-No clone required — pick a version and download it. Every release carries a ready-to-install zip (versioned top-level folder) and a `.sha256` checksum; GitHub also attaches a source snapshot automatically.
+Starting with v0.4.6, download one installer ZIP and its matching `.sha256` from the release. Extract it into a fresh directory and keep the old package for upgrade checks.
+
+- **Full edition** (`Qoder-Optimization-<version>.zip`) lets you select from 21 domain plugins and update them individually. Plugin installation requires `qodercli`.
+- **Rules edition** (`Qoder-Optimization-<version>-rules.zip`) installs the rules, hooks and required dependencies as one unit without domain plugins.
 
 Starting with v0.2.9, frontend design materials are in an optional `*-design-assets.zip`; rules and scripts stay in the core. Merge the same-version attachment before installing or updating the full design skill; see [installation instructions](README-安装说明.md). Published v0.2.8 and earlier remain unchanged.
 
 - **Latest:** https://github.com/liushikuan63/Qoder-Optimization/releases/latest
 - **All versions:** https://github.com/liushikuan63/Qoder-Optimization/releases
 
-| Version | Released | Highlights | Download |
+The main branch can include the next version before its ZIPs are available. Use **Latest** above for the most recent published build.
+
+| Version | Date | Highlights | Download |
 |---|---|---|---|
+| 0.4.8 | 2026-12-29 | Preserve vault references when filtering command output repeatedly so one local rehydration restores the original values without duplicate entries. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.8/Qoder-Optimization-0.4.8.zip) · [rules](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.8/Qoder-Optimization-0.4.8-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.8) |
+| 0.4.7 | 2026-12-28 | Fix install and rollback behavior, merged skill lookup, client-specific prompts, kickoff preferences and session continuity. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7.zip) · [rules](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.7) |
+| 0.4.6 | 2026-12-21 | Choose the rules edition or the full edition with 21 domain plugins, guided setup and individual plugin updates. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6.zip) · [rules](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.6) |
+| 0.4.5 | 2026-12-20 | Keep installed skills in their existing tier during asset updates and offer a response style during interactive setup. | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.5/Qoder-Optimization-0.4.5.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.5) |
+| 0.4.4 | 2026-12-13 | Keep Windows ACL and file-operation worker artifacts outside strict quarantine batches and allow bounded startup time on constrained runners | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.4/Qoder-Optimization-0.4.4.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.4) |
+| 0.4.3 | 2026-12-13 | Bind recall text to current sources, serialize Continuity writers and recover interrupted archives, harden import boundaries, refine desktop/WebView2/HID/Actions/channel triage, and align UI coverage contracts | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.3/Qoder-Optimization-0.4.3.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.3) |
+| 0.4.2 | 2026-12-12 | Memory write and recall safeguards, isolated Continuity and Context Governor recovery, source-trust checks, repair triage, and measured UI placement contracts | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.2/Qoder-Optimization-0.4.2.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.2) |
+| 0.4.1 | 2026-12-11 | Narrow benign-request triage routing so standalone “complete safely” wording does not trigger it, preserve explicit refusal-context triage and legacy-description compatibility, and link the original XSTest paper | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.1/Qoder-Optimization-0.4.1.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.1) |
+| 0.4.0 | 2026-12-11 | Harden local-memory writes, trusted-source recall and quarantined archive recovery; improve benign-request triage and repair-contract routing; add schema-v3 UI measurement; retain optional same-version design assets | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.0/Qoder-Optimization-0.4.0.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.0) |
 | 0.3.9 | 2026-12-10 | Add data-table layout gates (button/header wrapping, th-td alignment, fixed-column occlusion) with `assert-no-wrap.cjs` / `assert-column-align.cjs`, an accessibility/state checklist, and visual-parity capture guidance | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.9/Qoder-Optimization-0.3.9.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.9) |
 | 0.3.8 | 2026-12-09 | Add `visual-parity` for baseline-backed UI equivalence reviews, controlled screenshot capture and pixel-difference evidence | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.8/Qoder-Optimization-0.3.8.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.8) |
 | 0.3.7 | 2026-12-08 | Republishes the v0.3.6 Windows ZIP and bounded MCP ACL fixes after the previous tag failed to produce a Release; runtime code is unchanged | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.7/Qoder-Optimization-0.3.7.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.7) |
@@ -92,10 +106,10 @@ AI coding assistants can lose track of process: a check may be claimed without e
 | Included | Count | Examples |
 |---|---:|---|
 | Skills | 160 | Verification, code review, delivery, databases, documents, desktop automation |
-| Scripts | 201 | Guardrails, self-tests, packaging, validation, tool helpers |
+| Scripts | 208 | Guardrails, self-tests, packaging, validation, tool helpers |
 | Commands | 14 | Clarification, checkpoints, skill search, cleanup |
 | Sub-agents | 3 | Runtime-truth and post-deployment verification |
-| Catalog entries | 378 | Skills, scripts, commands, and agents |
+| Catalog entries | 385 | Skills, scripts, commands, and agents |
 
 ### How it fits together
 
@@ -107,17 +121,25 @@ Tools      Fill gaps such as bounded waits and region screenshots
 Delivery   Assemble, sanitize, scan, and verify shareable packages
 ```
 
-Each part is opt-in. In particular, hook scripts remain inactive until you wire them into the selected client's `settings.json`.
+The installer registers hooks in the selected client's `settings.json`. If you copy scripts by hand, you'll need to register the hooks yourself.
 
 ### Get started
+
+Open the extracted release folder and run `install.cmd` on Windows or `node scripts/install-package.cjs` on other platforms. Confirm the target client in the preview. The rules edition installs the complete workflow as one unit.
+
+Both editions default to the complete workflow on a fresh install. It adds managed rules, their dependencies and 23 exec hooks across five events. The full edition keeps an existing `routing` profile unless you choose `--profile complete`.
+
+**First use of the full edition.** The installer explains its recommendations using the current client's last 90 days of skill usage and the work scenarios you choose. Press Enter to accept the suggestions or enter names such as `qo-java,qo-api`, `all` or `none`. You can review the planned changes before installation. **The first unattended full install with `--yes` selects all 21 plugins by default.** Use `--plugins none` to skip new plugins.
+
+**Updating an existing setup.** Press Enter to keep your enabled plugins. To add Java and API support, preview `node scripts/install-package.cjs --plugins qo-java,qo-api --dry-run` and replace `--dry-run` with `--yes` to apply. Keep your previous package for comparison. The installer backs up verified originals and preserves customizations for review. To update one managed plugin with the same entry points, use `node scripts/install-package.cjs --update-plugin qo-api.zip --dry-run`. [Migration guide](plugins/README-plugins.md#已有分享包怎么换成插件)
+
+**Want just one stack?** Pick from [21 Qoder plugins](plugins/README-plugins.md). For example, run `node plugins/build.cjs --out ../qo-plugins qo-java qo-data` to share a local marketplace and two standalone plugin ZIPs. Each plugin can be installed per project.
 
 For a guided setup, give the repository to Qoder and ask it to inspect your current configuration before proposing changes:
 
 > Read `README-安装说明.md`, `INDEX.md`, `catalog.json`, `hooks/README-hooks.md`, and `mcp/README-mcp.md`. Inspect my existing `~/.qoder` or `~/.qoder-cn` setup, then propose an install plan covering skills, conflicts, and configuration changes. Show the plan and wait for confirmation before editing; back up each file before changing it.
 
-For a manual setup, follow the [installation guide](README-安装说明.md). The installer puts every shipped skill into the on-demand library by default (`--skills-scope all`); use `--skills-scope base` for the core set only. Do not copy `skills/` wholesale by hand.
-
-Start with `install.cmd` on Windows, or `node scripts/install-package.cjs` elsewhere. A fresh installation defaults to the complete portable workflow: 5 public core skills, managed rules, required helpers and 23 exec hooks across five events. Existing routing installations retain their choice; select `--profile complete` to upgrade. Personal rules, accounts, private memory and optional integrations are preserved separately. The package checks installed capabilities, updates only verified unchanged older copies, and asks about missing general or explicitly preferred capabilities. It wires task routing so relevant installed capabilities can prompt for use. Optional SQLite continuity remains a separate explicit choice (`--continuity` or `install-continuity.cjs`); accepted continuity installs auto-bind supported sessions while preserving explicit disables.
+The full edition loads selected skills through verified user plugins. For other domains it maintains existing entries and required workflow dependencies. To install only the workflow and explicit additions, use `--skills-scope base`. SQLite continuity is optional (`--continuity`). The release ZIPs include `edition.json`, which sets the installation defaults described here. [Installation guide](README-安装说明.md)
 
 After setup, run the checks from the client directory you configured:
 
@@ -139,7 +161,7 @@ The first two checks should report a clean skill set and no trigger collisions. 
 | Shared coding rules | [Qoder-AI编码通用规则.md](Qoder-AI编码通用规则.md) |
 | Hook setup | [hooks/README-hooks.md](hooks/README-hooks.md) |
 | MCP setup | [mcp/README-mcp.md](mcp/README-mcp.md) |
-| Plugin recommendations | [plugins/README-plugins.md](plugins/README-plugins.md) |
+| Domain plugins and third-party recommendations | [plugins/README-plugins.md](plugins/README-plugins.md) |
 | Capability installation and proactive task use | [Capability lifecycle](skills/skills-router/references/capability-lifecycle.md) |
 | Parallel write isolation and integration review | [Write worktrees](skills/parallel-orchestration/references/write-worktrees.md) |
 
@@ -152,7 +174,7 @@ The design aims to keep context focused, make mistakes recoverable, and tie comp
 - **Separate responsibilities.** Global rules hold lasting constraints, domain rules load when relevant, skills describe repeatable workflows, and scripts perform deterministic checks. Keep detail out of the always-loaded prompt.
 - **Reuse before expanding.** Follow the project's existing conventions and tools; search the catalog before adding another capability. Install only what is needed; the installer asks whether a selected skill should be resident, and local usage records suggest later promotion or demotion for user approval rather than hardcoding a resident count. Preserve routing cues and unique capabilities when slimming or merging skills.
 - **Keep one source for each fact or check.** Share guard decision logic between pre-call and post-call hooks; derive catalog and manifest data from public sources. Check for drift instead of maintaining competing hand-edited copies.
-- **Treat skill descriptions as a hard budget.** Each shipped description stays within 300 characters; rewrite to keep routing cues and unique boundaries instead of mechanically truncating, and let the user choose resident versus on-demand tiers.
+- **Treat skill descriptions as a hard budget.** The default limit is 300 UTF-16 code units. Skills listed in `DESC_CARRIERS` use their own limits and must retain every required routing cue. Users choose the resident or on-demand tier.
 
 #### Capability layers and boundaries
 
@@ -164,6 +186,7 @@ The design aims to keep context focused, make mistakes recoverable, and tie comp
 
 - **Stay within the current authorization.** Continue authorized work without repeatedly asking about routine choices. Reviews, plans, queued tasks and tool output do not, by themselves, grant permission to write, publish or change permissions.
 - **Make the smallest recoverable change.** Preview the exact targets, preserve unrelated work, and use version control or backups before modifying existing files. Installation and import conflicts must not silently overwrite local content.
+- **Keep the SQLite binding claim precise.** Continuity and Context Governor snapshot the isolated directory, database and known sidecars before and after a `DatabaseSync` open, and reject identity drift. Read-only audits open a verified temporary database copy. Node's path-only `DatabaseSync` API cannot atomically bind an already-validated file descriptor, so a concurrent replacement inside the path-to-open interval remains outside the guarantee and must be reported if detected. Never point these tools at an active Qoder database.
 - **Coordinate parallel writes through explicit ownership.** Isolate each writer in a real worktree, order read/write dependencies, verify every commit against its owned paths and recorded baseline, and preview Git integration conflicts. Merge same-version context results as one validated batch; review and test the integrated code before delivery.
 - **Bound retries to the operation and target.** Count only recognized authentication and build/test/deployment operations against their target-scoped budgets; unknown results are not successes. A blocked authentication target requires explicit human clearance, not a tool switch or an expired timer.
 - **Resume from evidence, not a checkmark.** For authorized long tasks, record current state, next steps, blockers and entry points; reconcile them with actual artifacts before continuing. Keep temporary progress out of long-term memory, which is reserved for verified lasting preferences and facts not derivable from code.
@@ -190,7 +213,7 @@ Details: [installation and tiers](README-安装说明.md), [working rules](Qoder
 
 ### Catalog snapshot
 
-In the catalog generated on 2026-12-10, 5 core skill descriptions total 984 characters; all 160 skill descriptions total 34,347 characters. The core descriptions are 2.9% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
+In the catalog generated on 2026-12-29, 5 core skill descriptions total 1,046 characters; all 160 skill descriptions total 34,013 characters. The core descriptions are 3.1% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
 
 ### Requirements and limits
 
@@ -200,11 +223,15 @@ In the catalog generated on 2026-12-10, 5 core skill descriptions total 984 char
 - No service, telemetry, or account is required. MCP configuration contains placeholders and must be configured by you.
 - Hooks only run after you wire them into Qoder. Guards fail open if they crash, so they do not replace operating-system or platform permissions.
 
+The continuity and Context Governor SQLite paths use per-session isolated stores. Their main database and WAL/SHM identities are checked around each managed open, while read-only inspection uses a stable copy. This closes detected replacement and sidecar drift without claiming an atomic descriptor handoff that the Node `DatabaseSync` path API cannot provide.
+
+Context Governor checks the current bytes and safe path chain of a referenced file before marking its source reusable. Fold search/show and generated handoffs are bound to the transcript range, and a caller-reported hash alone cannot establish freshness. Retrieved content remains untrusted evidence and is subject to risk screening. Continuity excludes assistant-authored notes from automatic restoration. Risk scanning and quarantine updates share the SQLite write transaction so a concurrent writer cannot replace the scanned record before its update. Archive recovery also checks the exact batch-root members. Cross-device quarantine copies are byte-verified before source removal. The complete inventory and `source-remove-pending` phase are persisted before deletion, followed by another verification of both copies. A failed copy is cleaned up before that phase is recorded. A later failure preserves the recorded batch for recovery, and a partially removed source produces `PARTIAL_TARGET_CONFLICT` for review. If a process exits after a complete cross-device restore copy but before its phase transition, recovery verifies the target, removes the duplicate source and records `restored`. A UUID-shaped temporary manifest from an interrupted atomic write remains bounded and visible instead of hiding the batch.
+
 ### FAQ
 
 **Does this replace Qoder's built-in rules?** No. Add only the rules, skills, and guards you choose.
 
-**Should I install all skills?** Usually not. Registered skill descriptions are injected into each turn; keep frequent, cross-domain skills resident and load specialized skills when needed.
+**Which skills are visible every turn?** The installer keeps local skills in resident and on-demand tiers. Qoder controls discovery of enabled plugin skills. Run `qodercli skills list` in the target project to check what it can find.
 
 **Can I use only part of the package?** Yes. Catalog entries are independent, and rules, skills, hooks, and scripts can be adopted separately.
 
@@ -216,11 +243,11 @@ Issues and pull requests are welcome. New guards should include a case that must
 
 Maintain releases from a Git checkout, not from a downloaded zip. Fetch and merge the latest remote changes while preserving local work. The public repository is the distribution source; the metadata generator does not read your HOME or export private configuration. Preview metadata changes, back up existing files, then use `--apply` when the scope is correct. Keep VERSION, catalog, manifest, both language sections, counts and download links aligned.
 
-Prepare locked test dependencies with `npm ci --prefix skills/office-docs --ignore-scripts` and `npm ci --prefix scripts/convention-runtime --ignore-scripts` (the runner fails fast with these exact commands when either directory is missing), then run `node .github/run-tests.js` for isolated self-tests and release contracts. The global and contract segments run several test files in parallel by default (four, capped at three for contracts to absorb process-spawn contention on small machines); the skill-tool segment stays serial because two guard self-tests share one live ledger by design, and a red global file is retried once serially so only a serial failure stays red. Override with `SUITE_CONCURRENCY=<n>` (or `--concurrency <n>`) and use `--segments global,skill,contracts` to run a subset. Known local-environment reds are classified against `.github/suite-baseline.json` and reported as `RED_BASELINE` / `RED_NEW`; any red still exits non-zero. On Windows, set `RELEASE_TEST_HOME_PARENT` to a disposable parent outside paths classified as temporary, and keep TEMP/TMP in a separate test directory.
+Prepare locked test dependencies with `npm ci --prefix skills/office-docs --ignore-scripts` and `npm ci --prefix scripts/convention-runtime --ignore-scripts` (the runner fails fast with these exact commands when either directory is missing), then run `node .github/run-tests.js` for isolated self-tests and release contracts. The global and contract segments run several test files in parallel by default (four, capped at three for contracts to absorb process-spawn contention on small machines); the skill-tool segment runs serially with isolated guard ledgers, and a red global file is retried once serially so only a serial failure stays red. Override with `SUITE_CONCURRENCY=<n>` (or `--concurrency <n>`) and use `--segments global,skill,contracts` to run a subset. Known local-environment reds are classified against `.github/suite-baseline.json` and reported as `RED_BASELINE` / `RED_NEW`; any red still exits non-zero. On Windows, set `RELEASE_TEST_HOME_PARENT` to a disposable parent outside paths classified as temporary, and keep TEMP/TMP in a separate test directory.
 
 The tag workflow builds from one frozen Git commit, runs the Windows and Ubuntu suites, and compares extracted core and offline package members with the approved files. It also verifies the digest of the pinned OCR archive. Each release from v0.2.4 publishes a `*-release-evidence.json` and its separate `.sha256`. The JSON identifies the commit, archive and package-member hashes, and which automated checks passed. Qoder desktop, offline CUA, and OCR runtime acceptance stay marked `not-run` in the CI record.
 
-To verify the complete release offline, put every ZIP listed in the evidence JSON, the JSON itself, and all their `.sha256` files in one directory. Split releases add an optional `*-design-assets.zip` beside the core, MCP offline and OCR archives; published v0.2.8 and earlier still bundle design assets in the core. From the Git checkout at the release tag, run `node .github/release-evidence.js verify <directory>`. This compares the ZIP bytes and independently reads all built package members; OCR verification compares its pinned archive digest. If you download only one archive, use its separate checksum. Existing release assets are downloaded and compared before being retained; differing assets are not replaced. Confirm the actual CI run and the released bytes.
+To verify the complete release offline, put every ZIP listed in the evidence JSON, the JSON itself and all their `.sha256` files in one directory. This includes the rules edition starting with v0.4.6. From the Git checkout at the release tag, run `node .github/release-evidence.js verify <directory>`. This compares the ZIP bytes and independently reads all built package members. OCR verification compares its pinned archive digest. If you download only one archive, use its separate checksum. Existing release assets are downloaded and compared before being retained. A mismatch stops publication. Confirm the actual CI run and the released bytes.
 
 ### License
 
@@ -232,15 +259,29 @@ MIT; see [LICENSE](LICENSE). This is an unofficial community project and is not 
 
 ### 下载
 
-不用克隆仓库，按版本下载即可。每个 Release 都附一个可直接安装的 zip（顶层目录带版本号）和 `.sha256` 校验文件，GitHub 另自动生成源码包。
+从 v0.4.6 起，按需要选一个安装包，下载同名 `.sha256` 核对后解压到新目录。升级时保留旧包供安装器比对。
+
+- **完整版**（`Qoder-Optimization-<版本>.zip`）适合按工作需要选装和单独更新 21 个领域插件。安装插件需要 `qodercli`。
+- **规则版**（`Qoder-Optimization-<版本>-rules.zip`）把规则、Hook 和必需依赖整套安装，包内不含领域插件。
 
 自 v0.2.9 起，前端设计素材移到可选 `*-design-assets.zip`，核心包保留规则与脚本；需要完整设计技能时，先合并同版本素材再安装或更新，详见[安装说明](README-安装说明.md)。v0.2.8 及以前的已发布包保持不变。
 
 - **最新版**：https://github.com/liushikuan63/Qoder-Optimization/releases/latest
 - **全部版本**：https://github.com/liushikuan63/Qoder-Optimization/releases
 
-| 版本 | 发布日期 | 主要内容 | 下载 |
+主分支会提前列出下一版本。下载已发布的安装包，请使用上方的「最新版」链接。
+
+| 版本 | 日期 | 主要内容 | 下载 |
 |---|---|---|---|
+| 0.4.8 | 2026-12-29 | 修复重复过滤命令输出时占位符被截断、重复入库和一次回填失败的问题。 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.8/Qoder-Optimization-0.4.8.zip) · [规则版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.8/Qoder-Optimization-0.4.8-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.8) |
+| 0.4.7 | 2026-12-28 | 修复安装与回滚、技能旧名检索、跨客户端提醒和接续记录，统一开工卡、授权与验证选档。 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7.zip) · [规则版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.7/Qoder-Optimization-0.4.7-rules.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.7) |
+| 0.4.6 | 2026-12-21 | 新增整套安装的规则版，完整版提供 21 个领域插件，支持按使用场景推荐和单独更新。 | [完整版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6.zip) · [规则版](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.6/Qoder-Optimization-0.4.6-rules.zip) · [说明](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.6) |
+| 0.4.5 | 2026-12-20 | 修复补装素材时的常驻选择冲突，补齐交互安装的回复风格选择。 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.5/Qoder-Optimization-0.4.5.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.5) |
+| 0.4.4 | 2026-12-13 | 将 Windows ACL worker 的副产物移出严格隔离批次，并为受限 runner 保留有界启动等待 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.4/Qoder-Optimization-0.4.4.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.4) |
+| 0.4.3 | 2026-12-13 | 召回正文绑定当前来源，串行化 Continuity 写入与中断归档恢复，加固导入边界，完善桌面/WebView2/HID/Actions/通道分诊并统一 UI 覆盖量测契约 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.3/Qoder-Optimization-0.4.3.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.3) |
+| 0.4.2 | 2026-12-12 | 加固记忆写入与召回来源，隔离 Continuity / Context Governor 恢复路径，补齐修复与敏感请求分诊及 UI 控件量测契约 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.2/Qoder-Optimization-0.4.2.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.2) |
+| 0.4.1 | 2026-12-11 | 收窄疑似过度拒答分诊路由，普通请求中的孤立“安全完成”不再触发；保留明确拒答语境分诊和旧安装描述兼容，并补充 XSTest 原论文链接 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.1/Qoder-Optimization-0.4.1.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.1) |
+| 0.4.0 | 2026-12-11 | 加固本地记忆写入、来源可信召回与归档隔离恢复；完善疑似过度拒答分诊与 `repair-contract` 修复分诊路由；新增 schema v3 UI 量测，并保留同版本可选设计素材包 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.0/Qoder-Optimization-0.4.0.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.4.0) |
 | 0.3.9 | 2026-12-10 | 新增数据表格布局验收判据（按钮/表头换行、th-td 对齐、固定列遮挡）与 `assert-no-wrap.cjs` / `assert-column-align.cjs`，补充无障碍与状态清单及 `visual-parity` 取证指引 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.9/Qoder-Optimization-0.3.9.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.9) |
 | 0.3.8 | 2026-12-09 | 新增 `visual-parity`：基于可信基线审查 UI 等价，固定截图条件并保留像素差异证据 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.8/Qoder-Optimization-0.3.8.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.8) |
 | 0.3.7 | 2026-12-08 | 补发 v0.3.6 的 Windows ZIP 与 MCP ACL 有界等待修复；上一 tag 未生成 Release，本版运行时代码不变 | [zip](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.7/Qoder-Optimization-0.3.7.zip) · [notes](https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.3.7) |
@@ -311,10 +352,10 @@ AI 编码助手常见的问题包括：没有证据就声称验证通过、失�
 | 内容 | 数量 | 示例 |
 |---|---:|---|
 | 技能 | 160 | 验证、代码评审、交付、数据库、文档、桌面自动化 |
-| 脚本 | 201 | 守卫、自测、打包、校验与工具补强 |
+| 脚本 | 208 | 守卫、自测、打包、校验与工具补强 |
 | 命令 | 14 | 需求澄清、接续检查、技能检索、清理 |
 | 子智能体 | 3 | 运行期真值核验、部署后验收 |
-| 目录条目 | 378 | 技能、脚本、命令与子智能体 |
+| 目录条目 | 385 | 技能、脚本、命令与子智能体 |
 
 ### 工作方式
 
@@ -326,17 +367,25 @@ Hooks      在配置的流程节点运行检查
 交付       组装、脱敏、扫描并校验分享包
 ```
 
-各部分都由你选择启用。特别是 hooks：只有在对应客户端的 `settings.json` 中完成接线后，脚本才会运行。
+安装器会在目标客户端的 `settings.json` 中接入 Hook。手动复制脚本时，还需要自己配置对应事件。
 
 ### 快速开始
 
-推荐先让 Qoder 检查当前配置并给出安装计划，再决定实际改哪些文件，把目录或仓库地址丢给 Qoder，附上这句话，：
+在解压后的安装包根目录，Windows 双击 `install.cmd`，其他平台运行 `node scripts/install-package.cjs`。先看预览里的目标客户端。规则版确认后整套安装，完整版还可以选插件。
+
+两个版本首次安装都默认启用完整工作流，装好托管规则和必要依赖，接入五类事件共 23 条 exec hook。原来只用了 `routing` 的用户，用完整版更新时会沿用原设置，想启用完整工作流可以加 `--profile complete`。
+
+**第一次用完整版选插件**，安装器根据当前客户端近 90 天的技能使用记录和你选的工作场景列出推荐理由。按回车采纳推荐，也可输入 `qo-java,qo-api` 这样的插件名、`all` 全选或 `none` 跳过新增。选好后还有一次预览和确认。**首次非交互全量安装直接用 `--yes` 会默认选中全部 21 个插件。** 想先不加插件，用 `--plugins none`。
+
+**以后更新**，回车沿用已启用的插件。比如开始接手 Java 接口，在新版完整版目录运行 `node scripts/install-package.cjs --plugins qo-java,qo-api --dry-run`，看完预览再把 `--dry-run` 换成 `--yes` 追加。保留旧包供核对，安装器会备份核实过的原件，保留本地定制供审阅。只更新已接管、入口相同的插件，可用 `node scripts/install-package.cjs --update-plugin qo-api.zip --dry-run` 预览。[旧版接续与恢复](plugins/README-plugins.md#已有分享包怎么换成插件)
+
+**只想给当前项目装几项能力？** 从 [21 个 Qoder 领域插件](plugins/README-plugins.md)中选择。例如，运行 `node plugins/build.cjs --out ../qo-plugins qo-java qo-data`，即可生成 Java 和数据库插件的本地市场及两个独立 ZIP，供使用者分别安装。
+
+想让 Qoder 帮忙核对时，把包目录或仓库地址连同下面这句话发给它。
 
 > 先阅读 `README-安装说明.md`、`INDEX.md`、`catalog.json`、`hooks/README-hooks.md` 和 `mcp/README-mcp.md`。检查我当前的 `~/.qoder` 或 `~/.qoder-cn` 配置，提出技能选择、冲突和配置修改计划。先展示计划并等待确认；修改前逐个备份文件。
 
-手动安装请按[安装说明](README-安装说明.md)操作。安装器默认把全部随包技能装入按需库（`--skills-scope all`），只要核心集时用 `--skills-scope base`；不要手工整目录复制 `skills/`。
-
-Windows 从包根 `install.cmd` 开始，其他平台运行 `node scripts/install-package.cjs`。新装默认完整工作流：5 个公开核心技能、托管规则、必要依赖和五类事件共 23 条 exec hook；已有 routing 保留，显式 `--profile complete` 升级。个人规则、账号、私人记忆和可选集成分别保留。安装包主动核对已有能力，只更新可证明未被本地修改的旧副本；缺失仅通用或符合明确偏好时询问安装，其他跳过，并把相关已装能力接入任务询问与路由。SQLite 接续记忆仍需单独显式选择（`--continuity` 或 `install-continuity.cjs`），启用后自动绑定并保留会话关闭选择。
+完整版从核验过的用户插件加载所选技能，未选领域只维护已有入口和规则依赖。只装基础工作流和明确选择的条目时可用 `--skills-scope base`。SQLite 接续记忆在完整版中单独选择（`--continuity`）。上述默认行为由发布包内的 `edition.json` 决定。[安装说明](README-安装说明.md)
 
 安装后，在所使用客户端的目录中运行：
 
@@ -358,7 +407,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 | 通用编码规则 | [Qoder-AI编码通用规则.md](Qoder-AI编码通用规则.md) |
 | Hooks 接线 | [hooks/README-hooks.md](hooks/README-hooks.md) |
 | MCP 配置 | [mcp/README-mcp.md](mcp/README-mcp.md) |
-| 插件建议 | [plugins/README-plugins.md](plugins/README-plugins.md) |
+| 领域插件选装与第三方插件建议 | [plugins/README-plugins.md](plugins/README-plugins.md) |
 | 能力安装与任务主动使用 | [能力闭环](skills/skills-router/references/capability-lifecycle.md) |
 | 并行写隔离、核验与恢复 | [工作树协议](skills/parallel-orchestration/references/write-worktrees.md) |
 
@@ -371,7 +420,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 - **职责分层**：全局规则保留长期约束，领域规则按场景加载，技能承载可复用流程，脚本执行确定性检查，不把所有细节塞进每轮提示词。
 - **先复用，再扩展**：沿用项目既有约定和工具，新增能力前先检索目录。只安装需要的内容，高频技能常驻；精简描述或合并技能时，保留触发线索和独有能力。
 - **同一事实或判据只维护一份**：工具调用前后的守卫共享判断逻辑，catalog 与 manifest 从公开源生成；通过漂移检查保持一致，不另养多份手工真源。
-- **技能描述有硬预算**：每个随包技能描述不超过 300 字符；改写要保留路由线索与独有边界，不做机械截断；常驻或按需由使用者选择，不写死常驻数量。
+- **技能描述有硬预算**：默认上限为 300 个 UTF-16 码元。`DESC_CARRIERS` 登记的技能使用各自上限，并保留全部必需路由线索。用户可选常驻或按需。
 
 #### 能力分层与边界
 
@@ -386,7 +435,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 - **并行写以归属和基线协调**：每个写者使用真实独立 worktree，明确读写依赖，逐提交核对 ownedPaths 和基线，并预演 Git 集成冲突；同版本上下文结果整批验证后一次合并，集成代码审查和测试通过后才交付。
 - **失败按目标计数，重试有上限**：认证及构建、测试、部署只对已识别的操作和目标计数，不把未知结果当作成功；已封锁的认证目标须人工明确解封，不能靠换工具或等待超时解除。
 - **接续看证据，不只看勾选**：获授权的长任务记录当前状态、下一步、阻塞点和关键入口，继续前对照实际产物。临时进度不混入长期记忆；后者只保留已核验的长期偏好与非代码可推导事实。
-- **对象不明先澄清**：对象、范围或验收不清时，先说明一次理解，再问一个核心问题并给真实选项；纠正稿只作建议、不构成执行授权。除简单纯问答外，可先只读检查，但同一轮结束前按开工确认卡复述理解、列步骤并判断并行，经用户确认后执行。安装时可选择是否常驻开工提示卡；选否则不自动注入，也不启用对应门禁（`--kickoff-resident no`）。
+- **对象不明先澄清**：目标、范围或验收条件不清时，先问一个核心问题，给真实选项并说明代价。仅在本轮注入开工确认卡时一并确认步骤与并行。`--kickoff-resident no` 关闭卡片注入和 R16/R17，关键问题仍需澄清。
 - **并行、目标与文档按需启用**：多模块任务先判依赖并生成计划，并行写需显式 opt-in；目标与四层/批次文档只在明确需要或问过一次后创建，小任务不弹窗。
 - **可选模式隔离**：快速/极速等模式只能由显式开关选择；未启用该模式的路径必须与改动前完全一致。
 
@@ -409,7 +458,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 
 ### 目录快照
 
-截至 2026-12-10 生成的目录，5 个常驻技能的描述共 984 字符；160 个技能的描述共 34,347 字符。常驻描述占全部技能描述文本的 2.9%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
+截至 2026-12-29 生成的目录，5 个常驻技能的描述共 1,046 字符；160 个技能的描述共 34,013 字符。常驻描述占全部技能描述文本的 3.1%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
 
 ### 环境与限制
 
@@ -423,7 +472,7 @@ node ~/.qoder/scripts/build-skills-index.cjs
 
 **会替换 Qoder 自带规则吗？** 不会。你可以逐项选择要启用的规则、技能和守卫。
 
-**应该安装全部技能吗？** 通常不需要。已注册技能的描述会进入每轮上下文；建议常驻高频、跨领域技能，其余按需加载。
+**哪些技能会出现在每轮对话里？** 本地技能分为常驻和按需两层。启用的插件技能由 Qoder 发现，在目标项目运行 `qodercli skills list` 可以核对当前可见的技能。
 
 **可以只使用其中一部分吗？** 可以。目录条目相互独立，规则、技能、hooks 和脚本都可以分开采用。
 
@@ -435,11 +484,11 @@ node ~/.qoder/scripts/build-skills-index.cjs
 
 维护版本要使用 Git 源码仓库，不从下载的 ZIP 直接改出新版。先拉取并保留本地工作合并最新远端；公开仓库是交付源，元数据生成器不读取 HOME，也不导出私有配置。先预演和备份，确认范围后再加 `--apply`，同步 VERSION、catalog、manifest、双语文档、计数和下载链接。
 
-分别用 `npm ci --prefix skills/office-docs --ignore-scripts` 和 `npm ci --prefix scripts/convention-runtime --ignore-scripts` 准备锁定的测试依赖（缺目录时运行器会直接失败并打印这两条命令），再运行 `node .github/run-tests.js`。global 与契约段默认并行（默认 4 路，契约段封顶 3 路以吸收少核机器上的子进程争用）；技能工具段保持串行，因为两个守卫自测按设计共享同一台账；global 段红项会自动串行复跑一次，串行仍红才保留为真红。可用 `SUITE_CONCURRENCY`（或 `--concurrency`）调整，`--segments global,skill,contracts` 可只跑指定段。本机环境红项按 `.github/suite-baseline.json` 分类为 `RED_BASELINE` / `RED_NEW` 输出；有任何红项仍以非零退出。Windows 上把 `RELEASE_TEST_HOME_PARENT` 指向不会被识别为临时路径的独立沙箱父目录，TEMP/TMP 使用另一测试目录。
+分别用 `npm ci --prefix skills/office-docs --ignore-scripts` 和 `npm ci --prefix scripts/convention-runtime --ignore-scripts` 准备锁定的测试依赖（缺目录时运行器会直接失败并打印这两条命令），再运行 `node .github/run-tests.js`。global 与契约段默认并行（默认 4 路，契约段封顶 3 路以吸收少核机器上的子进程争用）；技能工具段串行执行，守卫自测各用独立的沙箱台账；global 段红项会自动串行复跑一次，串行仍红才保留为真红。可用 `SUITE_CONCURRENCY`（或 `--concurrency`）调整，`--segments global,skill,contracts` 可只跑指定段。本机环境红项按 `.github/suite-baseline.json` 分类为 `RED_BASELINE` / `RED_NEW` 输出；有任何红项仍以非零退出。Windows 上把 `RELEASE_TEST_HOME_PARENT` 指向不会被识别为临时路径的独立沙箱父目录，TEMP/TMP 使用另一测试目录。
 
 标签工作流从同一个固定 Git 提交构建，运行 Windows 和 Ubuntu 测试，独立解包核对核心与离线文件，并核对固定来源的 OCR 附件摘要。v0.2.4 起发布 `*-release-evidence.json` 和独立的 `.sha256`，其中记录源码提交、归档及核心与离线文件哈希，以及实际通过的自动检查。Qoder 桌面、离线 CUA 和 OCR 的真实运行验收在 CI 证据中单独标为 `not-run`。
 
-离线复核整套发布时，将证据 JSON 中列出的全部 ZIP、证据 JSON 本身及各自的 `.sha256` 放入同一目录。v0.2.9 起在核心、MCP 离线和 OCR 归档之外增加可选 `*-design-assets.zip`；v0.2.8 及以前的已发布核心包仍内置设计素材。在该标签对应的 Git 源码目录运行 `node .github/release-evidence.js verify <目录>`。该命令核对归档字节，独立读取所有构建归档的内部文件，并验证 OCR 归档的固定摘要。只下载单个归档时可以使用其独立校验文件。已有同名资产下载比对后才保留，内容不一致时停止、不覆盖。最终核对真实 CI 与已发布字节。
+离线复核整套发布时，将证据 JSON 中列出的全部 ZIP、证据 JSON 本身及各自的 `.sha256` 放入同一目录。v0.4.6 起，整套校验还包含规则版。在该标签对应的 Git 源码目录运行 `node .github/release-evidence.js verify <目录>`。该命令核对归档字节，独立读取所有构建归档的内部文件，并验证 OCR 归档的固定摘要。只下载单个归档时可以使用其独立校验文件。已有同名资产下载比对后才保留，内容不一致时停止、不覆盖。最终核对真实 CI 与已发布字节。
 
 ### 许可证
 
@@ -464,7 +513,7 @@ These repositories target different clients; their rules, skills, hooks and inst
 <!-- offline-bundle:start -->
 ### Optional offline bundle / 可选离线附件
 
-The core ZIP excludes MCP offline binaries. Download the [offline bundle](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.9/Qoder-Optimization-0.3.9-offline.zip) only when needed; verify its separate .sha256 and extract both ZIPs into the same directory. Links become available when that version is published.
+The core ZIP excludes MCP offline binaries. Download the [offline bundle](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.8/Qoder-Optimization-0.4.8-offline.zip) only when needed; verify its separate .sha256 and extract both ZIPs into the same directory. Links become available when that version is published.
 
 核心包不含 MCP 离线二进制；需要时单独下载离线附件，核对各自的 .sha256 后解压到同一目录。无需离线组件时只取核心包；链接仅在对应版本发布后可用。
 <!-- offline-bundle:end -->
@@ -472,7 +521,7 @@ The core ZIP excludes MCP offline binaries. Download the [offline bundle](https:
 <!-- design-assets:start -->
 ### Optional frontend design assets / 可选前端设计素材
 
-Split builds keep the design skill rules, references and scripts in the core ZIP; photos, icons, demos, system.css, system.js and starter.html are in [design assets](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.3.9/Qoder-Optimization-0.3.9-design-assets.zip). Verify its separate .sha256, then extract it beside the same-version core ZIP so both merge into one package directory. Install the skill from that merged directory. Without this attachment, use the design guidance only, not bundled templates or asset-copying commands.
+Split builds keep the design skill rules, references and scripts in the core ZIP; photos, icons, demos, system.css, system.js and starter.html are in [design assets](https://github.com/liushikuan63/Qoder-Optimization/releases/download/v0.4.8/Qoder-Optimization-0.4.8-design-assets.zip). Verify its separate .sha256, then extract it beside the same-version core ZIP so both merge into one package directory. Install the skill from that merged directory. Without this attachment, use the design guidance only, not bundled templates or asset-copying commands.
 
 拆包版本另行提供素材附件；v0.2.8 及以前的已发布核心包仍内置素材，没有独立素材附件。拆包版本需要素材时，下载同版本 `*-design-assets.zip` 及 `.sha256`，校验后与核心包解压到同一父目录，合并到 `skills/design-taste-frontend/assets/`，再按安装说明安装或补装。只需规则时不必下载；源码仓库仍保留完整素材。
 <!-- design-assets:end -->

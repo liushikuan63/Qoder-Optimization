@@ -1,8 +1,6 @@
 # PostgreSQL table design: details
 
-Deep material for the `postgresql-table-design` skill. `SKILL.md` carries the rules and
-the decision points; this file carries the full data-type catalog, workload patterns,
-extensions, JSONB indexing, and worked DDL.
+[PostgreSQL Table Design](postgresql-table-design/SKILL.md) covers schema decisions. The reference below provides examples and workload-specific choices.
 
 ## Data type catalog
 
@@ -40,7 +38,7 @@ Enable with `ALTER TABLE tbl ENABLE ROW LEVEL SECURITY`. Create policies: `CREAT
 
 - **Separate hot/cold columns**—put frequently updated columns in separate table to minimize bloat.
 - **Use `fillfactor=90`** to leave space for HOT updates that avoid index maintenance.
-- **Avoid updating indexed columns**—prevents beneficial HOT updates.
+- Changes to indexed columns can prevent HOT updates. Track the HOT update ratio after adding an index.
 - **Partition by update patterns**—separate frequently updated rows in a different partition from stable data.
 
 ### Insert-heavy workloads
@@ -48,14 +46,14 @@ Enable with `ALTER TABLE tbl ENABLE ROW LEVEL SECURITY`. Create policies: `CREAT
 - **Minimize indexes**—only create what you query; every index slows inserts.
 - **Use `COPY` or multi-row `INSERT`** instead of single-row inserts.
 - **UNLOGGED tables** for rebuildable staging data—much faster writes.
-- **Defer index creation** for bulk loads—>drop index, load data, recreate indexes.
+- For a new staging table, consider building secondary indexes after the bulk load. Preserve constraints needed for data integrity.
 - **Partition by time/hash** to distribute load. **TimescaleDB** automates partitioning and compression of insert-heavy data.
 - **Use a natural key for primary key** such as a (timestamp, device_id) if enforcing global uniqueness is important many insert-heavy tables don't need a primary key at all.
 - If you do need a surrogate key, **Prefer `BIGINT GENERATED ALWAYS AS IDENTITY` over `UUID`**.
 
 ### Upsert-friendly design
 
-- **Requires UNIQUE index** on conflict target columns—`ON CONFLICT (col1, col2)` needs exact matching unique index (partial indexes don't work).
+- **Conflict targets** for `DO UPDATE` require a matching unique index or constraint. A partial unique index can be inferred when the target includes a compatible predicate, e.g. `ON CONFLICT (user_id) WHERE active DO UPDATE ...`.
 - **Use `EXCLUDED.column`** to reference would-be-inserted values; only update columns that actually changed to reduce write overhead.
 - **`DO NOTHING` faster** than `DO UPDATE` when no actual update needed.
 
@@ -63,18 +61,18 @@ Enable with `ALTER TABLE tbl ENABLE ROW LEVEL SECURITY`. Create policies: `CREAT
 
 - **Transactional DDL**: most DDL operations can run in transactions and be rolled back—`BEGIN; ALTER TABLE...; ROLLBACK;` for safe testing.
 - **Concurrent index creation**: `CREATE INDEX CONCURRENTLY` avoids blocking writes but can't run in transactions.
-- **Volatile defaults cause rewrites**: adding `NOT NULL` columns with volatile defaults (e.g., `now()`, `gen_random_uuid()`) rewrites entire table. Non-volatile defaults are fast.
+- **Adding a column**: PG11+ can store a non-volatile default such as `now()` as metadata. A volatile default such as `gen_random_uuid()` requires a rewrite.
 - **Drop constraints before columns**: `ALTER TABLE DROP CONSTRAINT` then `DROP COLUMN` to avoid dependency issues.
 - **Function signature changes**: `CREATE OR REPLACE` with different arguments creates overloads, not replacements. DROP old version if no overload desired.
 
 ## Constraint and index notes
 
-- **FK**: an explicit index on the referencing column speeds up joins and prevents locking issues on parent deletes/updates.
+- **FK**: an index on the referencing column can reduce scans during joins and parent updates or deletes.
 - **UNIQUE**: standard behavior allows both `(1, NULL)` and `(1, NULL)`; with `NULLS NOT DISTINCT` (PG15+) only one `(1, NULL)` is allowed.
-- **Partial index**: `CREATE INDEX ON tbl (user_id) WHERE status = 'active'` serves any query that includes `status = 'active'`.
-- **Expression index**: the expression must match the WHERE clause exactly: `WHERE LOWER(email) = 'user@example.com'`.
+- **Partial index**: `CREATE INDEX ON tbl (user_id) WHERE status = 'active'` can help when the planner can prove that the query implies this predicate. Check plans for parameterized statements separately.
+- **Expression index**: `CREATE INDEX ON tbl (LOWER(email))` can support `WHERE LOWER(email) = 'user@example.com'`. Check expression and collation compatibility.
 - **BRIN**: effective when row order on disk correlates with the indexed column (insertion order or after `CLUSTER`).
-- **Heap storage**: no clustered PK by default (unlike SQL Server/MySQL InnoDB); row order on disk is insertion order unless explicitly clustered, and `CLUSTER` is not maintained on later inserts.
+- **Heap storage**: verify physical correlation from current statistics. `CLUSTER` performs a one-time rewrite, and later writes can change the order.
 
 ## Partitioning details
 
@@ -82,7 +80,8 @@ Enable with `ALTER TABLE tbl ENABLE ROW LEVEL SECURITY`. Create policies: `CREAT
 - **RANGE**: `PARTITION BY RANGE (created_at)`; create partitions with `CREATE TABLE logs_2024_01 PARTITION OF logs FOR VALUES FROM ('2024-01-01') TO ('2024-02-01')`. **TimescaleDB** automates time-based or ID-based partitioning with retention policies and compression.
 - **LIST**: `PARTITION BY LIST (region)` with `FOR VALUES IN ('us-east', 'us-west')`.
 - **HASH**: `PARTITION BY HASH (user_id)` creates N partitions by modulus, for even distribution when there is no natural key.
-- **Constraint exclusion**: requires `CHECK` constraints on partitions for the planner to prune; auto-created for declarative partitioning (PG10+).
+- **Pruning**: declarative partition pruning uses partition bounds. Additional `CHECK` constraints can allow constraint exclusion to remove more partitions.
+- **Keys**: primary and unique constraints on the partitioned parent must include all partition key columns, with no expressions as partition keys. PG11 added foreign keys on partitioned tables referencing regular tables. PG12 added references to partitioned tables.
 
 ## Generated columns
 

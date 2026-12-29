@@ -1,6 +1,6 @@
 ---
 name: db-credential-auth-lock-safety
-description: 凭据与防锁号手册：取到口令/token 后先校验不可见字符（CRLF/BOM/零宽/引号残留/占位符/ENC()）再连任何远端；认证失败按同一账号累计满 3 次即停手上报，跨通道合并计数——MCP/psql/JDBC/浏览器/curl 切换不算换目标。已锁定禁止再试一次，不擅自重启；人工解除 node ~/.qoder/scripts/auth-lock-guard.js --clear。触发词：WRONGPASS、535、ORA-28000、invalid attempts、CRLF 密码、凭据校验。
+description: 凭据校验与防锁号：先排除不可见字符（CRLF/BOM/零宽）、引号残留、占位符和未解密的 ENC()。认证失败按同一目标账号跨通道累计，满 3 次即停手上报，切换 MCP/psql/JDBC/浏览器/curl 不算换目标。已锁定禁止重连或擅自重启，人工解除见 auth-lock-guard.js --clear。边界：邮箱、SSO 和通用 API 不硬拦。RFC5737 文档地址 192.0.2.1 仅作示例。触发词：WRONGPASS、535、Login failed、ORA-28000、1045、invalid attempts、CRLF 密码、凭据校验。不用于 SQL 编写（postgresql）、文本编辑（safe-text-editing）或实现守卫（mechanize-rule-into-hook-guard）。
 when_to_use: 拿到凭据准备连接远端、或已出现认证类失败/疑似锁号时
 ---
 

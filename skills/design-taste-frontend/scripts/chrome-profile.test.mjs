@@ -4,7 +4,37 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { cleanupChrome, createProfile, removeProfile, terminateChild } from './chrome-profile.mjs';
+import { EventEmitter } from 'node:events';
+import { cleanupChrome, createProfile, removeProfile, terminateChild, waitForChromePort } from './chrome-profile.mjs';
+
+test('a cold Chrome can publish its complete port after 15s, within a bounded deadline', async t => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'taste-cold-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const file = path.join(base, 'DevToolsActivePort');
+  const child = new EventEmitter();
+  let elapsed = 0;
+  t.mock.method(performance, 'now', () => elapsed);
+  fs.writeFileSync(file, '42'); // Incomplete first line, still being written.
+  const ready = waitForChromePort(base, child);
+  elapsed = 16500;
+  fs.writeFileSync(file, '42317\n/devtools/browser/test');
+  assert.equal(await ready, 42317);
+
+  fs.writeFileSync(file, '65536\n/devtools/browser/test');
+  const stalled = waitForChromePort(base, child);
+  elapsed += 30001;
+  await assert.rejects(stalled, /Chrome did not start.*DevToolsActivePort/);
+});
+
+test('Chrome startup reports an early exit or signal even if the port file exists', async t => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'taste-exited-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(base, 'DevToolsActivePort'), '42001\n/devtools/browser/test');
+  for (const status of [{ exitCode: 0 }, { exitCode: 23 }, { signalCode: 'SIGTERM' }]) {
+    const child = Object.assign(new EventEmitter(), status);
+    await assert.rejects(waitForChromePort(base, child), /Chrome exited before startup/);
+  }
+});
 
 test('simultaneous capture runs preserve the supplied directory and other runs', t => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'taste-profile-'));

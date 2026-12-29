@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { clientRoot } = require('./client-root.js');
+const signal = require('./evolution-signal-core.js');
 
 const KIND_ORDER = {
   'promote-global': 0,
@@ -288,25 +289,33 @@ function scanRecords(root, days, warnings) {
     let data;
     try { data = JSON.parse(text); } catch { invalid++; continue; }
     if (!data || typeof data !== 'object' || Array.isArray(data)) { invalid++; continue; }
-    const at = Date.parse(data.created_at || data.at || '');
+    const timestamp = data.created_at ?? data.at;
+    const at = typeof timestamp === 'string' ? Date.parse(timestamp) : NaN;
     if (!Number.isFinite(at) || at > now) { invalid++; continue; }
     if (at < since) continue;
-    const topic = data.topic || data.summary || file;
+    const topic = Object.hasOwn(data, 'topic') ? data.topic : data.summary;
     if (typeof topic !== 'string' || !topic.trim()) { invalid++; continue; }
-    const scope = typeof data.scope === 'string' ? data.scope : '';
+    const scope = typeof data.scope === 'string' && data.scope.trim() ? data.scope : '';
     const key = JSON.stringify([topic, scope]);
-    const group = groups.get(key) || { topic, scope, types: {}, tasks: new Set(), sessions: new Set(), qualifiedTasks: new Set(), qualifiedSessions: new Set(), explicit: false, verified: 0, records: 0 };
+    const group = groups.get(key) || {
+      topic, scope, types: Object.create(null), tasks: new Set(), sessions: new Set(), firstByTask: new Map(),
+      explicit: false, verified: 0, records: 0, trials: 0,
+    };
     group.records++;
-    group.types[data.type || 'observation'] = (group.types[data.type || 'observation'] || 0) + 1;
+    const type = typeof data.type === 'string' && data.type ? data.type : 'observation';
+    group.types[type] = (group.types[type] || 0) + 1;
     const evidence = data.evidence && typeof data.evidence === 'object' && !Array.isArray(data.evidence) ? data.evidence : {};
     const task = typeof evidence.task_id === 'string' ? evidence.task_id.trim() : '';
     const session = typeof evidence.session_id === 'string' ? evidence.session_id.trim() : '';
     if (task) group.tasks.add(task);
     if (session) group.sessions.add(session);
     const trusted = evidence.source === 'user' || (evidence.source === 'local-validation' && data.verified === true);
-    if (scope && task && trusted && ['observation', 'correction', 'preference'].includes(data.type)) {
-      group.qualifiedTasks.add(task);
-      if (session) group.qualifiedSessions.add(session);
+    if (Object.hasOwn(data, 'trial')) {
+      // A verified experiment may document a regression. It does not attest adoption.
+      group.trials++;
+    } else if (scope && task && trusted && ['observation', 'correction', 'preference'].includes(data.type)) {
+      const first = group.firstByTask.get(task);
+      if (!data.duplicate_of && (!first || at < first.at)) group.firstByTask.set(task, { at, session });
       if (data.type === 'preference' && data.explicit === true && evidence.source === 'user') group.explicit = true;
       if (data.verified === true) group.verified++;
     }
@@ -316,18 +325,23 @@ function scanRecords(root, days, warnings) {
   const items = [...groups.values()].map((group) => {
     let kind;
     const reasons = [];
+    const tasks = group.firstByTask.size;
+    const sessions = new Set([...group.firstByTask.values()].map(first => first.session).filter(Boolean)).size;
     if ((group.types.rejection || 0) > 0) {
       kind = 'rejected';
       reasons.push('存在 rejection 记录，不进入晋升候选');
+    } else if (group.trials) {
+      kind = 'observe';
+      reasons.push('有同题对照记录，先核对适用范围、回归与撤回，再用 compare 复验');
     } else if (group.verified > 0) {
       kind = 'covered';
       reasons.push(`已有 ${group.verified} 条 verified 记录`);
-    } else if (group.explicit || (group.qualifiedTasks.size >= 3 && group.qualifiedSessions.size >= 2)) {
+    } else if (group.explicit || (tasks >= 3 && sessions >= 2)) {
       kind = group.scope === 'global' ? 'promote-global' : 'promote-local';
-      reasons.push(group.explicit ? '用户明确的长期偏好，仍按原范围与当前授权处理' : `合格独立任务 ${group.qualifiedTasks.size} 个、${group.qualifiedSessions.size} 个会话，达到候选门槛`);
+      reasons.push(group.explicit ? '用户明确的长期偏好，仍按原范围与当前授权处理' : `合格独立任务 ${tasks} 个、${sessions} 个会话，达到候选门槛`);
     } else {
       kind = 'observe';
-      reasons.push(`合格独立任务 ${group.qualifiedTasks.size} 个、${group.qualifiedSessions.size} 个会话，继续观察`);
+      reasons.push(`合格独立任务 ${tasks} 个、${sessions} 个会话，继续观察`);
     }
     return {
       id: 'record:' + group.topic + (group.scope === 'global' ? '' : ':' + require('crypto').createHash('sha256').update(group.scope).digest('hex').slice(0, 12)),
@@ -341,6 +355,7 @@ function scanRecords(root, days, warnings) {
         tasks: group.tasks.size,
         sessions: group.sessions.size,
         verified: group.verified,
+        trials: group.trials,
       },
       suggested_carrier: '按 self-evolution 证据门槛选择最窄载体',
       reasons,
@@ -367,7 +382,7 @@ function inboxFiles(root) {
   const dir = path.join(root, 'evolution');
   let names;
   try { names = fs.readdirSync(dir); } catch { return null; }
-  return names.filter((n) => n === 'inbox.jsonl' || /^inbox\.archive-\d{8}T\d{6}Z?\.jsonl$/.test(n))
+  return names.filter(signal.isInboxFile)
     .map((n) => path.join(dir, n)).sort();
 }
 
@@ -377,7 +392,6 @@ function scanInbox(root, days, warnings, carrierText) {
     warnings.push('evolution/inbox.jsonl 缺失，采集源跳过（核对 Stop 接线与 evolution-capture 心跳）');
     return { status: 'missing', records: 0, items: [] };
   }
-  const signal = require('./evolution-signal-core.js');
   const { redact } = require('./parallel-context-redact.cjs');
   const now = Date.now();
   const since = now - days * 86400000;
@@ -389,22 +403,26 @@ function scanInbox(root, days, warnings, carrierText) {
     if (text === null) continue;
     for (const line of text.split(/\r?\n/)) {
       if (!line.trim()) continue;
-      let record;
-      try { record = JSON.parse(line); } catch { continue; }
-      if (!record || !record.topic || !record.kind) continue;
+      const record = signal.parseInboxLine(line);
+      if (!record) continue;
       total++;
-      const at = Date.parse(record.at);
+      const at = typeof record.at === 'string' ? Date.parse(record.at) : NaN;
       if (!Number.isFinite(at) || at < since || at > now) continue;
       inWindow++;
       const group = groups.get(record.topic) || {
-        topic: record.topic, kind: record.kind, family: record.family || 'preference',
+        topic: record.topic, kind: record.kind,
+        family: [signal.KINDS.DISPROVEN, signal.KINDS.VERIFIED].includes(record.kind) ? 'experience' : record.family || 'preference',
         count: 0, sessions: new Set(), tasks: new Set(), occurrences: 0, lastAt: 0, excerpt: '', carriers: record.carriers || [],
       };
       group.count++;
       if (record.session) group.sessions.add(record.session);
       if (record.task) group.tasks.add(record.task);
-      group.occurrences = Math.max(group.occurrences, Number(record.evidence && record.evidence.occurrences) || 1);
-      if (at > group.lastAt) { group.lastAt = at; group.excerpt = String(record.excerpt || ''); }
+      const occurrences = record.evidence?.occurrences;
+      group.occurrences = Math.max(group.occurrences, Number.isSafeInteger(occurrences) && occurrences > 0 ? occurrences : 1);
+      if (at > group.lastAt) {
+        group.lastAt = at;
+        group.excerpt = typeof record.excerpt === 'string' ? record.excerpt : '';
+      }
       groups.set(record.topic, group);
     }
   }
@@ -442,7 +460,8 @@ function scanInbox(root, days, warnings, carrierText) {
         : `${group.count} 条 / ${sessions} 个会话 / ${tasks} 个工作目录；未同时跨会话与跨项目，先局部沉淀`);
     }
     reasons.push('task 以工作目录名为代理，不等于独立任务；采纳前核对用户原话、真实任务与反例');
-    const carriers = (group.carriers && group.carriers.length ? group.carriers : signal.suggestCarriers(group.kind));
+    const carriers = Array.isArray(group.carriers) && group.carriers.length && group.carriers.every(c => typeof c === 'string' && c.trim())
+      ? group.carriers : signal.suggestCarriers(group.kind);
     return {
       id: 'inbox:' + group.topic,
       source: 'inbox',
@@ -469,14 +488,197 @@ function scanInbox(root, days, warnings, carrierText) {
   return { status: 'ok', records: total, inWindow, items };
 }
 
+const LEVER_ORDER = 'skill > script > hook > always-on-rules';
+
+function checkNoSymlinkPath(root, relParts) {
+  let cur = path.resolve(root);
+  const segments = [cur];
+  for (const part of relParts) {
+    cur = path.join(cur, part);
+    segments.push(cur);
+  }
+  for (const p of segments) {
+    try {
+      const st = fs.lstatSync(p);
+      if (st.isSymbolicLink()) return { ok: false, symlink: p };
+    } catch (e) {
+      if (e && e.code !== 'ENOENT') return { ok: false, error: e.code || String(e) };
+    }
+  }
+  return { ok: true };
+}
+
+function annotateHarness2(candidate) {
+  const ev = candidate.evidence || {};
+  const carrier = String(candidate.suggested_carrier || '');
+  const title = String(candidate.title || '');
+  const desc = String(ev.description || '');
+  const signalKind = String(ev.signal || '');
+  const isRecordCapGap = candidate.source === 'record' && Boolean(ev.types && (ev.types['capability-gap'] || 0) > 0);
+
+  let dimension = 'DOM';
+  if (candidate.source === 'violation') {
+    dimension = 'INV';
+  } else if (candidate.source === 'inbox') {
+    if (['capability-gap', 'repeated-failure', 'repeat-correction', 'discipline-gap'].includes(signalKind)) {
+      dimension = 'INV';
+    } else if (!['long-term-preference', 'explicit-sedimentation', 'disproven-prescription', 'verified-conclusion'].includes(signalKind)
+      && /(?:hook|门禁|拦截|guard|gate|脚本|script)/i.test(carrier)) {
+      dimension = 'INV';
+    }
+  } else if (candidate.source === 'record') {
+    if (isRecordCapGap || /(?:hook|门禁|拦截|guard|gate|脚本|script|procedure|workflow|verify|ci-evidence)/i.test(title)) {
+      dimension = 'INV';
+    }
+  } else if (candidate.source === 'feedback') {
+    if (/(?:hook|门禁|拦截|guard|gate|脚本|script)/i.test(`${carrier} ${title} ${desc}`)) {
+      dimension = 'INV';
+    }
+  }
+
+  // Cheapest effective lever order: skill > script > hook > always-on-rules.
+  let lever = 'skill';
+  if (candidate.source === 'violation' || signalKind === 'discipline-gap') {
+    lever = 'hook';
+  } else if (signalKind === 'repeated-failure') {
+    lever = /(?:技能|skill)/i.test(carrier) ? 'skill' : 'hook';
+  } else if (signalKind === 'capability-gap' || isRecordCapGap) {
+    lever = 'script';
+  } else if (/(?:技能|skill)/i.test(carrier)) {
+    lever = 'skill';
+  } else if (/(?:脚本|script)/i.test(carrier)) {
+    lever = 'script';
+  } else if (/(?:hook|门禁|拦截|guard|gate)/i.test(carrier)) {
+    lever = 'hook';
+  } else if (/AGENTS\.md/i.test(carrier) && candidate.kind === 'promote-global') {
+    lever = 'always-on-rules';
+  }
+
+  return {
+    ...candidate,
+    dimension,
+    leverHint: `${lever} (order: ${LEVER_ORDER})`,
+  };
+}
+
+function readTailText(filePath, maxBytes = 16384) {
+  let fd = null;
+  try {
+    const st = fs.lstatSync(filePath);
+    if (st.isSymbolicLink() || !st.isFile()) return null;
+    const size = st.size;
+    const start = Math.max(0, size - maxBytes);
+    const len = size - start;
+    if (len === 0) return { text: '', mtime: st.mtime.toISOString() };
+    fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(len);
+    const bytesRead = fs.readSync(fd, buf, 0, len, start);
+    return { text: buf.subarray(0, bytesRead).toString('utf8'), mtime: st.mtime.toISOString() };
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch {}
+    }
+  }
+}
+
+function inspectCaptureHealth(root, warnings) {
+  const { redact } = require('./parallel-context-redact.cjs');
+  const controlFile = path.join(root, 'evolution', 'control.json');
+  let control;
+  const controlLinkCheck = checkNoSymlinkPath(root, ['evolution', 'control.json']);
+  if (!controlLinkCheck.ok) {
+    control = { status: 'invalid', valid: false, enabled: null, exists: true, error: 'symlink path rejected' };
+  } else {
+    let st = null;
+    try { st = fs.lstatSync(controlFile); } catch (e) { if (e && e.code !== 'ENOENT') st = false; }
+    if (st === null) {
+      control = { status: 'default-enabled', valid: true, enabled: true, exists: false };
+    } else if (st === false || st.isSymbolicLink() || !st.isFile()) {
+      control = { status: 'invalid', valid: false, enabled: null, exists: true, error: 'control.json must be a regular file' };
+    } else {
+      try {
+        const { enabled } = signal.parseEvolutionControl(fs.readFileSync(controlFile, 'utf8'));
+        control = { status: enabled ? 'enabled' : 'paused', valid: true, enabled, exists: true };
+      } catch (err) {
+        let error = 'invalid JSON in control.json';
+        if (err.message === 'duplicate-key') error = 'duplicate key in control.json';
+        if (err.message === 'enabled must be a JSON boolean') error = err.message;
+        control = {
+          status: 'invalid',
+          valid: false,
+          enabled: null,
+          exists: true,
+          error,
+        };
+      }
+    }
+  }
+  if (!control.valid) {
+    warnings.push('evolution/control.json 非法（enabled 必须为唯一 JSON 布尔值且非符号链接），采集与自动写入已停止；请核对后修复，不自动重置');
+  }
+
+  const hbFile = path.join(root, 'tmp', 'evolution-capture', 'heartbeat.log');
+  let heartbeat;
+  const hbLinkCheck = checkNoSymlinkPath(root, ['tmp', 'evolution-capture', 'heartbeat.log']);
+  if (!hbLinkCheck.ok) {
+    heartbeat = { status: 'invalid', exists: true, lastLine: null, mtime: null, error: 'symlink path rejected' };
+  } else {
+    let st = null;
+    try { st = fs.lstatSync(hbFile); } catch (e) { if (e && e.code !== 'ENOENT') st = false; }
+    if (st === null) {
+      heartbeat = { status: 'missing', exists: false, lastLine: null, mtime: null };
+    } else if (st === false || st.isSymbolicLink() || !st.isFile()) {
+      heartbeat = { status: 'invalid', exists: true, lastLine: null, mtime: null };
+    } else {
+      const tail = readTailText(hbFile);
+      if (!tail) {
+        heartbeat = { status: 'invalid', exists: true, lastLine: null, mtime: null };
+      } else {
+        const lines = tail.text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        if (!lines.length) {
+          heartbeat = { status: 'empty', exists: true, lastLine: null, mtime: tail.mtime };
+        } else {
+          heartbeat = {
+            status: 'ok',
+            exists: true,
+            lastLine: redact(lines[lines.length - 1]).slice(0, 200),
+            mtime: tail.mtime,
+          };
+        }
+      }
+    }
+  }
+  if (heartbeat.status === 'invalid') {
+    warnings.push('tmp/evolution-capture/heartbeat.log 非法或命中符号链接，已拒绝读取');
+  }
+
+  let status;
+  if (!control.valid) status = 'control-invalid';
+  else if (!control.enabled) status = 'paused';
+  else if (heartbeat.status === 'ok') status = 'healthy';
+  else if (heartbeat.status === 'empty') status = 'heartbeat-empty';
+  else if (heartbeat.status === 'invalid') status = 'heartbeat-invalid';
+  else status = 'heartbeat-missing';
+
+  return {
+    ok: control.valid && (!control.enabled || heartbeat.status === 'ok'),
+    status,
+    control,
+    heartbeat,
+  };
+}
+
 function buildReport(options) {
-  const root = clientRoot();
+  const root = clientRoot(undefined, process.argv[1]);
   const warnings = [];
   const feedback = scanFeedback(root);
   const carrier = loadCarrierText(root);
   const records = scanRecords(root, options.days, warnings);
   const violations = scanViolations(root, options.days, warnings);
   const inbox = scanInbox(root, options.days, warnings, carrier.text);
+  const captureHealth = inspectCaptureHealth(root, warnings);
   if (feedback.status === 'missing') warnings.push('memory 目录或 feedback 文件缺失，记忆源跳过');
   if (!carrier.files.length) warnings.push('未找到 AGENTS/rules/skills 载体，覆盖检测结果不可用');
   warnings.push('feedback 无统一时间字段，--days 不作用于记忆源');
@@ -488,7 +690,7 @@ function buildReport(options) {
     ...violations.items,
     ...records.items,
     ...inbox.items,
-  ].sort((a, b) => (KIND_ORDER[a.kind] - KIND_ORDER[b.kind]) || (b.score - a.score));
+  ].map(annotateHarness2).sort((a, b) => (KIND_ORDER[a.kind] - KIND_ORDER[b.kind]) || (b.score - a.score));
 
   const counts = { 'promote-global': 0, 'promote-local': 0, observe: 0, rejected: 0, covered: 0 };
   for (const candidate of candidates) counts[candidate.kind] = (counts[candidate.kind] || 0) + 1;
@@ -504,6 +706,7 @@ function buildReport(options) {
       inbox: { status: inbox.status, records: inbox.records, inWindow: inbox.inWindow || 0, topics: inbox.items.length },
       carriers: { files: carrier.files.length },
     },
+    captureHealth,
     counts,
     candidates,
     warnings,
@@ -526,6 +729,17 @@ function renderMarkdown(report) {
     + 'inbox ' + (report.sources.inbox ? report.sources.inbox.records : 0) + ' 条 / 窗口内 ' + (report.sources.inbox ? report.sources.inbox.inWindow : 0) + '（' + (report.sources.inbox ? report.sources.inbox.status : 'missing') + '）；'
     + '载体 ' + report.sources.carriers.files + ' 个');
   lines.push('');
+  if (report.captureHealth) {
+    const ch = report.captureHealth;
+    lines.push('## 采集链路健康（captureHealth）');
+    lines.push('');
+    lines.push('- 状态：`' + ch.status + '`（ok=' + ch.ok + '）');
+    lines.push('- control.json：`' + ch.control.status + '`（valid=' + ch.control.valid + '，enabled=' + ch.control.enabled + (ch.control.error ? '，error=' + ch.control.error : '') + '）');
+    lines.push('- heartbeat.log：`' + ch.heartbeat.status + '`'
+      + (ch.heartbeat.mtime ? '，mtime=' + ch.heartbeat.mtime : '')
+      + (ch.heartbeat.lastLine ? '，末行=`' + escapeCell(ch.heartbeat.lastLine) + '`' : ''));
+    lines.push('');
+  }
   lines.push('## 计数');
   lines.push('');
   lines.push('| 分类 | 数量 |');
@@ -536,8 +750,8 @@ function renderMarkdown(report) {
   lines.push('');
   lines.push('只列非 covered 项；covered 已在现有载体中出现，仅计数。');
   lines.push('');
-  lines.push('| 分类 | 来源 | 主题 | 证据 | 建议落点 |');
-  lines.push('|---|---|---|---|---|');
+  lines.push('| 分类 | 维度 | 来源 | 主题 | 证据 | 建议落点 | 杠杆建议 |');
+  lines.push('|---|---|---|---|---|---|---|');
   const visible = report.candidates.filter((candidate) => candidate.kind !== 'covered');
   for (const candidate of visible) {
     const evidence = candidate.source === 'feedback'
@@ -546,11 +760,14 @@ function renderMarkdown(report) {
         ? '命中 ' + candidate.evidence.count + ' 次，会话 ' + candidate.evidence.sessions
         : candidate.source === 'inbox'
           ? '候选 ' + candidate.evidence.records + ' 条，会话 ' + candidate.evidence.sessions + '，目录 ' + candidate.evidence.tasks + '，覆盖 ' + Math.round((candidate.evidence.coverage || 0) * 100) + '%'
-          : '记录 ' + candidate.evidence.records + ' 条，任务 ' + candidate.evidence.tasks;
-    lines.push('| ' + KIND_LABEL[candidate.kind] + ' | ' + candidate.source + ' | ' + escapeCell(candidate.title)
-      + ' | ' + escapeCell(evidence) + ' | ' + escapeCell(candidate.suggested_carrier) + ' |');
+          : '记录 ' + candidate.evidence.records + ' 条，任务 ' + candidate.evidence.tasks
+            + (candidate.evidence.trials ? '，对照 ' + candidate.evidence.trials + ' 条，需 compare 复验' : '');
+    lines.push('| ' + KIND_LABEL[candidate.kind] + ' | ' + escapeCell(candidate.dimension || 'DOM')
+      + ' | ' + candidate.source + ' | ' + escapeCell(candidate.title)
+      + ' | ' + escapeCell(evidence) + ' | ' + escapeCell(candidate.suggested_carrier)
+      + ' | ' + escapeCell(candidate.leverHint || '') + ' |');
   }
-  if (!visible.length) lines.push('| - | - | 无候选 | - | - |');
+  if (!visible.length) lines.push('| - | - | - | 无候选 | - | - | - |');
   lines.push('');
   lines.push('## 警告');
   lines.push('');

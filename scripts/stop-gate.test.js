@@ -579,9 +579,15 @@ function r19Setup(opts = {}) {
   fs.mkdirSync(R19_STATE, { recursive: true });
   if (opts.items !== null) {
     fs.writeFileSync(path.join(R19_STATE, `pending-${id}.json`), JSON.stringify({
-      schema: 1, session, task: 'project-alpha', cwd: ROOT,
+      schema: 1, session: opts.colliding ? id + '-another-session' : session, task: 'project-alpha', cwd: ROOT,
       at: opts.at || new Date().toISOString(), askKey: 'fixture', items: opts.items || r19Items,
     }), 'utf8');
+  }
+  if (opts.digestItems) {
+    const suffix = require('node:crypto').createHash('sha256').update(session).digest('hex').slice(0, 16);
+    fs.writeFileSync(path.join(R19_STATE, 'pending-' + id + '-' + suffix + '.json'), JSON.stringify({
+      schema: 1, session, at: new Date().toISOString(), items: opts.digestItems,
+    }));
   }
   if (opts.foreign) {
     fs.writeFileSync(path.join(R19_STATE, 'pending-zzzzzzzz.json'), JSON.stringify({
@@ -605,6 +611,16 @@ r19check('R19 负对照：临时清理卡不冒充建议弹窗', { tools: [tool(
 r19check('R19 负对照：弹窗失败不算已问', { tools: [tool('AskUserQuestion', R19_EVOLUTION_CARD, 'permission denied', true)] }, 'block');
 r19check('R19 负对照：没有 pending 就不拦', { items: null }, 'allow');
 r19check('R19 负对照：pending  items 为空不拦', { items: [] }, 'allow');
+r19check('R19 同一文件前缀的另一会话不拦', { colliding: true }, 'allow');
+const ownSuggestion = r19check('R19 前缀冲突后仍读取本会话的独立建议', { colliding: true, digestItems: [null, { topic: 'own-topic' }] }, 'block');
+check('R19 只提示本会话有效主题', ownSuggestion.got.out.includes('own-topic') && !ownSuggestion.got.out.includes('long-term-preference'), true);
+r19check('R19 拒绝未来时间戳', { at: new Date(Date.now() + 3600000).toISOString() }, 'allow');
+r19check('R19 损坏条目不触发收尾建议', { items: [null] }, 'allow');
+const r19Control = path.join(process.env.QODER_HOME, 'evolution', 'control.json');
+fs.mkdirSync(path.dirname(r19Control), { recursive: true });
+fs.writeFileSync(r19Control, '{"enabled":false,"enabled":true}');
+r19check('R19 双重开关与采集口径一致，不弹遗留建议', {}, 'allow');
+fs.unlinkSync(r19Control);
 r19check('R19 负对照：超过 24 小时的陈年建议不拦', { at: new Date(Date.now() - 25 * 3600 * 1000).toISOString() }, 'allow');
 r19check('R19 负对照：只读轮不要求弹窗', { userText: '只读审阅这个方案，不要修改任何文件' }, 'allow');
 // A30（2026-11-13 用户采纳）：英文暂停轮同样不要求弹窗；旧版只认中文，英文只读轮会被误拦。
@@ -702,7 +718,7 @@ function r19Mutant(label, from, to, opts, want) {
 r19Mutant('pending-ignored', 'if (!pendingSuggestion(ctx)) return false;', 'if (true) return false;', {}, 'allow');
 r19Mutant('asked-check-neutered', 'return !askedAbout(ctx, evolutionSignal.EVOLUTION_ASK);', 'return true;',
   { tools: [tool('AskUserQuestion', R19_EVOLUTION_CARD, '{"answers":{"选":"采纳"}}')] }, 'block');
-r19Mutant('ttl-ignored', 'if (!Number.isFinite(at) || Date.now() - at > PENDING_TTL_MS) return null;', 'if (!Number.isFinite(at)) return null;',
+r19Mutant('ttl-ignored', 'pending = evolutionSignal.validPending(value, session, Date.now());', 'pending = value;',
   { at: new Date(Date.now() - 25 * 3600 * 1000).toISOString() }, 'block');
 r19Mutant('scope-ignored', 'if (ctx.scope.readOnly || ctx.scope.handoffOnly || ctx.scope.noMemory) return false;\n      if (!evolutionSignal) return false;', 'if (false) return false;\n      if (!evolutionSignal) return false;',
   { userText: '只读审阅这个方案，不要修改任何文件' }, 'block');
@@ -1099,7 +1115,8 @@ function r12Case(label, { prompt = '帮我优化一下', tools = [], level = 'hi
   if (expected === 'block') check(label + '（原因确为 ' + reason + '）', result.out.includes(reason), true);
   return result;
 }
-r12Case('R12 高置信含混未判别就写入必须拦', { tools: [tool('Edit', { file_path: 'D:/x/a.ts' })], expected: 'block' });
+const r12Missing = r12Case('R12 高置信含混未判别就写入必须拦', { tools: [tool('Edit', { file_path: 'D:/x/a.ts' })], expected: 'block' });
+check('R12 复用客户端注入的命令和输入', r12Missing.out.includes('AMBIGUITY_COMMAND') && r12Missing.out.includes('AMBIGUITY_INPUT') && !r12Missing.out.includes('~/.qoder/'), true);
 r12Case('R12 已有判别记录放行', { tools: [tool('Edit', { file_path: 'D:/x/a.ts' })], resolved: 'clear', expected: 'allow' });
 r12Case('R12 纯讨论无写入放行', { expected: 'allow' });
 r12Case('R12 已弹窗放行', { tools: [tool('AskUserQuestion', { questions: [] }), tool('Edit', { file_path: 'D:/x/a.ts' })], expected: 'allow' });
@@ -1232,6 +1249,16 @@ check('安装选择不常驻后 R17 不拦收尾', disabledEnd.decision, 'allow'
 // 无弹窗主机（preference askTool:false）：接受"已落账 proceed"作为确认证据；默认主机仍按上条要求弹窗证据。
 const kickoffNoAskPref = path.join(ROOT, 'kickoff-noask.json');
 fs.writeFileSync(kickoffNoAskPref, JSON.stringify({ schema: 1, inject: true, enforce: true, askTool: false }));
+for (const [rule, prompt, action] of [['R16', r16Prompt, r16Write], ['R17', r17Prompt, tool('Bash', { command: 'ls' })]]) {
+  const session = 'no-popup-' + rule;
+  const context = kickoffContext(session, prompt);
+  kickoff.writePending(context);
+  const result = run({ transcript_path: transcript([user(prompt), action, asst('处理完毕。')]), session_id: session }, session,
+    { QODER_HOME: path.join(ROOT, '.qoder-cn'), KICKOFF_STATE_DIR: kickoffDir, KICKOFF_PREFERENCE_FILE: kickoffNoAskPref });
+  check(rule + ' 无弹窗主机仍须确认', result.out.includes(rule + '-kickoff-'), true);
+  check(rule + ' 引用当前客户端开工命令和绑定', result.out.includes('KICKOFF_COMPOSE_COMMAND') && result.out.includes(context.binding), true);
+  check(rule + ' 正文确认且不误导到国际版', result.out.includes('正文') && !/AskUserQuestion|~\/\.qoder\//.test(result.out), true);
+}
 const noAskCtx = kickoffContext('kickoff-f2', r16Prompt);
 kickoff.writePending(noAskCtx); kickoffConfirm(noAskCtx, 'proceed');
 const noAskWrite = run({ transcript_path: transcript([user(r16Prompt), r16Write, asst('处理完毕。')]), session_id: 'kickoff-f2' }, 'kickoff-f2', { KICKOFF_STATE_DIR: kickoffDir, KICKOFF_PREFERENCE_FILE: kickoffNoAskPref });

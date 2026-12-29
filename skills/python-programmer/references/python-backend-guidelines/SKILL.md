@@ -290,7 +290,7 @@ def process_items(items: list | None = None):
 
 | Topic | Link |
 |-------|------|
-| Routers | [mdc:resources/routers.md] |
-| Dependencies | [mdc:resources/dependencies.md] |
-| Services | [mdc:resources/services.md] |
-| Schemas | [mdc:resources/schemas.md] |
+| Routers | [FastAPI router](#pattern-1-fastapi-router-structure) |
+| Dependencies | [Dependency injection](#pattern-4-dependency-injection) |
+| Services | [Service layer](#pattern-2-service-layer) |
+| Schemas | [Pydantic schemas](#pattern-3-pydantic-schemas) |

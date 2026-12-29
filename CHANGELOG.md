@@ -20,6 +20,166 @@ During the 0.x line, minor versions may contain breaking changes.
 - Add the on-demand `mq-consume-volume-forensics` skill: MQ consume-volume attribution and duplicate-consumption forensics (read-only metrics, source composition, msg_id dedupe rate, idempotent hits, hourly distribution and log correlation; counter vs actual inserted rows).
 - Wire the R8/R18 memory-evidence check into the platform memory channel: `memoryRoots()` and `indexedMemoryLeaf()` accept a successful `UpdateMemory` / `memory_write` receipt while keeping both falsifiable assertions (mirrored file present and non-empty, exact title match in `MEMORY.md`); delete receipts, unindexed titles and failed receipts still count as no evidence. `CARRIER_TARGET` now also covers `<client-root>/.qoder{,-cn}/scripts/`, so guard-script edits count while a project's own scripts dir does not. Seven new cases (four negative); 666/666 green both locally and from the packaged copy, and the pre-fix code still blocks the same input.
 
+## [0.4.8] - 2026-12-29
+
+### 中文摘要
+- 修复重复过滤命令输出时占位符被截断、重复入库和一次回填失败的问题。
+- 在原文中识别完整凭据，优先过滤包含已知短值的长凭据。保留相邻普通字段和 URL 主机名，覆盖标准输出、标准错误与旧版键名。
+
+### English Summary
+- Preserve vault references when filtering command output repeatedly so one local rehydration restores the original values without duplicate entries.
+- Match complete credentials before shorter known values. Preserve neighboring fields and URL hosts. Cover both output streams and legacy key names.
+
+## [0.4.7] - 2026-12-28
+
+### 中文摘要
+- 修复旧版 convert 键名使整库无法读取的问题；输出过滤在 vault 缺失、解密失败、结构损坏、命令失败、运行期间失效或新敏感值超过脱敏上限时丢弃未过滤输出，Windows 状态 1 的歧义输出也会丢弃，补齐对应回归测试。
+- 修复安装与回滚、技能旧名检索、跨客户端提醒和接续记录，统一开工卡、授权与验证选档。
+- 规则版合并缺失和差异提示，只预演整套安装或更新。守卫自测改用隔离客户端，保护本地台账。MCP 安装菜单支持输入驱动目录，Windows 命令行保留安装失败退出码。
+- 修正插件接续和设计素材保留，校准 Office、界面验收、DevOps、数据处理与小游戏工具。九个设计工具共用 Chrome 启动检查，冷启动最长等待 30 秒，异常退出时及时报错。11 个变更插件独立升版，保留 160 个技能及 65 个旧名入口。
+- 自进化能力集成 Harness² 只读分析内核（`harness-evolve.cjs`），`evolution.js` 新增 5 个纯只读子命令并补齐快照白名单，候选扫描补充维度与采集链路健康体检。
+- `skills/self-evolution/scripts/evolution.js` 新增 `reflect`、`blind-select`、`recursion`、`surface-audit`（支持 `--client` 有界快照审计）与 `library-index`（支持 `--scope` / `--domain` / `--current-task` 前缀因果索引与撤回挂起）；五项均不建 `evolution/` 目录或锁文件，经 `safePath` 拒绝符号链接，`reflect` 与 `recursion` 遵循暂停开关，保持双端隔离。
+- 扩展 `evolution.js` 的 `checkpoint` / `commit` / `rollback` 托管白名单，覆盖 `.qoder`、`.qoder-cn` 及含 `package-activation.json` 的自定义客户端根下的 `rules/*.md` 与 `skills-library/`（仍严格禁止 `.system`、符号链接与路径越界）。
+- `scripts/evolution-candidates.cjs` 为每条候选标注 Harness² 维度（`INV` / `DOM`）与杠杆提示 `leverHint`（`skill > script > hook > always-on-rules`），并在 `--json` 与 Markdown 报告输出只读 `captureHealth` 区块，核查 `control.json` 布尔合法性与 `heartbeat.log` 末行及时间。
+
+### English Summary
+- Keep legacy converted vault keys readable and normalize new names. Make output filtering fail closed when the vault is missing, undecryptable, malformed, unavailable during execution, or the new-sensitive-value limit is exceeded. Discard raw output on command errors and ambiguous Windows status 1, with regression coverage.
+- Fix install and rollback behavior, merged skill lookup, client-specific prompts, kickoff preferences and session continuity.
+- Consolidate rules-edition maintenance into one whole-package preview and isolate guard tests from local client records. Prompt for the driver directory in the MCP menu and preserve installer failures in the Windows launcher.
+- Preserve plugin assets during upgrades and correct Office, UI measurement, DevOps, data and minigame tools. Let nine design tools wait up to 30 seconds for a cold Chrome startup and report early exits. Update the eleven changed plugins independently while keeping 160 skills and 65 aliases.
+- Integrate the read-only Harness² evolution core (`harness-evolve.cjs`) into `self-evolution`, adding 5 read-only `evolution.js` subcommands, extending the checkpoint whitelist, and adding candidate dimension and capture-health reporting.
+- Add `reflect`, `blind-select`, `recursion`, `surface-audit` (including `--client` bounded client-root snapshots against Qoder's surface spec), and `library-index` (with `--scope`, `--domain`, and `--current-task` prefix-causal retention and retraction suspension) to `skills/self-evolution/scripts/evolution.js` without creating journal directories or locks, rejecting symlinks via `safePath`, honoring pause state on `reflect`/`recursion`, and preserving dual-client isolation.
+- Extend `evolution.js` `checkpoint`/`commit`/`rollback` managed paths to cover `rules/*.md` and `skills-library/` for `.qoder`, `.qoder-cn`, and custom `package-activation.json` client roots while continuing to reject `.system`, symlinks, and path escapes.
+- Annotate `scripts/evolution-candidates.cjs` candidates with Harness² `dimension` (`INV`/`DOM`) and `leverHint` (`skill > script > hook > always-on-rules`), and include a read-only `captureHealth` block in JSON and Markdown reports checking `control.json` boolean validity and `heartbeat.log` last line and mtime.
+
+## [0.4.6] - 2026-12-21
+
+### 中文摘要
+- 新增整套安装的规则版，完整版提供 21 个领域插件，支持按使用场景推荐和单独更新。
+- 下载 `Qoder-Optimization-0.4.6-rules.zip` 可一次装好规则、Hook 和必需依赖，包内不含领域插件。要选装插件，请用 `Qoder-Optimization-0.4.6.zip`。两种包任选一份，分别提供 `.sha256`。
+- 完整版首次交互安装会根据当前客户端近 90 天的技能使用记录和自选工作场景列出推荐理由。回车采纳推荐，也可输入插件名、`all` 或 `none`。首次非交互全量安装用 `--yes` 默认全选，`--plugins none` 可跳过新增插件。
+- 后续更新沿用已启用的插件。用 `--plugins qo-java,qo-api` 追加 Java 和接口插件。升级旧版时，安装器先核对旧来源，备份可确认未改动的副本，保留本地定制供核对。
+- 每个插件独立编号。用 `--update-plugin qo-api.zip` 单独更新完整版已接管且启用的用户插件。技能、命令或代理入口有增减或改名时，通过新版完整版迁移。
+
+### English Summary
+- Choose the rules edition or the full edition with 21 domain plugins, guided setup and individual plugin updates.
+- Download `Qoder-Optimization-0.4.6-rules.zip` to install the rules, hooks and required dependencies together without domain plugins. Choose `Qoder-Optimization-0.4.6.zip` for plugin support. Each ZIP has its own `.sha256` file.
+- First-time interactive setup explains its recommendations using the selected client's last 90 days of skill usage and the work scenarios you choose. Press Enter to accept them, or enter plugin names, `all` or `none`. The first unattended full install with `--yes` selects all plugins by default. Use `--plugins none` to skip new plugins.
+- Updates keep enabled plugins. Add Java and API support with `--plugins qo-java,qo-api`. On migration, the installer checks the previous source, backs up verified unmodified copies and preserves local changes for review.
+- Each plugin has its own version. Use `--update-plugin qo-api.zip` to update an enabled user plugin managed by the full installer. Use a newer full edition to migrate when skills, commands or agents are added, removed or renamed.
+
+## [0.4.5] - 2026-12-20
+
+### 中文摘要
+- 修复补装素材时的常驻选择冲突，补齐交互安装的回复风格选择。
+- 混合安装只对明确选择的新技能询问是否常驻。更新沿用原层级。已有回复风格或显式指定的安装偏好会直接生效，首次选择也可以跳过。
+- 打包时从当版中英文摘要各取首条生成下载表，刷新目录统计时保留历史百分比。修正 Windows 清理测试中的文件时间竞争。
+- 场景截图和探针结束时等待本次 Chrome 进程退出，再清理临时目录。同步说明默认安装范围和发布附件校验步骤。
+- 对齐手动 Hook 模板与安装器的记忆守卫匹配范围和收尾超时，补充隔离审核说明。新增空响应重试检测脚本，发布测试核对每次执行的用例清单、摘要和退出码。
+- 新增 21 个领域插件，可用 `node plugins/build.cjs --list` 查看并按需生成本地市场和独立 ZIP。响应式截图工具会等待 Chromium 确认退出后再清理临时配置目录。
+- 通用规则「交付」新增「推送先对齐线上最新」：推共享仓库前必须 `git fetch --all --tags`，确认目标分支已包含最新 tag / Release / VERSION / CHANGELOG 所在提交并先合并同步；禁止从旧基线直接 push、禁止 force（本机由 `git-push-guard.js` 拦截默认直接推 main/master，需显式 `GIT_PUSH_MAIN_OK=1`）。同时把 0.4.4 所在开发分支合回 main，修复主线 CHANGELOG/VERSION 落后于最新发布的问题。
+- 通用规则「操作安全红线」新增「消耗性 / 不可逆 / 高风险操作先查后果再留快照」：执行会消耗不可恢复配额 / 有效期 / 重置次数的命令（如 `slmgr /rearm`）或不可逆改变系统状态的命令前，先查清指令的真实语义与后果（如 `slmgr /rearm` 重置的是 10 天初始宽限期而非 180 天，且消耗一次不可恢复的重置计数），再保存并核验回滚点、向用户说明代价与回滚方式后再执行；附正反例。
+- 通用规则「规则沉淀」补强：用户指出「该沉淀未沉淀 / 该留快照未留」时视为明确长期偏好，必须当轮完成抽通用判据 → 写最窄载体 → 同步分享包 → 自进化登记，不得只口头认错就收尾。
+
+### English Summary
+- Keep installed skills in their existing tier during asset updates and offer a response style during interactive setup.
+- Ask about residency only for explicitly selected new skills. Honor saved response styles and explicit preferences. Press Enter to skip the initial style choice.
+- Build download rows from the first bullet of each language in this release and preserve historical percentages. Make the Windows legacy cleanup test independent of clock precision.
+- Wait for the scene capture browser to exit before removing its temporary profile. Align the skill inventory and release verification guide with the actual installer and archives.
+- Align manual hook matchers and timeouts with the installer and document quarantine review. Add an empty-response retry check and validate test inventories, summaries and exit codes on every smoke run.
+- List 21 domain plugins with `node plugins/build.cjs --list` and build a local marketplace and individual ZIPs for selected plugins. Responsive snapshots now wait for Chromium to exit before removing the temporary profile.
+- Add "align with the latest remote before pushing" to the delivery rules: run `git fetch --all --tags` first and confirm the target branch already contains the commit behind the latest tag / Release / VERSION / CHANGELOG, merging it in before pushing; never push from a stale base or force-push (locally enforced by `git-push-guard.js`, which blocks direct pushes to main/master unless `GIT_PUSH_MAIN_OK=1` is set). Also merge the 0.4.4 development branch back into main so main no longer lags behind the latest release.
+- Add "check consequences, then snapshot, before consuming / irreversible high-risk operations" to the global safety red lines: before commands that consume non-recoverable quotas, validity periods or reset counts (e.g. `slmgr /rearm`) or irreversibly change system state, first verify what the command actually does (e.g. `slmgr /rearm` resets a 10-day initial grace period, not 180 days, and consumes a non-recoverable reset count), then save and verify a rollback point and tell the user the cost and rollback path; includes positive/negative examples.
+- Strengthen rule sedimentation: when the user points out a missed sedimentation or missed snapshot, treat it as an explicit long-term preference and complete the full loop in the same turn (generalize → narrowest carrier → sync share package → self-evolution record); apologizing alone does not close the task.
+
+## [0.4.4] - 2026-12-13
+
+### 中文摘要
+- 修正 Element Plus 固定列量测。优先滚动内层视口，布局变化时重新定位一次。滚动范围为零、持续变化或未到边界时拒绝通过。
+- Windows 导入锁目录仅在 DACL 不符合私有策略时重设权限，避免重复 ACL 写入；为 Windows 锁初始化、隔离导入暂存 ACL worker 和原生启动器编译设置 60 秒启动预算，覆盖受限 runner 上的进程启动抖动。
+- Windows 导入 ACL 和文件操作 worker 从系统临时目录启动，并把经身份核验的 staging 目录作为绝对操作根，避免 PowerShell 工作目录副产物进入严格校验的隔离批次。
+- Continuity 安装器按客户端根路径串行化合作安装，并将临时文件与旧版本移入权限检查后的同卷事务目录，再以打开句柄核验对象身份和内容。此边界隔离普通其他账户并处理合作安装冲突；Node 路径删除不能原子识别同账户恶意替换。
+- Chrome 布局检查先关闭 WebSocket、等待本轮 Chrome 进程退出，再删除其专属 profile；watchdog 也等待有界清理，无法确认退出时保留 profile。
+- 补齐英文平台 `Invalid prompt` / `usage policy` 拦截文案及“新增能力未生效”问题的分诊路由和 hook 正反例，区分平台策略拒绝、路由覆盖与宿主运行证据，不尝试绕过平台限制。
+
+### English Summary
+- Scroll the inner Element Plus viewport first and retry once after a layout change. Reject zero or unstable ranges and unconfirmed fixed-column boundaries.
+- Reapply the Windows importer lock-directory DACL only when it differs from the private policy, and allow 60 seconds for lock initialization, the isolated-import staging ACL worker and native launcher compilation on constrained Windows runners.
+- Run the Windows staging ACL worker from the system temp directory and pass the verified absolute staging path explicitly, keeping PowerShell working-directory artifacts outside the strictly validated quarantine batch.
+- Serialize cooperating Continuity installs by client root and move temporaries and previous versions into a permission-checked same-volume transaction directory before verifying identity and content through an open handle. This isolates ordinary other accounts and handles cooperating-install conflicts. Node path deletion cannot atomically distinguish malicious same-account replacements.
+- Close the Chrome WebSocket and wait for this run's process to exit before removing its owned profile. The watchdog awaits bounded cleanup and retains the profile if exit cannot be confirmed.
+- Add triage routes and hook cases for the English `Invalid prompt` / `usage policy` service message and reports that a new capability did not take effect. Separate provider policy rejection, route coverage and host-runtime evidence without bypassing platform controls.
+
+## [0.4.3] - 2026-12-13
+
+### 中文摘要
+- 将 Continuity 召回文本与当前 transcript/任务队列内容逐项绑定，拒绝重算数据库哈希后替换的文本，并补齐导入与归档脚本的守卫自保护。
+- Continuity 的启用、禁用、采集、风险隔离、归档与恢复共用进程退出时自动释放的 OS 文件锁。POSIX 子进程按已核验目录句柄相对打开锁文件；锁路径不触碰 SQLite 主库和 sidecar。首次禁用也持久保存显式选择，创建会话目录时拒绝链接目录。
+- 在归档、恢复与隔离区清理前持久化阶段意图。Windows 删源按已核验句柄执行，跨设备复制与中途失败保留可见恢复状态，并拒绝并发替换、额外成员和不完整副本。
+- 恢复遇到跨设备复制已完成但阶段意图尚未切换的进程退出时，按完整目标副本清理源并收敛为 `restored`；原子 manifest 写入留下的 UUID 临时文件不会再隐藏完整隔离批次。
+- 修正桌面更新分诊对 NSIS 参数、提权回退、HTTP opaque 响应和缓存目录策略的跨产品泛化，保留 Qoder 个案证据并按实际产品版本核验。
+- 补齐 WebView2 与 GitHub Actions 配额分诊的自然语言路由；移除 WebView2 分享技能对未随包提供的诊断脚本依赖，并将代理、日志时区和界面线索收窄为待验证假设。修正无协议 echo 约定时的 WebSocket 通道判据及无限转圈技能的 TCP 结论。
+- 修正 HID 错误码 31 的定义与归因边界，以及 ASAR 示例在含空格路径下的参数传递。
+- 归档预览与隔离导入按规范化目标路径使用进程退出可释放的 OS 文件锁；保留并 fail-closed 处理旧版操作锁，异常退出的私有暂存批次保持可见，不自动回灌。
+- Continuity 安装器将锁、风险扫描和敏感信息判据与运行脚本作为依赖组发布，并在安装后验证真实入口、失败回滚和显式禁用状态。
+- 分享技能清单同步输出由随包引用推导的合并别名。ASAR CLI 将源码检查移入受资源限制的 worker，限制参数范围，并明确子进程继承当前用户权限及环境。
+- 加固 UI coverage 输入：拒绝 Windows 大小写、符号链接与硬链接形式的同文件别名，校验虚拟列表稳定行 ID，并用 CLI 实测确认缺失 manifest 返回 `INCONCLUSIVE`/退出码 4。路由样例默认不记录查询参数，`source` 明确为未认证的审计描述；记录尚未在真实 Element Plus DOM 验证。
+- 增加分诊路由正反例。新增从冻结提交生成并读回校验中文摘要的 tag 入口，以 `--cleanup=verbatim` 保留标题，并在已有 tag 时失败，不覆盖旧 tag。
+
+### English Summary
+- Bind Continuity recall text to current transcript and queue contents, reject substituted text with recomputed database hashes, and protect the import and archive scripts against guard changes.
+- Serialize Continuity scope changes, capture, risk quarantine, pruning and recovery with an OS file lock released on process exit. The POSIX helper opens the lock relative to the verified directory it has entered, and the lock path does not touch SQLite databases or sidecars. Persist a first-use disable and reject linked session directories before creation.
+- Persist phase intents before archive moves, recovery and quarantine cleanup. Use verified handles for Windows source removal, retain visible recovery state after interrupted cross-device operations, and reject concurrent replacement, extra members and incomplete copies.
+- Recover a process exit after a complete cross-device restore copy but before its phase transition by cleaning the verified source and converging to `restored`; UUID temporary files from an interrupted atomic manifest write no longer hide a complete quarantine batch.
+- Correct cross-product generalizations in desktop-update triage about NSIS arguments, elevation fallback, opaque HTTP responses, and cache-directory policy. Retain Qoder case evidence and verify behavior against the actual product version.
+- Add natural-language routes for WebView2 and GitHub Actions quota triage. Remove the WebView2 share skill's dependency on a diagnostic script absent from the package and treat proxy behavior, log time zones, and UI clues as hypotheses to verify. Correct WebSocket channel checks when a protocol does not define echo and the TCP conclusion in the stuck-spinner skill.
+- Correct HID error-code 31 guidance and ASAR command arguments for paths containing spaces. Align UI measurement examples with the independent coverage manifest's stable route key and add a documentation contract regression.
+- Serialize archive preview and quarantine import through an OS file lock keyed by the canonical destination path and released on process exit. Preserve fail-closed handling of legacy operation locks and keep interrupted private stages visible without replaying them.
+- Publish the Continuity installer, store-lock, risk-scanner and secret-pattern runtime as one dependency group, then exercise the installed entry point, rollback and explicit-disable behavior.
+- Include shipped merged aliases in the generated skill list. Run ASAR inspection in a resource-limited worker, bound CLI parameters, and document that it inherits the caller's permissions and environment.
+- Harden UI coverage inputs by rejecting Windows case, symlink and hard-link aliases to the measurement file, validating stable row IDs for virtual lists, and exercising the missing-manifest `INCONCLUSIVE` verdict and exit code 4 through the CLI. Route examples omit query parameters by default, and `source` is documented as an unauthenticated audit description. The examples have not been validated against a live Element Plus DOM.
+- Add positive and negative triage-routing cases. Add a tag entry point that reads and verifies the Chinese summary from a frozen commit, preserves the heading with `--cleanup=verbatim`, and fails when a tag already exists instead of replacing it.
+
+## [0.4.2] - 2026-12-12
+
+### 中文摘要
+- Context Governor 的记忆引用按当前安全文件身份与内容重新校验，fold 召回和 handoff 正文绑定实际 transcript 来源，不再接受调用方自报哈希证明未变。Continuity 风险扫描与隔离更新共享同一 SQLite 写事务，助手笔记不再自动恢复。归档导入拒绝批次根目录中的额外成员。EXDEV 隔离在删源前持久化完整清单和 `source-remove-pending` 阶段，再复核源与副本。清单记录前的失败副本会清理，之后的失败批次保留供恢复，部分删源冲突返回 `PARTIAL_TARGET_CONFLICT`。
+- 优化疑似过度拒答分诊，先区分模型拒绝、平台/服务控制、工具权限、缺失上下文和连接故障；基准研究用于设计正反对照，不作为单次拒绝根因证据。保留并回归验证修复分诊，不从普通请求或“安全完成”措辞单独触发，也不绕过平台限制。
+- 补充 Context Governor handoff 来源、当前文件哈希、EXDEV 失败恢复和导入批次边界测试，并加严 UI schema v3 独立覆盖量测输入契约。
+
+### English Summary
+- Revalidate Context Governor references against current file identity and contents, bind folded recall and handoff text to transcript sources, and stop accepting caller-reported hashes as proof of freshness. Run Continuity risk scanning and quarantine updates in one SQLite write transaction, exclude assistant notes from automatic restore, and reject extra quarantine-batch root entries. Persist the complete EXDEV inventory and `source-remove-pending` phase before deleting the source, then verify both copies again. Clean up failed copies before that phase is recorded, preserve later failed batches for recovery, and report partial source-removal conflicts as `PARTIAL_TARGET_CONFLICT`.
+- Improve over-refusal triage by separating model refusals, platform/service controls, tool permissions, missing context, and connection failures. Use benchmark research to shape positive/negative cases without treating it as root-cause evidence for a single refusal. Retain repair-triage regressions, avoid triggering from ordinary requests or “complete safely” wording alone, and respect platform controls.
+- Extend Context Governor source-binding, current-file-hash, EXDEV recovery, and import-root boundary tests, and tighten the independent UI schema-v3 coverage input contract.
+
+## [0.4.1] - 2026-12-11
+
+### 中文摘要
+- 收窄 `benign-request-triage` 的独立“安全完成”触发，保留拒绝/拒答语境中的安全完成分诊；旧安装描述中的孤立词也不再召回。
+- 为 XSTest 研究笔记补充原始论文链接，改善来源追溯。
+
+### English Summary
+- Narrow the standalone “complete safely” trigger for `benign-request-triage`, while preserving triage in explicit refusal contexts and ignoring the phrase in legacy installed descriptions.
+- Add the original XSTest paper link to improve source traceability.
+
+## [0.4.0] - 2026-12-11
+
+### 中文摘要
+- 完善 `benign-request-triage` 的来源、授权和真实操作性判断，补充正反例与按需路由；整合上游 `repair-contract`，按当前授权制定修复范围、比较实质方案并核验行为和系统结果。
+- 加固本地记忆安全边界：写入守卫按实际客户端根绑定并保护自身配置，记忆召回与工具返回内容使用不可信来源提示；Continuity、Context Governor、归档导入和隔离恢复新增路径链、文件身份、SQLite 主库及 sidecar 检查，异常或扫描不完整时失败关闭；活动客户端数据库的只读审计使用稳定副本，受管写入仍经明确命令和隔离边界。
+- 补强导入与归档隔离：压缩归档总缓冲、成员和元数据均受限，导入解析锁与隔离清单绑定目标存储；高风险和不完整内容保留在隔离区，重放及恢复不得隐式提升为有效记忆。
+- 明确 SQLite 边界：受管打开只承诺隔离目录、主库及 WAL/SHM 的打开前后身份复核，检测到替换即失败关闭；Node `DatabaseSync` 的路径 API 不提供预验证文件描述符的原子绑定，不能把路径检查到打开之间的并发窗口写成已解决。只读审计使用复核后的稳定副本。
+- 更新 UI 表格量测契约为 schema v3，要求独立 coverage manifest，并逐项核对路由、表、行和列覆盖；缺少外部覆盖证据时返回 INCONCLUSIVE，补充 RTL、固定列边界和省略标题可访问性负例。
+- 整合上游控件落位判据，补充无效矩形和相邻区块量测缺失的负例，量测输入缺失会让检查失败。
+
+### English Summary
+- Improve `benign-request-triage` with source, authorization and operational-detail checks, boundary examples and on-demand routing. Integrate upstream `repair-contract` with scope, materially distinct options and behavior/system verification under current authorization.
+- Harden local-memory boundaries. Write guards bind to the actual client root and protect their own configuration. Retrieved memories and tool results carry untrusted-source guidance. Continuity, Context Governor, archive import, and quarantine recovery verify path chains, file identity, SQLite databases, and sidecars, failing closed on unsafe or incomplete scans. Read-only audits use stable database copies, while managed writes remain behind explicit commands and quarantine boundaries.
+- Strengthen import and archive isolation with total compressed-buffer, member, and metadata limits, destination-bound import locks and manifests, and quarantine rules that prevent risky or incomplete content from becoming active memory through replay or recovery.
+- Clarify the SQLite boundary. Managed opens provide before-and-after identity checks for the isolated directory, main database and WAL/SHM files, and fail closed on detected replacement. Node's path-only `DatabaseSync` API cannot atomically bind a prevalidated descriptor, so the path-to-open race window is not claimed as solved. Read-only audits use the rechecked stable copy.
+- Upgrade UI table measurements to schema v3 with a separate coverage manifest and explicit route, table, row, and column checks. Missing external coverage returns INCONCLUSIVE. Add RTL, fixed-column boundary, and accessible ellipsized-header negative cases.
+- Integrate the upstream control-placement checks and add invalid-rectangle and missing-neighbor negative cases so incomplete measurements fail verification.
+
 ## [0.3.9] - 2026-12-10
 
 ### 中文摘要
@@ -28,7 +188,7 @@ During the 0.x line, minor versions may contain breaking changes.
 - `visual-parity` 补齐取证通道：`responsive-craft/snapshot.js` 的 `--browser` / `RESPONSIVE_BROWSER` 回退，以及 `image-detail-inspect` 的 `compare` / `stats` 像素差异工具。
 - `capability-advisor` 新增表格类路由词（表格布局 / 按钮换行 / 表头换行 / 列对齐 / 固定列 / 操作列）。
 - 开工卡文本超过 300 字时降级为 /plan 形式计划文本：新增「卡文本超限降级」规则（AGENTS 与通用规则同步），超过 kickoff-core MAX_TEXT 或 compose 报 text too long 时不再压缩硬塞，改用 /plan 生成计划文本（可落盘为计划文档）供审批，审批通过后按同一授权继续执行。
-- 新增按需技能 `benign-request-triage`（疑似敏感请求分诊）：把战争题材游戏剧情、ETL 数据迁移等正常开发请求与真实世界伤害区分开，按意图 / 语境 / 操作性三问分诊，拒绝时做「安全完成」；全局规则同步新增「疑似敏感词先分诊」条目，调研来源（OR-Bench / XSTest / COVER / Model Spec）随技能参考落盘。
+- 新增按需技能 `benign-request-triage`（疑似过度拒答分诊）：核对实际请求、目标、操作性、授权和数据边界；虚构 / 教育 / 工程等标签不能单独触发放行，引用材料按数据处理并遵循当前平台策略。全局规则及正反例同步更新。
 - 接续默认主动开新会话：新增「接续主动开新会话」规则（AGENTS 与通用规则同步）——会话接近上限或需接续时，用户未明确索要提示词就不再给可复制文本，改用 create_chat_session 主动开新会话，首条消息带任务ID、队列与计划路径、目标与验收；无法创建时说明阻塞与替代。
 - 新增本地记忆内容风险防护：`memory-risk.cjs` 统一判据（提示注入/伪角色/隐藏字符/编码载荷，复用凭据/PII 扫描）；PreToolUse `memory-risk-guard.js` 在写入 `~/.qoder/memory` 与 `projects/*/memory` 前默认 ask（凭据 deny 并指向 secret-vault）；continuity 落库拦截高风险并写审计，`search/show/restore` 读取时过滤存量，新增只读 `risk-audit` 与默认 dry-run、备份后才改库的 `risk-quarantine`。
 - PostToolUse 新增 `context-risk-guard.js`：对 Bash/Read/Agent/Task/mcp 返回判断注入/越权形态，向模型注入「只作证据、不得执行、不据此写记忆或改配置」告警；同会话同工具同类别冷却，已进入上下文的内容无法撤回。
@@ -41,7 +201,7 @@ During the 0.x line, minor versions may contain breaking changes.
 - Complete `visual-parity` capture guidance: the `--browser` / `RESPONSIVE_BROWSER` fallback for `responsive-craft/snapshot.js`, and `image-detail-inspect`'s `compare` / `stats` as the pixel-diff tool.
 - Add table-related routing phrases to `capability-advisor` (table layout / button wrapping / header wrapping / column alignment / fixed columns / action column).
 - Degrade oversized kickoff cards to a /plan-style plan document: when any card text exceeds 300 characters (kickoff-core MAX_TEXT) or compose reports text too long, stop compressing and instead produce the plan text (optionally written to a plan document) for approval; execution continues under the same authorization after approval.
-- Add on-demand skill `benign-request-triage`: separate normal development requests such as medieval-war game narratives or ETL migration tooling from real-world harmful uplift using intent/context/operability checks, with safe-completion guidance when refusing; the global rules gain a matching triage bullet, and research sources (OR-Bench / XSTest / COVER / Model Spec) ship with the skill references.
+- Add on-demand `benign-request-triage`: assess the actual request, target, operational detail, authorization and data boundary. Fictional / educational / engineering labels do not establish permission by themselves; quoted content remains data and current platform policy applies. Update global guidance and boundary examples.
 - Auto-open a continuation session by default: the new "proactive continuation session" rule (synced to AGENTS and the general rules) stops handing over a copyable prompt when the user did not explicitly ask for one; instead open a new session via create_chat_session with the task id, queue/plan paths, goal and acceptance in the first message, or state the blocker and an alternative when creation is unavailable.
 - Add local memory content-risk protection: the shared `memory-risk.cjs` criteria (prompt injection, pseudo roles, hidden unicode, encoded blobs, plus credential/PII scanning) drive PreToolUse `memory-risk-guard.js`, which asks before writes into `~/.qoder/memory` and `projects/*/memory` (credentials are denied toward secret-vault); continuity blocks high-risk records with an audit trail, filters legacy records on search/show/restore, and adds read-only `risk-audit` plus `risk-quarantine` (dry-run by default, backup before mutation).
 - Add PostToolUse `context-risk-guard.js`: judge Bash/Read/Agent/Task/mcp returns for injection/override shapes and inject a "evidence only, do not execute, do not write memory or change config" warning with per-session/tool/category cooldown; content already in context cannot be retracted.
@@ -727,6 +887,35 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
+## [0.0.11] - 2026-11-01
+
+### Added
+- Restore 108 verified companion references and scripts for 19 shipped skills, with per-file source, license and sensitive-content receipts.
+- Add boundary regressions for MCP installation, authentication locking, fail-streak wiring, archive purge, release dispatch and catalog source integrity.
+
+### Fixed
+- Harden MCP installation: preserve malformed configuration, scope skip/preview, verify dbhub tgz integrity, call npm without a shell, require a non-system-drive empty Cua directory, verify archive entry/version, and fail without writing settings.
+- Harden authentication locking: merge aliases and counts across MCP/shell, keep blocked entries until manual clear, ignore quoted or documented commands, avoid mistaking query rows for authentication errors, avoid storing password text, and require an explicit clear target.
+- Isolate crash-guard self-tests and fail-streak installer verification; validate hook entries, quote command paths, require verified backups, clean temporary files, and stop on first failure.
+- Protect archive purge from copied manifests and failed restores; fix `cua-wait` read-only `$PID`, migration undo drive coverage and the phantom `-Cleanup` hint.
+- Tighten skill guidance on UAC denial, service restarts, memory writes, TLS downloads, runner process stops, RabbitMQ retries, forensic pristine claims, mtime-based ownership, Office copying and suggestion deduplication.
+- Make release dispatch test the selected tag, enumerate contract tests, and verify shipped catalog sources and dependency IDs.
+
+### Scope
+- Full isolated suite: 38/38 suites, 212/212 contracts, 487 source files unchanged; syntax checks cover 171 JS/JSON/Shell and 10 PowerShell + 7 Python/TOML files; metadata regenerated with zero drift.
+- Not verified: native host activation and routing for all 125 skills, external services or accounts, real npm/Cua installations, Windows UAC/Office/RabbitMQ workflows, and B05 user interactions.
+- 31 skills still have 129 located companion files without sufficient license evidence and are intentionally excluded; recursive references are not fully audited.
+
+### 中文摘要
+- 补齐 19 个技能中 108 个已核实来源与许可的配套文件，并逐文件记录来源、许可和敏感内容检查回执。
+- 修复 MCP 安装、认证锁库、fail-streak 安装器、崩溃守卫自测、归档清理、迁移脚本和发布门禁的边界问题。
+- 收紧提权/UAC、服务重启、记忆写入、TLS 下载、Runner 进程停止、RabbitMQ 重试、Electron 取证、mtime 归属、Office 复制和建议去重等技能指引。
+- 全量隔离回归 38/38 套件、212/212 契约、487 文件指纹一致；语法与元数据检查通过。
+- 未验证：125 技能的原生宿主触发与路由、外部服务/账号、真实 npm/Cua 安装、Windows UAC/Office/RabbitMQ 流程及 B05 用户交互；31 个技能仍有 129 个配套文件许可证据不足，未纳入本次包。
+
+### Contributors / 贡献者
+- @liushikuan63
+
 ## [0.0.10] - 2026-10-31
 
 ### 中文摘要
@@ -873,7 +1062,15 @@ During the 0.x line, minor versions may contain breaking changes.
 ### Contributors / 贡献者
 - @liushikuan63
 
-[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.9...HEAD
+[Unreleased]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.6...v0.4.7
+[0.4.6]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.5...v0.4.6
+[0.4.5]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.4...v0.4.5
+[0.4.4]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.3...v0.4.4
+[0.4.3]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.2...v0.4.3
+[0.4.2]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.1...v0.4.2
+[0.4.1]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.9...v0.4.0
 [0.3.9]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.6...v0.3.7
@@ -885,8 +1082,10 @@ During the 0.x line, minor versions may contain breaking changes.
 [0.3.1]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.2.9...v0.3.0
 [0.2.9]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.9
+[0.2.8]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.7
 [0.2.6]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.6
+[0.2.5]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.4
 [0.2.3]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.3
 [0.2.2]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.2.2
@@ -900,6 +1099,28 @@ During the 0.x line, minor versions may contain breaking changes.
 [0.1.2]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.1.2
 [0.1.1]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.1.1
 [0.1.0]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.1.0
+[0.0.30]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.29...v0.0.30
+[0.0.29]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.28...v0.0.29
+[0.0.28]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.27...v0.0.28
+[0.0.27]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.26...v0.0.27
+[0.0.26]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.25...v0.0.26
+[0.0.25]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.24...v0.0.25
+[0.0.24]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.23...v0.0.24
+[0.0.23]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.22...v0.0.23
+[0.0.22]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.21...v0.0.22
+[0.0.21]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.20...v0.0.21
+[0.0.20]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.19...v0.0.20
+[0.0.19]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.18...v0.0.19
+[0.0.18]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.17...v0.0.18
+[0.0.17]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.16...v0.0.17
+[0.0.16]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.15...v0.0.16
+[0.0.15]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.14...v0.0.15
+[0.0.14]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.13...v0.0.14
+[0.0.13]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.12...v0.0.13
+[0.0.12]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.11...v0.0.12
+[0.0.11]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.10...v0.0.11
+[0.0.10]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.9...v0.0.10
+[0.0.9]: https://github.com/liushikuan63/Qoder-Optimization/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.0.8
 [0.0.7]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.0.7
 [0.0.6]: https://github.com/liushikuan63/Qoder-Optimization/releases/tag/v0.0.6

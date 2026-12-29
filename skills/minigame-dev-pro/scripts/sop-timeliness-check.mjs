@@ -2,12 +2,12 @@
 /**
  * sop-timeliness-check.mjs SOP 时效巡检（质量自检工具）
  * 用法：
- *   node sop-timeliness-check.mjs [--json] [--sop <文件名] [--threshold <天数>] [--dir <SOP目录>]
+ *   node sop-timeliness-check.mjs [--json] [--sop <文件名>] [--threshold <天数>] [--dir <SOP目录>]
  *
  * 能力：
  *  - 扫描 references/knowledge/sop/*.md 全部 SOP 的时效元数据
  *  - 按下次核实日期判定状态：ok / due-soon / overdue / missing-meta / malformed-date
- *  - 输出巡检报告，退出码反映是否存在需处理项 *
+ *  - 输出巡检报告，退出码反映是否存在需处理项
  * 退出码：
  *  - 0：全部 SOP 均 ok 或 due-soon（健康）
  *  - 1：存在 overdue / missing-meta / malformed-date（需处理）
@@ -20,8 +20,8 @@
  * 详见 references/engine/evolution-protocol.md 第十节 "SOP时效巡检机制"
  */
 
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { outputError, parseArgs, printHelp } from './lib/output-formatter.mjs';
 
@@ -44,8 +44,8 @@ const HELP = `SOP 时效巡检（扫描8 份操作手册的核实周期）
   ok              未到期（距下次核实> 阈值天数）
   due-soon        即将到期（距下次核实 ≤阈值天数，且未过期）
   overdue         已过期（今天 > 下次核实日期）→ 需立即核实
-  missing-meta    缺少任一元数据行（最后更新最后核实核实周期/下次核实）→ P0 缺陷
-  malformed-date  日期格式非法或不是有效日期→ P0 缺陷
+  missing-meta    缺少手册或元数据（正文四项及已有文件头内的核实信息）
+  malformed-date  日期非法、核实记录矛盾或重复
 
 退出码:
   0  全部 ok / due-soon
@@ -56,11 +56,13 @@ const HELP = `SOP 时效巡检（扫描8 份操作手册的核实周期）
   node sop-timeliness-check.mjs --sop icp-filing-sop.md
 `;
 
-// 元数据行的正则（支持全角/半角冒号容错）
-const RE_LAST_UPDATE = /^>\s*最后更新[:：]\s*(.+?)\s*$/;
-const RE_LAST_VERIFY = /^>\s*最后核实[:：]\s*(.+?)\s*$/;
-const RE_CYCLE = /^>\s*核实周期[:：]\s*(.+?)\s*$/;
-const RE_NEXT_VERIFY = /^>\s*下次核实[:：]\s*(.+?)\s*$/;
+// 文件清单与 references/engine/evolution-protocol.md §10.2 一致。
+const BUNDLED_SOPS = [
+  'anti-addiction-sop.md', 'content-filing-sop.md', 'icp-filing-sop.md', 'privacy-policy-sop.md',
+  'self-review-report-sop.md', 'software-copyright-sop.md', 'version-number-sop.md', 'wechat-certification-sop.md',
+];
+const BODY_FIELDS = ['最后更新', '最后核实', '核实周期', '下次核实'];
+const HEADER_FIELDS = ['last_verified', 'verify_cycle', 'next_verify', 'primary_source'];
 const RE_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 const DUE_SOON_DEFAULT = 14; // 天
@@ -71,24 +73,31 @@ async function main() {
 
   const json = !!args.json;
   const threshold = parseThreshold(args.threshold, json);
-  const sopFilter = args.sop ? String(args.sop) : null;
-  const dir = args.dir ? String(args.dir) : SOP_DIR;
-
-  if (!existsSync(dir)) {
-    outputError(`SOP 目录不存在: ${dir}`, { hint: '请确认 skill 安装完整，references/knowledge/sop/ 应含 8 份 SOP（或用 --dir 指定）' }, json);
-  }
-
-  // 收集 SOP 文件
-  let files = readdirSync(dir)
-    .filter((f) => f.endsWith('.md'))
-    .sort();
-  if (sopFilter) {
-    // 兼容带/不带 .md 后缀的 --sop 参数（如 icp-filing-sop 或 icp-filing-sop.md）
-    files = files.filter((f) => f === sopFilter || f === sopFilter.replace(/\.md$/, '') + '.md');
-    if (files.length === 0) {
-      outputError(`未找到 SOP: ${sopFilter}`, { hint: '可用 SOP 见 references/knowledge/sop/ 目录' }, json);
+  for (const option of ['dir', 'sop']) {
+    const value = args[option];
+    if (value !== undefined && (typeof value !== 'string' || !value.trim())) {
+      outputError('--' + option + ' 需要一个非空参数', {}, json);
     }
   }
+  const dir = resolve(args.dir ?? SOP_DIR);
+  let files;
+  try {
+    files = readdirSync(dir, { withFileTypes: true })
+      .filter(entry => entry.isFile() && entry.name.endsWith('.md'))
+      .map(entry => entry.name);
+  } catch (error) {
+    outputError('无法读取 SOP 目录: ' + error.message, {}, json);
+  }
+  if (args.sop) {
+    const file = args.sop.replace(/\.md$/, '') + '.md';
+    if (!files.includes(file)) outputError('未找到 SOP: ' + args.sop, {}, json);
+    files = [file];
+  } else if (dir === SOP_DIR) {
+    // 默认全量巡检将遗失的手册也列为缺项。自定义目录可单独核验任意子集。
+    files = [...new Set([...files, ...BUNDLED_SOPS])];
+  }
+  if (!files.length) outputError('目录中没有可巡检的 SOP: ' + dir, {}, json);
+  files.sort();
 
   const today = todayDate();
   const items = files.map((f) => inspectSop(join(dir, f), f, today, threshold));
@@ -141,7 +150,7 @@ async function main() {
   } else {
     printReport(report);
   }
-  process.exit(hasIssues ? 1 : 0);
+  process.exitCode = hasIssues ? 1 : 0;
 }
 
 /**
@@ -169,46 +178,45 @@ function inspectSop(filePath, fileName, today, threshold) {
     return item;
   }
 
-  // 只解析头部元数据（前 20 行足够）
-  const headLines = content.split('\n').slice(0, 20);
-
-  let lastUpdateRaw = null;
-  let lastVerifyRaw = null;
-  let cycleRaw = null;
-  let nextVerifyRaw = null;
-
-  for (const line of headLines) {
-    if (!lastUpdateRaw) {
-      const m = line.match(RE_LAST_UPDATE);
-      if (m) lastUpdateRaw = m[1];
-    }
-    if (!lastVerifyRaw) {
-      const m = line.match(RE_LAST_VERIFY);
-      if (m) lastVerifyRaw = m[1];
-    }
-    if (!cycleRaw) {
-      const m = line.match(RE_CYCLE);
-      if (m) cycleRaw = m[1];
-    }
-    if (!nextVerifyRaw) {
-      const m = line.match(RE_NEXT_VERIFY);
-      if (m) nextVerifyRaw = m[1];
-    }
-  }
-
-  item.cycle = cycleRaw;
-
-  // 缺元数据检查
-  const missing = [];
-  if (!lastUpdateRaw) missing.push('最后更新');
-  if (!lastVerifyRaw) missing.push('最后核实');
-  if (!cycleRaw) missing.push('核实周期');
-  if (!nextVerifyRaw) missing.push('下次核实');
-  if (missing.length > 0) {
+  // 旧版手册只有正文四行。新版若有文件头，它与正文必须一致。
+  const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const hasHeader = lines[0].trim() === '---';
+  const headerEnd = hasHeader ? lines.indexOf('---', 1) : -1;
+  if (hasHeader && headerEnd < 0) {
     item.status = 'missing-meta';
-    item.reason = `缺少元数据 ${missing.join('、')}（SOP 头部必须含最后更新、最后核实、核实周期、下次核实 4 行）`;
+    item.reason = 'SOP 文件头未闭合';
     return item;
   }
+  const values = new Map();
+  for (let i = 0; i < lines.length; i++) {
+    const header = i < headerEnd;
+    if (i > headerEnd && /^(?:---\s*$|##\s)/.test(lines[i])) break;
+    const match = header
+      ? lines[i].match(/^([a-z_]+):\s*(.*)$/)
+      : lines[i].match(/^>\s*([^：:]+?)\s*[：:]\s*(.*)$/);
+    if (!match) continue;
+    const key = match[1];
+    if (!(header ? HEADER_FIELDS : BODY_FIELDS).includes(key)) continue;
+    if (values.has(key)) {
+      item.status = 'malformed-date';
+      item.reason = '重复的时效元数据: ' + key;
+      return item;
+    }
+    const raw = match[2].trim();
+    values.set(key, header ? raw.replace(/^(['"])(.*)\1$/, '$2').trim() : raw);
+  }
+  const bundled = dirname(filePath) === SOP_DIR && BUNDLED_SOPS.includes(fileName);
+  const required = hasHeader || bundled ? [...BODY_FIELDS, ...HEADER_FIELDS] : BODY_FIELDS;
+  const missing = required.filter(key => !values.get(key));
+  if (missing.length) {
+    item.status = 'missing-meta';
+    item.reason = '缺少元数据 ' + missing.join('、');
+    return item;
+  }
+  const lastUpdateRaw = values.get('最后更新');
+  const lastVerifyRaw = values.get('最后核实');
+  const nextVerifyRaw = values.get('下次核实');
+  item.cycle = values.get('核实周期');
 
   // 解析日期（剥离可能的 ✓ 等标记）
   const luDate = parseDate(stripMarkers(lastUpdateRaw));
@@ -230,8 +238,23 @@ function inspectSop(filePath, fileName, today, threshold) {
     return item;
   }
 
-  // 逻辑校验：下次核实应大致等于最后核实+核实周期（仅警告，不阻断）
-  // 这里只做状态判定，不强校验周期一致性（避免误报）
+  if (luDate.time > lvDate.time || lvDate.time > today.time || nvDate.time <= lvDate.time) {
+    item.status = 'malformed-date';
+    item.reason = '需满足最后更新 ≤ 最后核实 ≤ 今天，且下次核实晚于最后核实';
+    return item;
+  }
+  if (hasHeader) {
+    const cycle = item.cycle.split(/[（(]/)[0].trim();
+    const intervalDays = (nvDate.time - lvDate.time) / 86400000;
+    const expectedCycles = [cycle, String(intervalDays), intervalDays + 'd', 'T+' + intervalDays + 'd'];
+    if (values.get('last_verified') !== lvDate.iso || values.get('next_verify') !== nvDate.iso ||
+        !expectedCycles.includes(values.get('verify_cycle'))) {
+      item.status = 'malformed-date';
+      item.reason = '文件头与正文的最后核实、核实周期或下次核实不一致';
+      return item;
+    }
+  }
+
   // 状态判定（基于 下次核实）
   const diffMs = nvDate.time - today.time;
   const dayMs = 24 * 60 * 60 * 1000;
@@ -255,10 +278,10 @@ function inspectSop(filePath, fileName, today, threshold) {
 
 /**
  * 剥离日期字符串中的标记符号（如✓、括号说明）
- * 取第一个 YYYY-MM-DD 模式
+ * 日期必须位于开头，允许后接核实标志和说明。
  */
 function stripMarkers(raw) {
-  const m = raw.match(/(\d{4}-\d{2}-\d{2})/);
+  const m = raw.match(/^(\d{4}-\d{2}-\d{2})\s*[✓✔]?\s*(?:（[^）]*）|\([^)]*\))?$/);
   return m ? m[1] : raw.trim();
 }
 
@@ -296,9 +319,9 @@ function todayDate() {
  * 解析 --threshold 参数
  */
 function parseThreshold(raw, json) {
-  if (!raw || raw === true) return DUE_SOON_DEFAULT;
+  if (raw === undefined) return DUE_SOON_DEFAULT;
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n)) {
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw) || !Number.isSafeInteger(n)) {
     outputError(`无效的 --threshold 值: ${raw}`, { hint: '应为非负整数，默认 14' }, json);
   }
   return n;

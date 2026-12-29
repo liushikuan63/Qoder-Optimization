@@ -4,42 +4,29 @@ last_updated: 2026-09-03
 last_verified: 2026-09-03
 verify_cycle: 30d
 next_verify: 2026-10-03
-primary_source: 各平台内容安全接口 + 网信办公开清单
+primary_source: 微信小游戏与抖音小游戏服务端内容安全接口文档
 platform: national
 ---
 
 # 内容安全与敏感词（L3）
 
-> 内容安全属国家层统一要求 + 平台层接口落地的交叉维度。须建立**本地分类词库**并定期更新，同时接入对应平台官方内容安全接口。
+> 根据业务是否允许自定义昵称、头像、聊天、评论、图片或音频等内容，确定审核对象和展示前的处理流程。
 
-## 一、敏感词七分类（本地词库）
+## 一、本地词库预检
 
-分类：政治 / 色情 / 暴力 / 宗教 / 民族 / 地域歧视 / 赌博。
+`references/data/sensitive-words.json` 将示例词分为政治、色情、暴力、宗教、民族、地域歧视、赌博七类。项目可用 `scripts/sensitive-word-scan.mjs` 辅助预检，定期更新例词并结合语境复核命中项。线上内容审核另查目标平台与类目要求。
 
-- 本地词库见 `references/data/sensitive-words.json`，供 `scripts/sensitive-word-scan.mjs` 预检。
-- 词库须定期更新，来源参考网信办公开清单与各平台内容安全规范。
-- 命中即人工复核，不得直接判定违规；政治类须特别谨慎，避免误伤正常表述。
+## 二、小游戏服务端接口
 
-## 二、各平台内容安全接口路由
+- **微信（SP-017）**：文本用 `gameMsgSecCheck`，图片用 `gamesecurity.mediaCheck`。异步校验图片或音频可使用 `mediaCheckAsync`。按接口分别核对权限、媒体类型和结果字段。[文本](https://developers.weixin.qq.com/minigame/dev/api-backend/wxa-sec-check/api_gamemsgseccheck.html) · [图片](https://developers.weixin.qq.com/minigame/dev/api-backend/wxa-sec-check/api_gamesecurity.mediacheck.html) · [异步多媒体](https://developers.weixin.qq.com/minigame/dev/api-backend/wxa-sec-check/api_mediacheckasync.html)
+- **抖音（SP-018）**：文本用 `POST /api/v2/tags/text/antidirt`，图片用 `POST /api/v2/tags/image`。按文档分别核对请求格式和返回标签。[文本](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/server/content-safety/content-safety-check) · [图片](https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/server/content-safety/image-detection)
 
-- **微信**：由自有服务端调用 `security.msgSecCheck` / `security.imgSecCheck`（小游戏客户端无直接调用接口，须经开发者服务器）。详见 `references/data/spec-registry.json` SP-017。
-- **抖音**：对应 tt 体系内容安全接口（路径待执行期核实，标 `pending-verify`）。详见 SP-018。
+## 三、审核和发布
 
-> 路由纪律：内容安全接口按目标平台取子集，禁止把微信 `security.*` 当通用接口陈述。
+1. 由服务端调用选定接口，按最小必要原则处理用户信息。为每次内容修改生成独立版本号，记录审核任务与版本的关联。
+2. 审核中、请求失败、回调缺失或风险待定时保留待审状态。收到可验证的放行结论后再展示对应版本，忽略重复、过期及其他版本的结果。保留复核和申诉路径。
+3. 对接测试覆盖正常、驳回、超时、任务重复和修改后旧结果迟到。`scripts/compliance-scan.mjs` 的 RULE-013 用于查找静态线索，另存脱敏的服务端接入与运行证据。
 
-## 三、UGC 接入要求
+## 四、地图素材
 
-- 用户生成内容（昵称、头像、聊天、评论）须接入官方内容安全接口。
-- 未接入即上线属违规（对应 compliance-scan RULE-013）。
-
-## 四、地图与领土合规（硬要求）
-
-- 地图素材须包含**台湾、南海九段线**，且来源合法。
-- 合法来源：自然资源部标准地图服务（详见 `references/data/spec-registry.json` SP-019）。
-- 网上下载地图 90% 以上存在领土标注问题，禁止使用未核实地图。由 `tests/map-territory-check.mjs` 拦截缺台湾 / 南海九段线素材。
-
-## 五、自检
-
-- 文本：`scripts/sensitive-word-scan.mjs`
-- 地图：`tests/map-territory-check.mjs`
-- 接口接入：`scripts/compliance-scan.mjs` RULE-013
+涉及公开地图时，先核对地图类型、来源、授权和图式，按 [地图内容与版权检查](copyright-ip.md) 人工复核最终展示。

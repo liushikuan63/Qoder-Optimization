@@ -5,47 +5,51 @@
  *   page: {scrollWidth, clientWidth, scrollHeight, clientHeight},
  *   region: {selector, scrollable: bool, scrollHeight, clientHeight} | null,
  *   legitOverflow: null | "原因字符串（如：竖排搜索表单导致的合法纵向溢出）",
- *   keyControls: [{name, top, bottom}]   // 首屏关键操作（搜索/提交/主 CTA）的 rect
+ *   keyControls: [{name, top, bottom, width, visible}]   // 旧量测可省略 width、visible
  * }
  * 判据（任一不满足即 EXIT 1）：
  *   1 无横向溢出：page.scrollWidth <= page.clientWidth + 1
  *   2 双滚动条缺陷：存在独立滚动区(region.scrollable)时，整页纵向溢出 > 8px 且未声明合法 → FAIL
  *   3 溢出声明义务：整页纵向溢出 > 8px 必须给 legitOverflow 原因，否则 FAIL
- *   4 首屏可操作性：每个 keyControl 的 top >= 0 且 bottom <= viewport.height + 1
+ *   4 首屏可操作性：每个 keyControl 可见且 0 <= top < bottom <= viewport.height + 1
  * 用法: node assert-shortscreen.cjs <measurements.json>
  * 负对照：双滚动条/首屏操作被挤出视口的测量必须 EXIT 1；只跑正例出绿是假绿。
  */
 'use strict';
-const fs = require('fs');
+const { readLayoutInput, validViewport, finiteMetric } = require('./measurement-contract.cjs');
 
-const file = process.argv[2];
-if (!file) {
-  console.error('usage: node assert-shortscreen.cjs <measurements.json>');
-  process.exit(2);
+const { measure: m } = readLayoutInput();
+if (!validViewport(m?.viewport) || !['clientWidth', 'scrollWidth', 'clientHeight', 'scrollHeight']
+  .every(key => finiteMetric(m.page?.[key], 1))) {
+  console.error('FAIL: viewport and page dimensions must be positive measurements');
+  process.exit(1);
 }
-const m = JSON.parse(fs.readFileSync(file, 'utf8'));
 const fails = [];
-const pageOverflow = (m.page.scrollHeight - m.page.clientHeight) || 0;
+const pageOverflow = m.page.scrollHeight - m.page.clientHeight;
+const reason = typeof m.legitOverflow === 'string' ? m.legitOverflow.trim() : '';
 
 if (m.page.scrollWidth > m.page.clientWidth + 1) {
   fails.push(`horizontal overflow: scrollWidth ${m.page.scrollWidth} > clientWidth ${m.page.clientWidth}`);
 }
-if (m.region && m.region.scrollable && pageOverflow > 8 && !m.legitOverflow) {
-  fails.push(`double scrollbar: independent region "${m.region.selector}" scrolls AND page overflows ${pageOverflow}px without legit declaration`);
-}
-if (pageOverflow > 8 && !m.legitOverflow) {
+if (pageOverflow > 8 && !reason) {
+  if (m.region?.scrollable) fails.push(`double scrollbar: independent region "${m.region.selector}" and page both scroll`);
   fails.push(`undeclared vertical overflow ${pageOverflow}px: set legitOverflow reason or fix layout`);
 }
-for (const c of m.keyControls || []) {
-  if (c.top < 0 || c.bottom > m.viewport.height + 1) {
+const controls = Array.isArray(m.keyControls) ? m.keyControls : [];
+for (const c of controls) {
+  if (!Number.isFinite(c?.top) || !Number.isFinite(c.bottom) || c.bottom <= c.top ||
+      (c.width !== undefined && !(Number.isFinite(c.width) && c.width > 0)) ||
+      (c.visible !== undefined && c.visible !== true)) {
+    fails.push(`key control "${c?.name || '?'}" hidden or missing a valid rectangle`);
+  } else if (c.top < 0 || c.bottom > m.viewport.height + 1) {
     fails.push(`key control "${c.name}" outside first screen: top=${c.top} bottom=${c.bottom} viewportH=${m.viewport.height}`);
   }
 }
-if (!(m.keyControls || []).length) {
+if (!controls.length) {
   fails.push('no keyControls measured: first-screen operability unverified');
 }
 
-console.log(`viewport ${m.viewport.width}x${m.viewport.height} pageOverflow=${pageOverflow}px region=${m.region ? m.region.selector : 'none'} legit=${m.legitOverflow || 'none'}`);
+console.log(`viewport ${m.viewport.width}x${m.viewport.height} pageOverflow=${pageOverflow}px region=${m.region?.selector || 'none'} legit=${reason || 'none'}`);
 if (fails.length) {
   console.log('FAIL: ' + fails.join('; '));
   process.exit(1);

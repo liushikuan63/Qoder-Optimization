@@ -28,15 +28,15 @@ stat -c '%Y %s' <file>   # Linux/Git Bash
 
 ### 2. 暂停写入方
 
-用官方 CLI 暂停 self-evolution 的自动调整：
+从需要暂停的客户端根目录调用已装的 self-evolution。先用 `status` 核对当前开关，常驻安装把下例的 `skills-library` 换成 `skills`。
 
 ```bash
-node ~/.qoder/skills/self-evolution/scripts/evolution.js pause
+node skills-library/self-evolution/scripts/evolution.js pause
 ```
 
 **不要手写 `control.json`**——脚本会做格式校验、原子写入和状态记录；手写容易写错字段或漏掉时间戳。
 
-暂停后脚本输出 `Self-evolution paused; status and rollback remain available`。
+核对暂停返回的 JSON 中 `enabled` 为 `false`。
 
 ### 3. 暂停后重新扫描
 
@@ -61,7 +61,7 @@ sha256sum <file>
 编辑完成并确认无冲突后，恢复 self-evolution。**只恢复本轮由本技能亲自暂停的写入方**；若暂停状态不是本轮建立、或无法确认归属，保持暂停并报告，不得擅自 resume。
 
 ```bash
-node ~/.qoder/skills/self-evolution/scripts/evolution.js resume
+node skills-library/self-evolution/scripts/evolution.js resume
 ```
 
 ## 不适用场景

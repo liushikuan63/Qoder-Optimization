@@ -14,6 +14,8 @@ const fm = (body) => `---\nname: probe\n${body}\nversion: 1.0.0\n---\n\n# body\n
 
 // ---- unit: scalar styles ----
 check('plain 单行', parseDescription(fm('description: hello world')) === 'hello world');
+check('块标量描述去掉格式标记并保留内容', parseDescription(fm('description: |\n  first\n\n  Context: second')) === 'first Context: second');
+check('折叠描述里的引号是正文', parseDescription(fm('description: >-\n  "title"\n  words')) === '"title" words');
 check('双引号剥除', parseDescription(fm('description: "hello world"')) === 'hello world');
 check('双引号 \\\\ 解码', parseDescription(fm('description: "path D:\\\\Program\\\\x"')) === 'path D:\\Program\\x');
 check('双引号 \\n 解码', parseDescription(fm('description: "a\\nb"')) === 'a\nb');
@@ -29,6 +31,7 @@ const throws = (body) => { try { parseDescription(body); return false; } catch (
 check('缺 frontmatter 抛错', throws('# no frontmatter\ndescription: x'));
 check('缺 description 抛错', throws(fm('version: 1.0.0')));
 check('空 description 抛错', throws(fm('description:')));
+check('空块标量抛错', throws(fm('description: |')));
 check('双引号未闭合抛错', throws(fm('description: "unterminated')));
 check('非法转义抛错', throws(fm('description: "bad \\q escape"')));
 

@@ -1,7 +1,6 @@
 # 包体优化实战指南
 
-> 目标：主包 ≤ 4MB，总包 ≤ 30MB，首屏加载 ≤ 3秒。
-> 平台口径：本文以**微信小游戏**为准（全局对象前缀 `wx.`、包体限制 4/30/4MB）。抖音对应前缀 `tt.`、包体 16/20MB（+VP 30MB），QQ/快手/支付宝/百度/淘宝/快游戏各有差异，均以各平台开放平台官方文档为准，详见 `references/data/platforms.json` 与 `references/data/spec-registry.json`。禁止把微信数值/接口当全平台通用。
+> 本文以微信小游戏（`wx.`）为例，主包与独立分包各 ≤ 4MB、合计 ≤ 30MB，项目首屏目标 ≤ 3 秒。抖音（`tt.`）非分包 ≤ 20MB，分包场景按实际开通的虚拟支付能力核实预算。见 [微信与抖音包体限制](../tech-specs.md)。
 
 ---
 
@@ -201,7 +200,8 @@ task.onProgressUpdate((res) => {
 
 ### 发布前包体检查
 - [ ] 主包大小 ≤ 4MB（开发者工具"详情"查看）
-- [ ] 总包大小 ≤ 30MB
+- [ ] 总包大小 ≤ 30MB（含主包和全部分包）
+- [ ] 单个独立分包 ≤ 4MB
 - [ ] 无未使用的图片资源（代码依赖分析确认）
 - [ ] 无未使用的音频文件
 - [ ] 图片已压缩（TinyPNG处理过）
@@ -263,7 +263,8 @@ task.onProgressUpdate((res) => {
 
 ### 7.4 Phaser 3（手动配置）
 ```javascript
-// webpack.config.js 优化
+// webpack.config.js 示例：使用项目已安装的 terser-webpack-plugin
+const TerserPlugin = require('terser-webpack-plugin');
 module.exports = {
   optimization: {
     minimize: true,
@@ -274,7 +275,7 @@ module.exports = {
     })],
     splitChunks: {
       chunks: 'all',
-      maxSize: 4 * 1024 * 1024 // 4MB分包
+      maxSize: 4 * 1024 * 1024 // 代码分块目标，另按平台规则检查最终产物
     }
   }
 };

@@ -28,9 +28,9 @@ description: "PostgreSQL/瀚高开发指南：表结构设计（数据类型、�
 ### PostgreSQL 易错点
 
 - **标识符**：未加引号 → 自动小写。避免混用大小写；用 `snake_case`。
-- **UNIQUE + NULL**：UNIQUE 允许多个 NULL。PG15+ 用 `UNIQUE NULLS NOT DISTINCT (...)` 限制为一个 NULL。
+- **UNIQUE + NULL**：默认允许多个 NULL。PG15+ 用 `UNIQUE NULLS NOT DISTINCT (...)` 让唯一性检查将同一键位置上的 NULL 视为相等。
 - **FK 索引**：PostgreSQL **不会**自动为 FK 列建索引。手动加。
-- **无静默截断**：长度/精度溢出直接报错。往 `NUMERIC(2,0)` 插 999 会失败。
+- **数值精度**：`NUMERIC(p,s)` 先按声明小数位取整，再检查精度。往 `NUMERIC(2,0)` 插 999 会失败。
 - **序列/identity 有间隔**：回滚、崩溃、并发事务会留间隔（1, 2, 5, 6...），正常现象。
 - **堆存储**：默认无聚簇 PK；`CLUSTER` 是一次性重组，后续插入不维护。
 - **MVCC**：更新/删除留死元组；vacuum 处理——设计时避免热宽行频繁 churn。
@@ -74,7 +74,7 @@ description: "PostgreSQL/瀚高开发指南：表结构设计（数据类型、�
 |---|---|---|
 | **B-tree** | 等值/范围查询（`=`、`<`、`>`、`BETWEEN`、`ORDER BY`） | 默认 |
 | **复合索引** | 多列查询；最左前缀原则 | `(user_id, order_date)` |
-| **覆盖索引** | 索引扫描避免回表 | `INCLUDE (name, email)` |
+| **覆盖索引** | 查询列被覆盖且可见性允许时可避免回表 | `INCLUDE (name, email)` |
 | **部分索引** | 热点子集 | `WHERE status = 'active'` |
 | **表达式索引** | 计算值查询 | `LOWER(email)` |
 | **GIN** | JSONB 包含/存在、数组、全文搜索 | `USING GIN (attrs)` |
@@ -87,7 +87,7 @@ description: "PostgreSQL/瀚高开发指南：表结构设计（数据类型、�
 - **RANGE**：时序数据（`PARTITION BY RANGE (created_at)`；**TimescaleDB** 自动化保留与压缩）。
 - **LIST**：离散值。
 - **HASH**：无自然键时均匀分布。
-- **约束排除**：规划器通过 `CHECK` 约束裁剪分区；声明式分区（PG10+）自动创建。
+- **分区裁剪**：声明式分区按分区边界裁剪。附加的 `CHECK` 约束能让计划器通过约束排除进一步缩小范围。
 - **优先**：声明式分区或 hypertables。**不要**用表继承。
 - **限制**：无全局 UNIQUE 约束——PK/UNIQUE 必须包含分区键；分区表的 FK 需 PG11+；引用分区表的 FK 需 PG12+。
 

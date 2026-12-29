@@ -55,7 +55,7 @@ description: 清单式生产就绪审查：先判每项是否适用本产品，�
 报告契约见 [report-contract.md](references/report-contract.md)。先写 JSON，再写人读摘要，然后跑：
 
 ```bash
-node scripts/readiness-report-check.cjs <report.json> --json
+node "<当前已绑定客户端绝对路径>/scripts/readiness-report-check.cjs" "<report.json>" --json
 ```
 
 它判五件事：**清单 ID 全覆盖无漏项**、**finding/pass 必有真实存在的证据**、**不适用与无法确认必有理由**、**未查项不许带严重度**、**前十顺序与规则一致**。退出码 0 才算报告自洽；1 就按违约逐条修报告，**不是改校验器凑绿**。

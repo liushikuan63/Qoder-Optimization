@@ -9,7 +9,7 @@ const { spawnSync } = require('child_process');
 
 const NODE = process.execPath;
 const AUDIT = path.join(__dirname, 'rules-weekly-audit.js');
-const SB = path.join(require('os').tmpdir(), 'q31', 'audit-sandbox');
+const SB = fs.mkdtempSync(path.join(require('os').tmpdir(), 'audit-sandbox-'));
 const H = path.join(SB, '.qoder');
 const C = path.join(SB, '.qoder-cn');
 
@@ -65,8 +65,13 @@ function buildSandbox({ slowMemory = false, staleHeartbeat = false } = {}) {
   }
 }
 
-function audit(extraArgs = []) {
-  const r = spawnSync(NODE, [AUDIT, ...extraArgs], { encoding: 'utf8', env: { ...process.env, HOME: SB, USERPROFILE: SB, HOOK_CRASH_LOG: path.join(SB, 'sandbox-hooks-crash.log') }, timeout: 120000 });
+function audit(extraArgs = [], script = AUDIT) {
+  const env = {
+    ...process.env, HOME: SB, USERPROFILE: SB, QODER_HOME: H, QODER_CN_HOME: C,
+    HOOK_CRASH_LOG: path.join(SB, 'sandbox-hooks-crash.log'),
+  };
+  const r = spawnSync(NODE, [script, ...extraArgs], { encoding: 'utf8', env, timeout: 120000 });
+  if (r.error) throw r.error;
   return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
 }
 
@@ -114,7 +119,7 @@ const cases = [
         fs.writeFileSync(p, JSON.stringify(c, null, 2));
       }
     },
-    expect: /指向不存在的脚本[\s\S]{0,160}从未运行过/,
+    expect: /指向不存在的脚本[^\r\n]*从未运行过/,
   },
   {
     name: 'V20 另一侧 scripts/ 与 skills/ 整个不存在 → 报"两侧不对等"（2026-10-06 实测：CN 重装后链接丢失，此前无任何检查出声）',
@@ -303,7 +308,7 @@ const cases = [
         fs.writeFileSync(p, JSON.stringify(c, null, 2));
       }
     },
-    expect: /指向不存在的脚本[\s\S]{0,160}从未运行过/,
+    expect: /指向不存在的脚本[^\r\n]*从未运行过/,
   },
   {
     name: 'V27 同名脚本两侧开关不同 → 报 INFO 但不判红（行为口径分叉要可见）',
@@ -412,6 +417,9 @@ function installDoctors(skillsStub) {
   fs.copyFileSync(path.join(__dirname, 'config-doctor.cjs'), path.join(H, 'scripts', 'config-doctor.cjs'));
   fs.copyFileSync(path.join(__dirname, 'client-root.js'), path.join(H, 'scripts', 'client-root.js'));
   fs.copyFileSync(path.join(__dirname, 'hook-targets.cjs'), path.join(H, 'scripts', 'hook-targets.cjs'));
+  for (const file of ['skill-description.cjs', 'capability-roots.cjs']) {
+    fs.copyFileSync(path.join(__dirname, file), path.join(H, 'scripts', file));
+  }
   if (skillsStub) w(path.join(H, 'scripts', 'skills-doctor.cjs'), skillsStub);
   else fs.copyFileSync(path.join(__dirname, 'skills-doctor.cjs'), path.join(H, 'scripts', 'skills-doctor.cjs'));
 }
@@ -543,13 +551,14 @@ if (!/证据审计 — tampered\.json 结论 FAIL/.test(r.out)) console.log('   
   const source = fs.readFileSync(AUDIT, 'utf8');
   const mutant = source.replace('  checkEvidenceAudit();\n', '');
   check('V39 变异命中调用点', mutant !== source && !mutant.includes('  checkEvidenceAudit();'));
-  const mutantFile = path.join(__dirname, 'rules-weekly-audit.mutant.tmp.js');
+  const mutantFile = path.join(SB, 'rules-weekly-audit.mutant.js');
+  for (const file of ['client-root.js', 'hook-crash-guard.js']) {
+    fs.copyFileSync(path.join(__dirname, file), path.join(SB, file));
+  }
   fs.writeFileSync(mutantFile, mutant);
-  const mr = spawnSync(NODE, [mutantFile, '--no-fix'], { encoding: 'utf8', env: { ...process.env, HOME: SB, USERPROFILE: SB, HOOK_CRASH_LOG: path.join(SB, 'sandbox-hooks-crash.log') }, timeout: 120000 });
-  const mout = (mr.stdout || '') + (mr.stderr || '');
+  const mr = audit(['--no-fix'], mutantFile);
   check('V39b 变异负对照：摘掉接线后同一篡改报告不再被判红（证明告警确由接线产生）',
-    !/证据审计 —/.test(mout), `exit=${mr.status}`);
-  fs.unlinkSync(mutantFile);
+    mr.code === 0 && !/证据审计 —/.test(mr.out), `exit=${mr.code}`);
 }
 
 buildSandbox();

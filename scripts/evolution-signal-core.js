@@ -77,6 +77,21 @@ function isMetaOrQuote(text) {
   return META.test(text) || RULE_QUOTE.test(text);
 }
 
+// 中文名只用于召回和识别拒绝。建议、自动采集和待办弹窗共用本轮拒绝判据。
+const REQUEST_PREFIX = /^(?:(?:请你|请|帮我|现在|本轮|这轮|本次任务|本次|这次|暂时|先|以后|今后|一律|都)\s*|please\s+)+/i;
+const DECLINE = /^(?:不(?:要|用|必|需要|得|再)?|别|无需|勿|禁止|暂不|do not|don['’]t|never|avoid|skip)\s*(?:再\s*)?/i;
+const EVOLUTION_TARGET = /^(?:使用|用|调用|启用|开启|加载|安装|进行|运行|触发|做|use|using|enable|run|load|install|invoke)?\s*(?:the\s+)?(?:技能\s*|skill\s+)?[`"'“‘「『]?\s*(?:自进化|(?:skill:)?self[- ]evolution(?![\w-]))/i;
+
+function declinesEvolution(text) {
+  if (typeof text !== 'string' || !/自进化|self[- ]evolution/i.test(text)) return false;
+  const clauses = text.replace(/```[\s\S]*?```/g, ' ').split(/[。！!；;\n，,]|\.\s+|\b(?:and|but|then)\s+|(?:并且?|但|同时|然后)/i);
+  return clauses.some(clause => {
+    const request = normalize(clause).replace(REQUEST_PREFIX, '');
+    const decline = DECLINE.exec(request);
+    return decline && EVOLUTION_TARGET.test(request.slice(decline[0].length));
+  });
+}
+
 function firstMatch(regex, text) {
   const m = text.match(regex);
   return m ? m[0] : '';
@@ -98,6 +113,7 @@ function classifyPreference(text, options) {
 
 // 提醒层入口：正文与旧 evolutionNote 逐字节一致（模式隔离，不掺入过程问题族）。
 function preferenceNote(text) {
+  if (declinesEvolution(text)) return '';
   return classifyPreference(text).matched ? PREFERENCE_NOTE : '';
 }
 
@@ -152,6 +168,26 @@ function queuedUserTextOf(entry) {
   return cleanUserText(textOfContent(att.prompt));
 }
 
+// JSON.parse 只保留同名字段的最后一项。开关存在歧义时，采集、R19 与健康检查都应停止。
+const FORBIDDEN_JSON_KEYS = new Set(['constructor', 'prototype', '__proto__']);
+function parseEvolutionControl(text) {
+  const value = JSON.parse(text.replace(/^\uFEFF/, ''));
+  const stack = [];
+  for (const [token] of text.matchAll(/"(?:\\.|[^"\\])*"\s*:?|[{}]/gu)) {
+    if (token === '{') stack.push(new Set());
+    else if (token === '}') stack.pop();
+    else if (token.endsWith(':')) {
+      const name = JSON.parse(token.slice(0, -1));
+      if (FORBIDDEN_JSON_KEYS.has(name)) throw new TypeError('forbidden-key');
+      const keys = stack.at(-1);
+      if (keys.has(name)) throw new TypeError('duplicate-key');
+      keys.add(name);
+    }
+  }
+  if (!value || typeof value.enabled !== 'boolean') throw new TypeError('enabled must be a JSON boolean');
+  return value;
+}
+
 function captureScope(userText) {
   const text = typeof userText === 'string' ? userText : '';
   return {
@@ -162,7 +198,41 @@ function captureScope(userText) {
 }
 
 function suggestCarriers(kind) {
-  return CARRIER_ROUTE[kind] ? CARRIER_ROUTE[kind].slice() : ['memory'];
+  return Object.hasOwn(CARRIER_ROUTE, kind) ? CARRIER_ROUTE[kind].slice() : ['memory'];
+}
+
+// 兼容秒级旧归档。同秒再次轮转追加序号，避免覆盖已采集证据。
+function isInboxFile(name) {
+  return name === 'inbox.jsonl' || /^inbox\.archive-\d{8}T\d{6}Z?(?:-\d+)?\.jsonl$/.test(name);
+}
+
+function parseInboxLine(line) {
+  let record;
+  try { record = JSON.parse(line); } catch { return null; }
+  if (typeof record?.topic !== 'string' || !record.topic.trim() ||
+      typeof record.kind !== 'string' || !record.kind.trim()) return null;
+  // 数组和对象在 Set 中按引用去重，会把同一条坏证据算成多个独立来源。
+  for (const field of ['session', 'task']) {
+    record[field] = typeof record[field] === 'string' ? record[field].trim() : '';
+  }
+  return record;
+}
+
+// 先查原短名。多个会话共享前 8 位时，由调用方传入完整会话的 SHA-256 用于第二个文件名。
+function pendingNames(session, sha256Hex) {
+  const prefix = String(session || 'unknown').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 8);
+  const base = 'pending-' + prefix;
+  return [base + '.json', base + '-' + sha256Hex.slice(0, 16) + '.json'];
+}
+
+const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
+function validPending(value, session, now) {
+  if (!Array.isArray(value?.items) || typeof value.at !== 'string') return null;
+  if (Object.hasOwn(value, 'session') && value.session !== session) return null;
+  const at = Date.parse(value.at);
+  if (!Number.isFinite(at) || at > now || now - at > PENDING_TTL_MS) return null;
+  const items = value.items.filter(item => typeof item?.topic === 'string' && item.topic.trim());
+  return items.length ? { ...value, items } : null;
 }
 
 // —— 收尾建议弹窗（2026-11-12 用户明确要求）：采集层写 pending，门禁 R19 强制弹 ——
@@ -199,11 +269,13 @@ function topicFor(signal) {
 }
 
 module.exports = {
+  isInboxFile, parseInboxLine,
+  pendingNames, validPending, PENDING_TTL_MS,
   LONG_TERM, LONG_TERM_BROAD, EXPLICIT, REPEAT, META, RULE_QUOTE,
   TOOL_GAP, REPEATED_FAILURE, READ_ONLY, HANDOFF_ONLY, NO_MEMORY,
   PREFERENCE_NOTE, KINDS, CARRIER_ROUTE, EVOLUTION_ASK,
-  normalize, isMetaOrQuote, classifyPreference, preferenceNote,
+  normalize, isMetaOrQuote, declinesEvolution, classifyPreference, preferenceNote,
   classifyProblem, classifyAssistantNote, captureScope, suggestCarriers, topicFor,
-  isEvolutionAsk, popupWorthy,
+  isEvolutionAsk, popupWorthy, parseEvolutionControl,
   INJECTED_PREFIX, textOfContent, cleanUserText, queuedUserTextOf,
 };

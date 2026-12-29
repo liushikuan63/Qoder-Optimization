@@ -127,6 +127,43 @@ test('无信号时不注入', () => {
   assert.equal(buildAmbiguityNote({ level: null, signals: [] }), '');
   assert.equal(buildAmbiguityNote(null), '');
 });
+test('无开工卡与无提问工具时保留正文澄清，不虚构弹窗与卡片', () => {
+  for (const result of [classifyAmbiguity('帮我优化一下'), classifyAmbiguity('指令不清'), { level: 'medium', signals: ['泛化动作'] }]) {
+    const note = buildAmbiguityNote(result, undefined, { hasCard: false, askTool: false });
+    assert.match(note, /正文/);
+    assert.match(note, /2–4 个真实备选/);
+    assert.doesNotMatch(note, /AskUserQuestion|开工确认卡|按卡确认/);
+  }
+});
+test('CN 端按提示命令回写判别，保留特殊字符的 JSON 参数', () => {
+  const client = path.join(AMB, 'home with space', '.qoder-cn');
+  const scripts = path.join(client, 'scripts');
+  fs.mkdirSync(scripts, { recursive: true });
+  for (const name of ['ambiguity-core.cjs', 'client-root.js']) {
+    fs.copyFileSync(path.join(__dirname, name), path.join(scripts, name));
+  }
+  const env = { ...process.env, HOME: path.dirname(client), USERPROFILE: path.dirname(client) };
+  delete env.AMBIGUITY_STATE_DIR;
+  delete env.QODER_HOME;
+  fs.mkdirSync(path.join(env.HOME, '.qoder'));
+  const context = core.createAmbiguityContext({ sessionId: 's-"cn', decisionId: 'd-cn', level: 'high', signals: ['光杆动作'] });
+  const dir = path.join(client, 'tmp', 'ambiguity');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'pending-s-_cn.json'), JSON.stringify(context));
+  const note = buildAmbiguityNote(context, context, { clientRoot: client, hasCard: false, askTool: false });
+  const command = JSON.parse(note.match(/^AMBIGUITY_COMMAND (.+)$/m)[1]);
+  const input = JSON.parse(note.match(/^AMBIGUITY_INPUT (.+)$/m)[1]);
+  assert.equal(input.sessionId, context.sessionId);
+  assert.doesNotMatch(note, /AskUserQuestion|~\/.qoder/);
+  const run = require('child_process').spawnSync(command.executable, command.args, {
+    input: JSON.stringify({ ...input, verdict: 'clear', reason: '对象明确', sourceRefs: ['工具栏按钮调整为 12px'] }),
+    encoding: 'utf8', env, timeout: 15000, windowsHide: true,
+  });
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  assert.equal(JSON.parse(run.stdout).action, 'proceed');
+  assert.ok(fs.existsSync(path.join(dir, 'resolved-s-_cn.json')));
+  assert.deepEqual(fs.readdirSync(path.join(env.HOME, '.qoder')), []);
+});
 test('判别记录：合法 clear 落盘、清 pending、写审计日志', () => {
   const context = core.createAmbiguityContext({ sessionId: 's-clear', decisionId: 'd-clear', level: 'high', signals: ['光杆动作'] });
   core.writePending(context);

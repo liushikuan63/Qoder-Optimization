@@ -1,10 +1,10 @@
 # 审查报告契约
 
-报告是**机器可读 JSON**，由 `scripts/readiness-report-check.cjs` 校验。校验器只判「报告自身是否诚实、完整、可核对」，不替你判断产品好坏。
+报告是**机器可读 JSON**，由当前客户端的 `readiness-report-check.cjs` 校验。校验器只判「报告自身是否诚实、完整、可核对」，不替你判断产品好坏。
 
 ```bash
-node scripts/readiness-report-check.cjs <report.json>
-node scripts/readiness-report-check.cjs <report.json> --checklist <清单.md> --json
+node "<当前已绑定客户端绝对路径>/scripts/readiness-report-check.cjs" "<report.json>"
+node "<当前已绑定客户端绝对路径>/scripts/readiness-report-check.cjs" "<report.json>" --checklist "<清单.md>" --json
 ```
 
 退出码：`0` 通过（可带 advisory）／`1` 有违约／`2` 用法或环境错误（文件读不到、清单解析不出 ID）。**清单解析不出 ID 一律判错，不静默跳过**——否则覆盖判据空转。

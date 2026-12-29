@@ -28,7 +28,7 @@ function fixture(t) {
   fs.mkdirSync(q, { recursive: true });
   const run = (name, args = []) => spawnSync(process.execPath, [path.join(__dirname, name), ...args], {
     encoding: 'utf8', timeout: 15000, cwd: home,
-    env: { ...process.env, HOME: home, USERPROFILE: home, QODER_SHARE_CATALOG: '' },
+    env: { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: q, QODER_SHARE_CATALOG: '' },
   });
   return { q, pkg, write, skill, catalog, register, index, run };
 }
@@ -196,6 +196,76 @@ test('中文触发词整词命中优先返回对应技能', t => {
   assert.match(rules.stdout.split('\n')[0], /rules-conflict-audit/);
 });
 
+test('旧名优先命中归并主技能并准确记录，独立同名本地副本仍优先', t => {
+  const f = fixture(t);
+  f.skill('core', 'a-helper', '参见 legacy-tool');
+  const main = f.skill('library', 'owner', '工具');
+  f.write(path.join(path.dirname(main), 'references/legacy-tool/SKILL.md'), '# Legacy');
+  const hit = f.run('skill-load.cjs', ['--record', 'legacy-tool']);
+  assert.equal(hit.status, 0, hit.stderr);
+  assert.match(hit.stdout, /^1\. owner /);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.q, 'skills-usage.jsonl'), 'utf8')).skill, 'owner');
+  f.skill('core', 'legacy-tool', '独立本地副本');
+  assert.match(f.run('skill-load.cjs', ['legacy-tool']).stdout, /^1\. legacy-tool /);
+});
+
+test('旧名索引仅接受正常引用子目录，略过备份、非法目录和链接的 references', t => {
+  const f = fixture(t);
+  const valid = path.dirname(f.skill('library', 'demo', '普通技能'));
+  for (const name of ['usable', 'backup.bak', 'Invalid-Name']) {
+    f.write(path.join(valid, 'references', name, 'SKILL.md'), '# Reference');
+  }
+  const other = path.dirname(f.skill('core', 'other', '其他技能'));
+  const outside = path.join(f.pkg, 'references');
+  f.write(path.join(outside, 'outside-skill/SKILL.md'), '# Outside');
+  fs.symlinkSync(outside, path.join(other, 'references'), process.platform === 'win32' ? 'junction' : 'dir');
+  const built = f.run('build-skills-index.cjs');
+  assert.equal(built.status, 0, built.stderr);
+  const { entries } = JSON.parse(fs.readFileSync(path.join(f.q, 'skills-index.json'), 'utf8'));
+  assert.deepEqual(entries.find(e => e.name === 'demo').aliases, ['usable']);
+  assert.equal(entries.find(e => e.name === 'other').aliases, undefined);
+});
+
+test('现场描述按包内规则解码 UTF-8 BOM 和引号转义', t => {
+  const f = fixture(t);
+  const file = f.skill('library', 'quoted', '');
+  f.write(file, '\uFEFF---\r\nname: quoted\r\ndescription: "Windows D:\\\\Program"\r\n---\r\n');
+  const r = f.run('skill-load.cjs', ['D:\\Program']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^1\. quoted /);
+});
+
+test('登记文件损坏不回退到脚本所在包，已装命中仍可用并提示更新状态不可核验', t => {
+  const f = fixture(t);
+  f.write(path.join(f.q, 'share-package.json'), '{invalid');
+  f.skill('core', 'helper', 'local-only');
+  const before = tree(f.q);
+  const local = f.run('skill-load.cjs', ['local-only']);
+  assert.equal(local.status, 0, local.stderr);
+  assert.match(local.stderr, /CATALOG_UNAVAILABLE/);
+  const fallback = f.run('skill-load.cjs', ['skills-router']);
+  assert.equal(fallback.status, 3, fallback.stderr);
+  assert.match(fallback.stderr, /CATALOG_UNAVAILABLE/);
+  assert.doesNotMatch(fallback.stdout, /分享包候选/);
+  assert.equal(f.run('pkg-catalog.cjs', ['search', 'skills-router']).status, 2);
+  assert.deepEqual(tree(f.q), before);
+});
+
+test('相对登记路径以客户端根为准，目标消失后仍可查本地并明确报告', t => {
+  const f = fixture(t);
+  f.register('../relative/catalog.json');
+  const target = path.join(f.q, '../relative/catalog.json');
+  f.write(target, JSON.stringify({ schema: 1, entries: [bundledScript] }));
+  const r = f.run('pkg-catalog.cjs', ['search', '专用报表']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /script:demo.cjs/);
+  fs.unlinkSync(target);
+  f.skill('library', 'local', '专用报表');
+  const local = f.run('skill-load.cjs', ['专用报表']);
+  assert.equal(local.status, 0, local.stderr);
+  assert.match(local.stderr, /CATALOG_UNAVAILABLE/);
+});
+
 test('两层同名不静默选一个，保留原索引', t => {
   const f = fixture(t); f.index(); f.skill('core', 'duplicate', '共同功能'); f.skill('library', 'duplicate', '共同功能');
   const before = fs.readFileSync(path.join(f.q, 'skills-index.json'), 'utf8');
@@ -227,6 +297,29 @@ test('显式重建同时生成人类可读 SKILLS.md，含触发词与相对路�
   assert.match(catalog, /触发：报表、导出/);
   assert.match(catalog, /skills\/core-one\/SKILL.md/);
   assert.match(catalog, /skills-library\/lib-two\/SKILL.md/);
+});
+
+test('重建预检两个输出，导航路径异常时保留旧机器索引', t => {
+  const f = fixture(t);
+  f.skill('library', 'demo', '本地技能');
+  f.index();
+  const index = path.join(f.q, 'skills-index.json');
+  const before = fs.readFileSync(index);
+  fs.mkdirSync(path.join(f.q, 'SKILLS.md'));
+  const result = f.run('build-skills-index.cjs');
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.deepEqual(fs.readFileSync(index), before);
+});
+
+test('索引重建帮助和拼错的检查参数都不写盘', t => {
+  const f = fixture(t);
+  f.skill('library', 'demo', '本地技能');
+  const before = tree(f.q);
+  const help = f.run('build-skills-index.cjs', ['--help']);
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /--check/);
+  assert.equal(f.run('build-skills-index.cjs', ['--chek']).status, 2);
+  assert.deepEqual(tree(f.q), before);
 });
 
 test('SKILLS.md 过期时 --check 退出 1，重建后退出 0', t => {

@@ -10,344 +10,248 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execFileSync } = require('child_process');
+const { randomUUID } = require('node:crypto');
 
-const H = os.homedir();
-const USER_MEM = path.join(H, '.qoder', 'memory');
-const PROJ_MEM_BASE = path.join(H, '.qoder', 'projects');
-const BACKUP_SCRIPT = path.join(H, '.qoder', 'scripts', 'backup-file.js');
+// 只从随脚本安装的同版包调用辅助工具。QODER_HOME 只决定要检查的数据。
+const bundle = path.resolve(__dirname, '../../..');
+const member = path.relative(bundle, __dirname).split(path.sep).join('/');
+const backup = path.join(bundle, 'scripts/backup-file.js');
+const bundled = /^(skills|skills-library)\/memory-link-and-credential-audit\/scripts$/.test(member)
+  && fs.existsSync(backup) && fs.realpathSync(backup) === backup;
+const client = path.resolve(process.env.QODER_HOME || path.join(os.homedir(), '.qoder'));
 
 // ─── 工具函数 ───────────────────────────────────────────────────────────────
 
 // 提取 frontmatter
 function extractFrontmatter(text) {
-  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  const m = text.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/);
   return m ? m[1].replace(/\r/g, '') : null;
 }
 
 // 提取 name 字段
 function extractName(frontmatter) {
   if (!frontmatter) return null;
-  const m = frontmatter.match(/^name:\s*(.+)$/m);
+  const m = frontmatter.match(/^name:[ \t]*(.+)$/m);
   return m ? m[1].trim().replace(/^['"]|['"]$/g, '') : null;
 }
 
-// 剥离代码块（``` 和 `）
-function stripCodeBlocks(text) {
-  return text
-    .replace(/```[\s\S]*?```/g, '')
-    .replace(/`[^`\n]*`/g, '');
-}
-
-// 提取所有 [[link]]
+// 扫描时保存原文位置。修复只操作这些位置，避免同名示例和二次级联替换。
 function extractLinks(text) {
-  const stripped = stripCodeBlocks(text);
   const links = [];
-  for (const m of stripped.matchAll(/\[\[([\w.\-\/]+)\]\]/g)) {
-    links.push(m[1]);
+  let fence;
+  for (const line of text.matchAll(/[^\n]+/g)) {
+    const marker = /^\uFEFF? {0,3}(`{3,}|~{3,})(.*)/.exec(line[0]);
+    if (fence) {
+      if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = null;
+      continue;
+    }
+    if (marker) {
+      fence = marker[1];
+      continue;
+    }
+    for (const match of line[0].matchAll(/(`+).*?\1|\[\[([\p{L}\p{N}\p{M}._/ -]+)\]\]/gu)) {
+      if (!match[2]) continue;
+      const start = line.index + match.index;
+      links.push({ link: match[2], start, end: start + match[0].length });
+    }
   }
   return links;
 }
 
 // Levenshtein 编辑距离
 function levenshtein(a, b) {
-  const m = a.length, n = b.length;
-  if (m === 0) return n;
-  if (n === 0) return m;
-  const dp = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
-  for (let i = 0; i <= m; i++) dp[i][0] = i;
-  for (let j = 0; j <= n; j++) dp[0][j] = j;
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      dp[i][j] = Math.min(
-        dp[i - 1][j] + 1,
-        dp[i][j - 1] + 1,
-        dp[i - 1][j - 1] + cost
-      );
+      current.push(Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost));
     }
+    previous = current;
   }
-  return dp[m][n];
+  return previous[b.length];
 }
 
-// 判断是否包含关系
-function isSubstring(a, b) {
-  return a.includes(b) || b.includes(a);
-}
-
-// ─── 构建别名映射 ────────────────────────────────────────────────────────────
-
-function buildAliasMap() {
-  const alias = new Map(); // key → { file, scope, ... }
-  const conflicts = new Set();
-
-  // 用户记忆
-  const userFiles = fs.readdirSync(USER_MEM).filter(f => f.endsWith('.md') && f !== 'MEMORY.md');
-  for (const f of userFiles) {
-    const stem = f.replace(/\.md$/, '');
-    const fmText = extractFrontmatter(fs.readFileSync(path.join(USER_MEM, f), 'utf8'));
-    const declared = extractName(fmText);
-    
-    for (const key of [stem, declared].filter(Boolean)) {
-      if (alias.has(key) && alias.get(key).file !== f) {
-        conflicts.add(key);
-      } else {
-        alias.set(key, { file: f, scope: 'user' });
-      }
+function memoryFiles() {
+  const files = [];
+  const read = dir => {
+    if (!fs.lstatSync(dir).isDirectory()) throw new Error('记忆路径必须是普通目录：' + dir);
+    return fs.readdirSync(dir, { withFileTypes: true });
+  };
+  function collect(dir, project) {
+    for (const entry of read(dir)) {
+      if (!entry.name.endsWith('.md')) continue;
+      const file = path.join(dir, entry.name);
+      if (!entry.isFile()) throw new Error('记忆条目必须是普通文件：' + file);
+      const bytes = fs.readFileSync(file);
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      const name = entry.name.slice(0, -3);
+      const source = project ? project + '/' + entry.name : entry.name;
+      files.push({ file, name, project, text, source });
     }
   }
-
-  // 项目记忆
-  if (fs.existsSync(PROJ_MEM_BASE)) {
-    for (const proj of fs.readdirSync(PROJ_MEM_BASE)) {
-      const projMem = path.join(PROJ_MEM_BASE, proj, 'memory');
-      if (!fs.existsSync(projMem)) continue;
-      const projFiles = fs.readdirSync(projMem).filter(f => f.endsWith('.md') && f !== 'MEMORY.md');
-      for (const f of projFiles) {
-        const stem = f.replace(/\.md$/, '');
-        const fmText = extractFrontmatter(fs.readFileSync(path.join(projMem, f), 'utf8'));
-        const declared = extractName(fmText);
-        const fullPath = `projects/${proj}/memory/${f}`;
-        
-        for (const key of [stem, declared].filter(Boolean)) {
-          if (alias.has(key) && alias.get(key).file !== f) {
-            conflicts.add(key);
-          } else {
-            alias.set(key, { file: f, fullPath, scope: 'project', project: proj });
-          }
-        }
-      }
+  collect(path.join(client, 'memory'), '');
+  const projects = path.join(client, 'projects');
+  if (fs.existsSync(projects)) {
+    for (const entry of read(projects)) {
+      if (entry.isSymbolicLink()) throw new Error('项目目录含链接，请核实：' + entry.name);
+      if (!entry.isDirectory()) continue;
+      const folder = path.join(projects, entry.name, 'memory');
+      if (fs.existsSync(folder)) collect(folder, entry.name);
     }
   }
-
-  return { alias, conflicts };
+  return files;
 }
 
-// ─── 扫描所有链接 ────────────────────────────────────────────────────────────
+// 同项目优先，项目可回查用户记忆。跨项目只能显式引用已扫描的目标。
+function buildAliases(files) {
+  const user = new Map();
+  const projects = new Map();
+  const qualified = new Map();
+  for (const item of files) {
+    if (item.name === 'MEMORY') continue;
+    if (item.project) {
+      if (!projects.has(item.project)) projects.set(item.project, new Map());
+      qualified.set('projects/' + item.project + '/memory/' + item.name, item);
+    }
+    const aliases = item.project ? projects.get(item.project) : user;
+    const declared = extractName(extractFrontmatter(item.text));
+    for (const key of new Set([item.name, declared])) {
+      if (key) aliases.set(key, aliases.has(key) ? null : item);
+    }
+  }
+  const maps = new Map([['', user]]);
+  function visible(project) {
+    if (!maps.has(project)) maps.set(project, new Map([...user, ...(projects.get(project) || [])]));
+    return maps.get(project);
+  }
+  return { visible, qualified };
+}
+
+function findCandidates(link, aliases) {
+  if (link.includes('/') || aliases.has(link) || aliases.has(link.replace(/\.md$/, ''))) return [];
+  const lower = link.toLowerCase();
+  const candidates = new Map();
+  for (const [key, target] of aliases) {
+    if (!target || aliases.get(target.name) !== target) continue;
+    const value = key.toLowerCase();
+    let distance = Math.abs(lower.length - value.length) <= 3 ? levenshtein(lower, value) : Infinity;
+    if (distance > 3) {
+      if (!lower.includes(value) && !value.includes(lower)) continue;
+      distance = Infinity;
+    }
+    const previous = candidates.get(target);
+    if (!previous || distance < previous.distance) candidates.set(target, { target, distance });
+  }
+  return [...candidates.values()].sort((a, b) => a.distance - b.distance);
+}
 
 function scanAllLinks() {
-  const { alias, conflicts } = buildAliasMap();
-  const resolved = [];
+  const files = memoryFiles();
+  const { visible, qualified } = buildAliases(files);
   const dangling = [];
-
-  // 扫描用户记忆
-  const userFiles = fs.readdirSync(USER_MEM).filter(f => f.endsWith('.md'));
-  for (const f of userFiles) {
-    const text = fs.readFileSync(path.join(USER_MEM, f), 'utf8');
-    const links = extractLinks(text);
-    for (const link of links) {
-      if (alias.has(link) && !conflicts.has(link)) {
-        resolved.push({ source: f, link, target: alias.get(link) });
-      } else {
-        dangling.push({ source: f, link, scope: 'user' });
-      }
+  let resolved = 0;
+  for (const item of files) {
+    const aliases = visible(item.project);
+    for (const token of extractLinks(item.text)) {
+      const key = token.link.replace(/\.md$/, '');
+      if (qualified.has(key) || aliases.get(token.link) || aliases.get(key)) resolved++;
+      else dangling.push({ ...token, item, aliases });
     }
   }
-
-  // 扫描项目记忆
-  if (fs.existsSync(PROJ_MEM_BASE)) {
-    for (const proj of fs.readdirSync(PROJ_MEM_BASE)) {
-      const projMem = path.join(PROJ_MEM_BASE, proj, 'memory');
-      if (!fs.existsSync(projMem)) continue;
-      const projFiles = fs.readdirSync(projMem).filter(f => f.endsWith('.md'));
-      for (const f of projFiles) {
-        const text = fs.readFileSync(path.join(projMem, f), 'utf8');
-        const links = extractLinks(text);
-        for (const link of links) {
-          if (alias.has(link) && !conflicts.has(link)) {
-            resolved.push({ source: `${proj}/${f}`, link, target: alias.get(link) });
-          } else {
-            dangling.push({ source: `${proj}/${f}`, link, scope: 'project', project: proj });
-          }
-        }
-      }
-    }
-  }
-
-  return { resolved, dangling, alias };
+  return { dangling, resolved };
 }
 
-// ─── 搜索候选 ────────────────────────────────────────────────────────────────
-
-function findCandidates(link, alias) {
-  const candidates = [];
-  const linkLower = link.toLowerCase();
-
-  for (const [key, value] of alias.entries()) {
-    const keyLower = key.toLowerCase();
-    
-    // 编辑距离 ≤ 3
-    if (levenshtein(linkLower, keyLower) <= 3) {
-      candidates.push({ key, ...value, distance: levenshtein(linkLower, keyLower) });
-      continue;
-    }
-    
-    // 包含关系
-    if (isSubstring(linkLower, keyLower)) {
-      candidates.push({ key, ...value, distance: -1 }); // -1 表示包含关系
-    }
+function backupFile(item) {
+  if (bundled) {
+    execFileSync(process.execPath, [backup, item.file], { timeout: 10000, windowsHide: true });
+  } else {
+    // 单独复制的工具也要有可恢复副本，且不运行客户端目录内的脚本。
+    fs.copyFileSync(item.file, item.file + '.bak.' + randomUUID(), fs.constants.COPYFILE_EXCL);
   }
-
-  // 按距离排序（-1 排最后）
-  candidates.sort((a, b) => {
-    if (a.distance === -1 && b.distance === -1) return 0;
-    if (a.distance === -1) return 1;
-    if (b.distance === -1) return -1;
-    return a.distance - b.distance;
-  });
-
-  return candidates;
 }
 
-// ─── 备份文件 ────────────────────────────────────────────────────────────────
+function assertCurrent(item, expected) {
+  let cursor = item.file;
+  while (cursor !== client) {
+    if (fs.lstatSync(cursor).isSymbolicLink()) throw new Error('路径已改变：' + item.source);
+    cursor = path.dirname(cursor);
+  }
+  if (fs.readFileSync(item.file, 'utf8') !== expected) throw new Error('记忆已变更：' + item.source);
+}
 
-function backupFile(filePath) {
+function replaceFile(item, expected, text) {
+  assertCurrent(item, expected);
+  const stage = item.file + '.' + randomUUID() + '.tmp';
   try {
-    execFileSync('node', [BACKUP_SCRIPT, filePath], { encoding: 'utf8', timeout: 5000 });
-    return true;
-  } catch (e) {
-    console.error(`备份失败: ${filePath}`, e.message);
-    return false;
+    fs.writeFileSync(stage, text, { flag: 'wx', mode: fs.statSync(item.file).mode });
+    assertCurrent(item, expected);
+    fs.renameSync(stage, item.file);
+  } finally {
+    fs.rmSync(stage, { force: true });
   }
 }
 
-// ─── 修复链接 ────────────────────────────────────────────────────────────────
-
-function fixLinksInFile(filePath, replacements) {
-  let text = fs.readFileSync(filePath, 'utf8');
-  
-  for (const { oldLink, newLink } of replacements) {
-    const regex = new RegExp(`\\[\\[${oldLink.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]\\]`, 'g');
-    if (newLink) {
-      text = text.replace(regex, `[[${newLink}]]`);
-    } else {
-      // 降级：删除链接标记，保留纯文本
-      text = text.replace(regex, oldLink);
+function apply(changes) {
+  for (const item of changes.keys()) {
+    assertCurrent(item, item.text);
+    backupFile(item);
+  }
+  const applied = [];
+  try {
+    for (const [item, text] of changes) {
+      replaceFile(item, item.text, text);
+      applied.push(item);
     }
+    if (scanAllLinks().dangling.length) throw new Error('复扫仍有悬空链接');
+  } catch (error) {
+    for (const item of applied.reverse()) {
+      try { replaceFile(item, changes.get(item), item.text); }
+      catch (failure) { console.error('请从备份核对回退：' + failure.message); }
+    }
+    throw error;
   }
-  
-  fs.writeFileSync(filePath, text, 'utf8');
 }
-
-// ─── 主流程 ──────────────────────────────────────────────────────────────────
 
 function main() {
   const mode = process.argv[2];
-  
-  if (!mode || !['--scan', '--candidates', '--fix'].includes(mode)) {
-    console.error('用法: node repair-memory-links.cjs --scan | --candidates | --fix');
-    process.exit(1);
+  if (process.argv.length !== 3 || !['--scan', '--candidates', '--fix'].includes(mode)) {
+    throw new Error('用法: node repair-memory-links.cjs --scan | --candidates | --fix');
   }
-
-  const { resolved, dangling, alias } = scanAllLinks();
-
-  if (mode === '--scan') {
-    console.log(`\n可解析链接: ${resolved.length} 条`);
-    console.log(`悬空链接: ${dangling.length} 条\n`);
-    
-    if (dangling.length) {
-      console.log('悬空清单:');
-      for (const d of dangling) {
-        console.log(`  ${d.source}: [[${d.link}]]`);
-      }
+  const { dangling, resolved } = scanAllLinks();
+  console.log('可解析链接: ' + resolved + ' 条');
+  console.log('悬空链接: ' + dangling.length + ' 条');
+  let fixed = 0;
+  const changes = new Map();
+  // 逆序替换确保 token 的偏移量始终对应原文。
+  for (const { item, aliases, link, start, end } of mode === '--fix' ? dangling.reverse() : dangling) {
+    const label = item.source + ': [[' + link + ']]';
+    if (mode === '--scan') {
+      console.log('  ' + label);
+      continue;
     }
-    
-    process.exit(0);
-  }
-
-  if (mode === '--candidates') {
-    console.log(`\n悬空链接: ${dangling.length} 条\n`);
-    
-    for (const d of dangling) {
-      const candidates = findCandidates(d.link, alias);
-      console.log(`${d.source}: [[${d.link}]]`);
-      
-      if (candidates.length === 0) {
-        console.log('  无候选\n');
-      } else {
-        console.log(`  候选 (${candidates.length}):`);
-        for (const c of candidates.slice(0, 5)) {
-          const dist = c.distance === -1 ? '包含' : `距离${c.distance}`;
-          console.log(`    ${c.file} (${dist})`);
-        }
-        if (candidates.length > 5) {
-          console.log(`    ... 还有 ${candidates.length - 5} 个`);
-        }
-        console.log();
+    const candidates = findCandidates(link, aliases);
+    if (mode === '--candidates') {
+      console.log(label);
+      console.log(candidates.length ? '  候选 (' + candidates.length + '):' : '  无候选');
+      for (const { target, distance } of candidates.slice(0, 5)) {
+        console.log('    ' + target.source + ' (' + (Number.isFinite(distance) ? '距离' + distance : '包含') + ')');
       }
+      if (candidates.length > 5) console.log('    ... 还有 ' + (candidates.length - 5) + ' 个');
+      continue;
     }
-    
-    process.exit(0);
+    const next = candidates.length === 1 ? '[[' + candidates[0].target.name + ']]' : link;
+    if (next !== link) fixed++;
+    const source = changes.get(item) || item.text;
+    changes.set(item, source.slice(0, start) + next + source.slice(end));
+    console.log('  ' + label + ' → ' + next);
   }
-
   if (mode === '--fix') {
-    console.log(`\n开始修复 ${dangling.length} 条悬空链接...\n`);
-    
-    // 按源文件分组
-    const byFile = new Map();
-    for (const d of dangling) {
-      const key = d.scope === 'user' ? path.join(USER_MEM, d.source) : path.join(PROJ_MEM_BASE, d.project, 'memory', d.source.split('/').pop());
-      if (!byFile.has(key)) byFile.set(key, []);
-      byFile.get(key).push(d);
-    }
-    
-    // 备份所有待改文件
-    console.log('备份文件...');
-    for (const filePath of byFile.keys()) {
-      if (!backupFile(filePath)) {
-        console.error(`备份失败，中止: ${filePath}`);
-        process.exit(1);
-      }
-    }
-    console.log(`已备份 ${byFile.size} 个文件\n`);
-    
-    // 修复
-    let fixedCount = 0;
-    let degradedCount = 0;
-    
-    for (const [filePath, items] of byFile.entries()) {
-      const replacements = [];
-      
-      for (const item of items) {
-        const candidates = findCandidates(item.link, alias);
-        
-        if (candidates.length === 1) {
-          // 唯一候选：重指向
-          const c = candidates[0];
-          let newLink;
-          
-          if (c.scope === 'user') {
-            // 候选在用户记忆：直接用文件名
-            newLink = c.file.replace(/\.md$/, '');
-          } else if (item.scope === 'project' && item.project === c.project) {
-            // 候选在同一项目：用文件名
-            newLink = c.file.replace(/\.md$/, '');
-          } else {
-            // 候选在不同项目：降级
-            replacements.push({ oldLink: item.link, newLink: null });
-            degradedCount++;
-            console.log(`  ${item.source}: [[${item.link}]] → ${item.link} (降级，跨项目)`);
-            continue;
-          }
-          
-          replacements.push({ oldLink: item.link, newLink });
-          fixedCount++;
-          console.log(`  ${item.source}: [[${item.link}]] → [[${newLink}]]`);
-        } else {
-          // 无候选或多候选：降级
-          replacements.push({ oldLink: item.link, newLink: null });
-          degradedCount++;
-          console.log(`  ${item.source}: [[${item.link}]] → ${item.link} (降级)`);
-        }
-      }
-      
-      fixLinksInFile(filePath, replacements);
-    }
-    
-    console.log(`\n修复完成: 重指向 ${fixedCount} 条, 降级 ${degradedCount} 条`);
-    console.log('请运行 verify-global-setup.js 验证结果\n');
-    
-    process.exit(0);
+    apply(changes);
+    console.log('已备份 ' + changes.size + ' 个文件');
+    console.log('修复完成: 重指向 ' + fixed + ' 条, 降级 ' + (dangling.length - fixed) + ' 条');
   }
 }
 
-main();
+try { main(); }
+catch (error) { console.error(error.message); process.exitCode = 1; }

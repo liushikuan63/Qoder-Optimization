@@ -4,17 +4,30 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { archiveEntries } = require('../scripts/archive-entries.cjs');
-const { isDesignAsset, hasSplitDesignAssets } = require('../scripts/pack-share-extras.cjs');
+const { isDesignAsset, hasSplitDesignAssets, isPublicFile } = require('../scripts/pack-share-extras.cjs');
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
 function validateManifest(manifest) {
   if (!/^v\d+\.\d+\.\d+$/.test(manifest.tag || '') || manifest.package !== 'Qoder-Optimization-' + manifest.tag.slice(1) || !/^[a-f0-9]{40}$/.test(manifest.commit || '')) throw new Error('invalid build provenance');
   const artifacts = manifest.artifacts;
-  if (!Array.isArray(artifacts) || !artifacts.length || artifacts.length > 3 || artifacts[0].name !== manifest.package + '.zip') throw new Error('invalid artifacts');
+  if (!Array.isArray(artifacts) || !artifacts.length || artifacts.length > 4 || artifacts[0].name !== manifest.package + '.zip') throw new Error('invalid artifacts');
+  const rulesName = manifest.package + '-rules.zip';
+  if (artifacts.some(item => item.name === rulesName) !== Object.hasOwn(manifest.files || {}, 'edition.json')) throw new Error('missing edition archive or marker');
   const designBundle = artifacts.some(artifact => artifact.name === manifest.package + '-design-assets.zip');
   const files = [];
   for (const artifact of artifacts) {
-    if (!['.zip', '-offline.zip', '-design-assets.zip'].some(suffix => artifact.name === manifest.package + suffix) || !/^[a-f0-9]{64}$/.test(artifact.sha256) || !Array.isArray(artifact.files)) throw new Error('invalid artifact');
+    if (!['.zip', '-offline.zip', '-design-assets.zip', '-rules.zip'].some(suffix => artifact.name === manifest.package + suffix) || !/^[a-f0-9]{64}$/.test(artifact.sha256) || !Array.isArray(artifact.files)) throw new Error('invalid artifact');
+    if (artifact.name === rulesName) {
+      // Both editions contain the same scripts, but their filtered catalogs,
+      // manifests and instructions have their own hashes and archive root.
+      if (!artifact.files.includes('edition.json') || !artifact.files.includes('catalog.json') ||
+          new Set(artifact.files).size !== artifact.files.length || Object.keys(artifact.hashes || {}).length !== artifact.files.length ||
+          artifact.files.some(file => !isPublicFile(file) || /^(plugins|agents|mcp)\//.test(file) || !/^[a-f0-9]{64}$/.test(artifact.hashes[file]) ||
+            (!['edition.json', 'catalog.json', 'skills-manifest.json', 'README.md'].includes(file) && artifact.hashes[file] !== manifest.files[file]))) {
+        throw new Error('invalid rules edition members');
+      }
+      continue;
+    }
     if (artifact.files.some(file => typeof file !== 'string' ||
         file.startsWith('mcp/offline/') !== artifact.name.endsWith('-offline.zip') ||
         ((designBundle || hasSplitDesignAssets(manifest.tag)) && isDesignAsset(file) !== artifact.name.endsWith('-design-assets.zip')))) throw new Error('invalid artifact partition');
@@ -33,12 +46,18 @@ function verifyDelivery(manifest, dir) {
     const checksum = fs.readFileSync(path.join(dir, artifact.name + '.sha256'), 'utf8');
     if (checksum !== artifact.sha256 + '  ' + artifact.name + '\n') throw new Error('checksum file mismatch');
     const entries = archiveEntries(artifact.name, bytes);
+    const rules = artifact.name.endsWith('-rules.zip');
+    const hashes = rules ? artifact.hashes : manifest.files;
     const found = [];
     for (const entry of entries) {
-      const prefix = manifest.package + '/';
+      const prefix = manifest.package + (rules ? '-rules/' : '/');
       if (!entry.name.startsWith(prefix)) throw new Error('unexpected archive root');
       const name = entry.name.slice(prefix.length);
-      if (!artifact.files.includes(name) || digest(entry.data) !== manifest.files[name]) throw new Error('artifact member mismatch: ' + name);
+      if (!artifact.files.includes(name) || digest(entry.data) !== hashes[name]) throw new Error('artifact member mismatch: ' + name);
+      if (name === 'edition.json') {
+        const marker = JSON.parse(entry.data);
+        if (marker.edition !== (rules ? 'rules' : 'full') || marker.version !== manifest.tag.slice(1)) throw new Error('wrong edition marker');
+      }
       found.push(name); checked++;
     }
     if (JSON.stringify(found.sort()) !== JSON.stringify([...artifact.files].sort())) throw new Error('artifact members incomplete');

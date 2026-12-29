@@ -24,10 +24,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createStaticHandler } from '../../scripts/local-static.mjs';
-import { createProfile, removeProfile } from '../../scripts/chrome-profile.mjs';
+import { createProfile, removeProfile, closeChrome, terminateChild, waitForChromePort } from '../../scripts/chrome-profile.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -99,19 +99,50 @@ const STRESS = String.raw`(async (maxChars) => {
 })`;
 
 const profile = createProfile(inProject(profileArg, 'layout-check'));
-const portFile = path.join(profile, 'DevToolsActivePort');
 const [w0, h0] = sizes[0];
-let child, ws, launchError, cleaned = false, closeBrowser = async () => {};
+let child, ws, cleanupPromise, closeBrowser = async () => {};
 const cleanup = () => {
-  if (cleaned) return; cleaned = true;
-  try { ws?.close(); } catch { /* not connected */ }
-  if (child?.pid && child.exitCode === null) { try { if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); else process.kill(-child.pid, 'SIGKILL'); } catch { /* exited */ } }
-  server?.close(); server?.closeAllConnections();
-  try { removeProfile(profile); } catch (error) { console.error('check: profile cleanup:', error.message); process.exitCode = 2; }
+  if (cleanupPromise) return cleanupPromise;
+  cleanupPromise = (async () => {
+    server?.close(); server?.closeAllConnections();
+    if (child?.pid) await closeChrome(profile, child, closeBrowser);
+    else removeProfile(profile);
+    try { ws?.close(); } catch { /* browser may already have closed the socket */ }
+  })();
+  return cleanupPromise;
 };
-process.once('exit', cleanup);
-process.once('SIGINT', () => process.exit(130)); process.once('SIGTERM', () => process.exit(143));
-const guard = setTimeout(() => { console.error('check: timed out'); process.exit(2); }, 240000);
+process.once('exit', () => {
+  if (cleanupPromise) return;
+  try { ws?.close(); } catch { /* not connected */ }
+  server?.close(); server?.closeAllConnections();
+  if (child?.pid && child.exitCode === null && child.signalCode === null) {
+    terminateChild(child);
+    return;
+  }
+  try { removeProfile(profile); }
+  catch (error) { console.error('check: profile cleanup:', error.message); process.exitCode = 2; }
+});
+for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+  process.once(signal, () => {
+    void cleanup().then(
+      () => process.exit(code),
+      error => {
+        console.error('check: profile cleanup:', error.message);
+        process.exit(2);
+      },
+    );
+  });
+}
+const guard = setTimeout(() => {
+  console.error('check: timed out');
+  void cleanup().then(
+    () => process.exit(2),
+    error => {
+      console.error('check: profile cleanup:', error.message);
+      process.exit(2);
+    },
+  );
+}, 240000);
 
 let failed = false;
 const report = [];
@@ -119,10 +150,7 @@ try {
   child = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--hide-scrollbars', '--mute-audio', '--disable-gpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
     `--window-size=${w0},${h0}`, 'about:blank'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
-  child.once('error', error => { launchError = error; });
-  let port = null;
-  for (let i = 0; i < 150 && !port; i++) { await sleep(100); if (launchError) throw launchError; if (child.exitCode !== null) throw new Error('Chrome exited before startup'); try { port = parseInt(fs.readFileSync(portFile, 'utf8'), 10) || null; } catch { /* not yet */ } }
-  if (!port) throw new Error('Chrome did not start');
+  const port = await waitForChromePort(profile, child);
   const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   ws = new WebSocket(ver.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });
@@ -131,7 +159,6 @@ try {
   const send = (method, params = {}, sessionId) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
   closeBrowser = async () => {
     try { await Promise.race([send('Browser.close'), sleep(1500)]); } catch { /* already closed */ }
-    for (let i = 0; i < 30 && child.exitCode === null; i++) await sleep(100);
   };
   const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
   const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -196,8 +223,12 @@ try {
   failed = true;
 } finally {
   clearTimeout(guard);
-  await closeBrowser();
-  cleanup();
+  try { await cleanup(); }
+  catch (error) {
+    console.error('check: profile cleanup:', error.message);
+    process.exitCode = 2;
+    failed = true;
+  }
 }
 
 if (opt('json')) console.log(JSON.stringify(report, null, 1));

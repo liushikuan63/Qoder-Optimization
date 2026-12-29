@@ -12,7 +12,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const HOME = process.env.USERPROFILE || process.env.HOME || os.homedir();
-const SB = path.join(os.tmpdir(), `fail-streak-${Date.now()}`);
+const SB = fs.mkdtempSync(path.join(os.tmpdir(), 'fail-streak-'));
 const STATE = path.join(SB, 'state');
 const INSTALLED = process.argv.includes('--installed');
 let fail = 0, total = 0;
@@ -25,7 +25,10 @@ const check = (label, ok, detail) => {
 const reset = () => { try { fs.rmSync(STATE, { recursive: true, force: true }); } catch (e) {} fs.mkdirSync(STATE, { recursive: true }); };
 // 真实状态目录快照：沙箱自测**绝不允许**写进 ~/.qoder/tmp（写进去就污染真机门禁）。
 // state.json 与 decisions.log 都要盯：allow 类判定只进台账。
-const REAL_DIR = path.join(HOME, '.qoder', 'tmp', 'fail-streak-guard');
+const HOST = 'risky-match-guard.js';
+const client = fs.existsSync(path.join(__dirname, HOST)) ? path.dirname(__dirname)
+  : process.env.QODER_HOME || path.join(HOME, '.qoder');
+const REAL_DIR = path.join(client, 'tmp', 'fail-streak-guard');
 const snapReal = () => {
   const g = (f) => { try { return fs.readFileSync(path.join(REAL_DIR, f), 'utf8'); } catch (e) { return '<absent>'; } };
   return g('state.json') + '@@' + g('decisions.log');
@@ -34,10 +37,19 @@ const REAL_BEFORE = snapReal();
 
 // core 的路径在 **require 时**从 process.env 取值固化：必须先把沙箱 env 设好再 require，
 // 否则直调 core 的 Pre 断言会读真实 ~/.qoder/tmp（实测：污染真实台账 274 字节，绿16 判红）。
-process.env.FAIL_STREAK_STATE_DIR = STATE;
-process.env.FAIL_STREAK_CONFIG = path.join(SB, 'no-such-config.json');
+Object.assign(process.env, {
+  HOME: SB, USERPROFILE: SB, QODER_HOME: path.join(SB, '.qoder'),
+  FAIL_STREAK_STATE_DIR: STATE,
+  FAIL_STREAK_CONFIG: path.join(SB, 'no-such-config.json'),
+  RISKY_MATCH_STATE_DIR: path.join(SB, 'risky-state'),
+  AUTH_LOCK_STATE_DIR: path.join(SB, 'auth-lock'),
+  AUTH_LOCK_CONFIG: path.join(SB, 'auth.json'),
+  ATTEMPT_LOCK_CONFIG: path.join(SB, 'attempt.json'),
+  ATTEMPT_LOCK_STATE_DIR: path.join(SB, 'attempt-lock'),
+  HOOK_CRASH_LOG: path.join(SB, 'crash.log'),
+});
 const POST_SCRIPT = path.join(__dirname, 'fail-streak-guard.js');
-const HOST_PRE = path.join(HOME, '.qoder', 'scripts', 'risky-match-guard.js');
+const HOST_PRE = path.join(client, 'scripts', HOST);
 const core = require('./fail-streak-core.js');
 const SESS = 'fsttest';
 
@@ -45,14 +57,10 @@ const spawn = (script, payload) => {
   const r = spawnSync(process.execPath, [script], {
     input: payload === undefined ? '' : JSON.stringify(payload),
     encoding: 'utf8', timeout: 15000,
-    env: Object.assign({}, process.env, {
-      FAIL_STREAK_STATE_DIR: STATE,
-      FAIL_STREAK_CONFIG: path.join(SB, 'no-such-config.json'),
-      RISKY_MATCH_STATE_DIR: path.join(SB, 'risky-state'),
-    }),
   });
-  let d = {};
-  try { d = JSON.parse(r.stdout || '{}'); } catch (e) {}
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(script + ' exited ' + r.status + ': ' + r.stderr);
+  const d = JSON.parse(r.stdout || '{}');
   return { code: r.status, blocked: d.decision === 'block', reason: d.reason || '', out: r.stdout || '' };
 };
 const bash = (cmd) => ({ tool_name: 'Bash', tool_input: { command: cmd } });
@@ -60,13 +68,7 @@ const post = (cmd, resp) => spawn(POST_SCRIPT, Object.assign({ hook_event_name: 
 // Pre 半边：未安装时直调 core；--installed 时 spawn 真实宿主（测「已不存在的接线」= 假绿）
 const pre = (cmd) => {
   if (INSTALLED) {
-    const r = spawnSync(process.execPath, [HOST_PRE], {
-      input: JSON.stringify(Object.assign({ hook_event_name: 'PreToolUse', session_id: SESS }, bash(cmd))),
-      encoding: 'utf8', timeout: 15000,
-      env: Object.assign({}, process.env, { FAIL_STREAK_STATE_DIR: STATE, FAIL_STREAK_CONFIG: path.join(SB, 'no-such-config.json'), RISKY_MATCH_STATE_DIR: path.join(SB, 'risky-state') }),
-    });
-    let d = {}; try { d = JSON.parse(r.stdout || '{}'); } catch (e) {}
-    return { blocked: d.decision === 'block', reason: d.reason || '' };
+    return spawn(HOST_PRE, Object.assign({ hook_event_name: 'PreToolUse', session_id: SESS }, bash(cmd)));
   }
   const x = core.preCheck(Object.assign({ hook_event_name: 'PreToolUse', session_id: SESS }, bash(cmd)));
   return { blocked: !!(x && x.reason), reason: (x && x.reason) || '' };
@@ -141,13 +143,13 @@ post('curl -sS http://192.0.2.1/api', F1);
 post('ssh root@192.0.2.1 systemctl status agent', F2);
 post('ping -n 2 192.0.2.1', F3);
 const clearOne = (() => {
-  const r = spawnSync(process.execPath, [POST_SCRIPT, '--clear', '192.0.2.1:-'], { encoding: 'utf8', env: Object.assign({}, process.env, { FAIL_STREAK_STATE_DIR: STATE, FAIL_STREAK_CONFIG: path.join(SB, 'no-such-config.json') }) });
+  const r = spawnSync(process.execPath, [POST_SCRIPT, '--clear', '192.0.2.1:-'], { encoding: 'utf8' });
   let d = {}; try { d = JSON.parse(r.stdout || '{}'); } catch (e) {}
   return d;
 })();
 check('绿13 --clear <key> 精确解除后放行', clearOne.cleared === 1 && pre('curl -sS http://192.0.2.1/api').blocked === false);
 check('绿14 --clear ALL 幂等（无条目时 cleared=0）', (() => {
-  const r = spawnSync(process.execPath, [POST_SCRIPT, '--clear', 'ALL'], { encoding: 'utf8', env: Object.assign({}, process.env, { FAIL_STREAK_STATE_DIR: STATE, FAIL_STREAK_CONFIG: path.join(SB, 'no-such-config.json') }) });
+  const r = spawnSync(process.execPath, [POST_SCRIPT, '--clear', 'ALL'], { encoding: 'utf8' });
   let d = {}; try { d = JSON.parse(r.stdout || '{}'); } catch (e) {}
   return d.cleared === 0;
 })());
@@ -156,7 +158,7 @@ check('绿14 --clear ALL 幂等（无条目时 cleared=0）', (() => {
 check('红15 台账非空且含本轮目标', ledger().length > 0 && /192\.0\.2\.1/.test(ledger()));
 
 // —— 7. 沙箱隔离：真实台账跑前跑后逐字节一致 ——
-check('绿16 真实 ~/.qoder/tmp/fail-streak-guard 未被自测污染（逐字节一致）', snapReal() === REAL_BEFORE, 'before=' + REAL_BEFORE.length + ' after=' + snapReal().length);
+check('绿16 客户端真实台账未被自测污染（逐字节一致）', snapReal() === REAL_BEFORE, 'before=' + REAL_BEFORE.length + ' after=' + snapReal().length);
 
 try { fs.rmSync(SB, { recursive: true, force: true }); } catch (e) {}
 // 条数由计数器得出：手写数字会在加了一条断言之后变成"看起来对"的过期口径（这里曾长期写着 16，实际 22）

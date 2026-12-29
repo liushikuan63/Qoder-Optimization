@@ -259,6 +259,17 @@ check('topic slug 长度受控', core.topicFor({ kind: 'k', match: '很长的'.r
 check('缺信号时 topic 兜底 unknown', core.topicFor(null) === 'unknown' && core.topicFor({}) === 'unknown');
 check('topic 不含空白与换行', !/\s/.test(core.topicFor({ kind: 'k', match: '带\n换行 和\t制表' })));
 
+const now = Date.now();
+const collisionNames = core.pendingNames('ab/cd-1234', '0123456789abcdef'.repeat(4));
+check('短名沿用前八位，碰撞名加 16 位摘要', collisionNames.join(' ') === 'pending-ab_cd-12.json pending-ab_cd-12-0123456789abcdef.json');
+const legacyPending = { at: new Date(now).toISOString(), items: [null, {}, { topic: '  ' }, { topic: 'valid' }] };
+check('无 session 的旧建议兼容，空主题丢弃', core.validPending(legacyPending, 's1', now)?.items.length === 1);
+for (const session of ['', null, {}, 's2']) {
+  check('拒绝其他会话或非法 session 的建议', !core.validPending({ ...legacyPending, session }, 's1', now));
+}
+check('过期建议不合并', !core.validPending(legacyPending, 's1', now + 86400001));
+check('未来建议不合并', !core.validPending(legacyPending, 's1', now - 1));
+
 // —— 纯函数边界：核内不做 IO、不改状态、不联网 ——
 check('核不 require 任何模块', !/\brequire\s*\(/.test(SRC));
 check('核不含写文件/进程退出/网络调用', !/writeFileSync|appendFileSync|process\.exit|fetch\(|https?:\/\//.test(SRC));
@@ -311,7 +322,7 @@ check('漂移断言能失败（改一个字就不认）', !scopeBlock.replace('�
 check('门禁 R19 复用核的 EVOLUTION_ASK（不另抄一份）', gateSrc.includes('R19-evolution-suggestion-not-asked') && gateSrc.includes('askedAbout(ctx, evolutionSignal.EVOLUTION_ASK)'));
 const stateDirExpr = "process.env.EVOLUTION_CAPTURE_STATE_DIR || path.join(CLIENT_ROOT, 'tmp', 'evolution-capture')";
 check('采集与门禁的 pending 目录解析口径一致', captureSrc.includes(stateDirExpr) && gateSrc.includes(stateDirExpr));
-check('采集与门禁的 pending 有效期一致（24h）', captureSrc.includes('PENDING_TTL_MS = 24 * 60 * 60 * 1000') && gateSrc.includes('PENDING_TTL_MS = 24 * 60 * 60 * 1000'));
+check('采集使用共享 24h 有效期（含临界点）', captureSrc.includes('signal.validPending(') && core.validPending(legacyPending, 's1', now + 86400000));
 check('采集 hook 自己永不拦截（强制弹窗只由门禁承担）', !/decision\s*:\s*['"]block/.test(captureSrc));
 check('采集与门禁都复用核的插话识别（判据只有一份）',
   captureSrc.includes('signal.queuedUserTextOf(entry)') && gateSrc.includes("require('./evolution-signal-core.js').queuedUserTextOf"));

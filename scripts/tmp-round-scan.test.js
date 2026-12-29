@@ -25,7 +25,7 @@ function check(name, got, want) {
   return ok;
 }
 
-const env = Object.assign({}, process.env, { HOME, USERPROFILE: HOME });
+const env = { ...process.env, HOME, USERPROFILE: HOME, QODER_HOME: path.join(HOME, '.qoder') };
 function scan(extra = []) {
   const out = execFileSync(process.execPath, [SCAN, '--json', ...extra], { encoding: 'utf8', env });
   return JSON.parse(out);

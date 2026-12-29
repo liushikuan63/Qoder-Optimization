@@ -136,7 +136,7 @@ pnpm typecheck && pnpm build
 ## 6. 验收标准
 ```bash
 pnpm typecheck && pnpm test && pnpm build
-node ~/.qoder/scripts/readiness-report-check.cjs "<报告路径>/readiness-report.json" --json
+node "<当前已绑定客户端绝对路径>/scripts/readiness-report-check.cjs" "<报告路径>/readiness-report.json" --json
 ```
 - [ ] UC1–UC3 手动走通
 - [ ] 并发提交：一个 201、一个 409 CONFLICT

@@ -102,7 +102,7 @@ function loadInput(args, json) {
   return { parsed, src };
 }
 
-function validateDrop(input, json) {
+function validateDrop(input) {
   if (!input || typeof input !== 'object') return '输入根必须是对象';
   if (!Array.isArray(input.items) || input.items.length === 0) return 'drop 模型需要非空 items 数组';
   let total = 0;
@@ -116,7 +116,7 @@ function validateDrop(input, json) {
   return null;
 }
 
-function validateEconomy(input, json) {
+function validateEconomy(input) {
   if (!input || typeof input !== 'object') return '输入根必须是对象';
   if (typeof input.start !== 'number' || !isFinite(input.start)) return 'economy 模型需要数值 start（初始余额）';
   if (!Array.isArray(input.sources)) return 'economy 模型需要 sources 数组';
@@ -131,12 +131,12 @@ function validateEconomy(input, json) {
   return null;
 }
 
-function validateDifficulty(input, json) {
+function validateDifficulty(input) {
   if (!input || typeof input !== 'object') return '输入根必须是对象';
   if (!Array.isArray(input.curve) || input.curve.length === 0) return 'difficulty 模型需要非空 curve 数组';
   for (const lv of input.curve) {
-    if (typeof lv.level !== 'number' || !isFinite(lv.level)) return 'curve[].level 必须是数值';
-    if (typeof lv.clearProb !== 'number' || !isFinite(lv.clearProb) || lv.clearProb <= 0 || lv.clearProb >= 1) return `curve[].clearProb 必须 ∈ (0,1)（level=${lv.level}）`;
+    if (!Number.isFinite(lv?.level)) return 'curve[].level 必须是数值';
+    if (typeof lv.clearProb !== 'number' || !isFinite(lv.clearProb) || lv.clearProb <= 0 || lv.clearProb > 1) return `curve[].clearProb 必须 ∈ (0,1]（level=${lv.level}）`;
   }
   return null;
 }
@@ -173,8 +173,9 @@ export function simulateDrop(input, iter, rng) {
     const ev = it.value !== undefined ? observed * it.value : null;
     return {
       id: it.id,
-      expected: round4(expected),
-      observed: round4(observed),
+      // 阈值判定保留原始精度，避免将小偏差舍成 0。
+      expected,
+      observed,
       ci95: [round4(ciLow), round4(ciHigh)],
       within95: ciLow <= expected && expected <= ciHigh,
       ev: ev === null ? null : round4(ev),
@@ -188,22 +189,19 @@ export function simulateEconomy(input, iter, rng) {
   const sinkRate = input.sinks.reduce((s, x) => s + x.perTick, 0);
   const srcVol = Math.sqrt(input.sources.reduce((s, x) => s + (x.vol || 0) ** 2, 0));
   const sinkVol = Math.sqrt(input.sinks.reduce((s, x) => s + (x.vol || 0) ** 2, 0));
-  const balances = new Array(iter + 1);
-  balances[0] = input.start;
+  let balance = input.start;
   let min = input.start;
   let max = input.start;
   for (let t = 1; t <= iter; t++) {
     const inflow = srcRate + (srcVol > 0 ? gaussian(rng) * srcVol : 0);
     const outflow = sinkRate + (sinkVol > 0 ? gaussian(rng) * sinkVol : 0);
-    let b = balances[t - 1] + inflow - outflow;
-    if (b < 0) b = 0; // 货币不为负
-    balances[t] = b;
-    if (b < min) min = b;
-    if (b > max) max = b;
+    balance = Math.max(0, balance + inflow - outflow);
+    if (!Number.isFinite(balance)) throw new Error('economy 余额超出有限数值范围');
+    if (balance < min) min = balance;
+    if (balance > max) max = balance;
   }
-  const final = balances[iter];
-  const slope = iter > 0 ? (final - input.start) / iter : 0; // 每 tick 净变化（回归斜率近似）
-  const sinkCoverage = srcRate > 0 ? round4(sinkRate / srcRate) : (sinkRate > 0 ? Infinity : 1);
+  const slope = iter > 0 ? (balance - input.start) / iter : 0; // 每 tick 净变化（回归斜率近似）
+  const sinkCoverage = srcRate > 0 ? sinkRate / srcRate : (sinkRate > 0 ? Infinity : 1);
   let classification;
   if (sinkCoverage < 0.999) classification = 'inflation'; // 流出 < 流入，货币膨胀
   else if (sinkCoverage > 1.001) classification = 'deflation'; // 流出 > 流入，货币紧缩
@@ -212,11 +210,11 @@ export function simulateEconomy(input, iter, rng) {
     model: 'economy',
     ticks: iter,
     start: input.start,
-    finalBalance: round2(final),
+    finalBalance: round2(balance),
     minBalance: round2(min),
     maxBalance: round2(max),
     netPerTick: round4(srcRate - sinkRate),
-    slopePerTick: round4(slope),
+    slopePerTick: slope,
     sinkCoverage: sinkCoverage === Infinity ? 'inf' : sinkCoverage,
     classification,
     recommendation: classification === 'inflation'
@@ -259,20 +257,23 @@ export function simulateDifficulty(input, iter, rng) {
     players: iter,
     perLevel,
     spikeLevel,
-    spikeDrop: round4(spikeDrop),
+    spikeDrop,
     flag,
     recommendation: flag
-      ? `第 ${spikeLevel} 关留存断崖（单关流失 ${round4(spikeDrop * 100)}%），建议下调该关 clearProb 或前置引导`
+      ? `第 ${spikeLevel} 关留存断崖（单关流失 ${round4(spikeDrop * 100)}%），建议提高该关 clearProb 或前置引导`
       : '难度曲线平滑，无显著断崖',
   };
 }
 
 export function runBalance({ model, input, iter = 10000, seed = DEFAULT_SEED }) {
-  const rng = mulberry32(seed);
-  if (model === 'drop') return simulateDrop(input, iter, rng);
-  if (model === 'economy') return simulateEconomy(input, iter, rng);
-  if (model === 'difficulty') return simulateDifficulty(input, iter, rng);
-  throw new Error(`不支持的模型: ${model}`);
+  if (!SUPPORTED_MODELS.includes(model)) throw new Error(`不支持的模型: ${model}`);
+  if (!Number.isSafeInteger(iter) || iter <= 0) throw new Error('--iter 必须是正整数');
+  if (!Number.isFinite(seed)) throw new Error('--seed 必须是有限数');
+  const validators = { drop: validateDrop, economy: validateEconomy, difficulty: validateDifficulty };
+  const error = validators[model](input);
+  if (error) throw new Error(`输入 schema 校验失败（${model}）：${error}`);
+  const simulate = { drop: simulateDrop, economy: simulateEconomy, difficulty: simulateDifficulty };
+  return simulate[model](input, iter, mulberry32(seed));
 }
 
 function round4(n) { return Math.round(n * 10000) / 10000; }
@@ -294,22 +295,13 @@ async function main() {
   if (!SUPPORTED_MODELS.includes(model)) {
     outputError(`不支持的模型 "${model}"（仅 ${SUPPORTED_MODELS.join('/')}）`, {}, json);
   }
-  if (!Number.isInteger(iter) || iter <= 0) {
-    outputError(`--iter 必须是正整数（收到 ${args.iter}）`, {}, json);
-  }
-  if (!Number.isFinite(seed)) {
-    outputError(`--seed 必须是有限数（收到 ${args.seed}）`, {}, json);
-  }
-
   const { parsed } = loadInput(args, json);
-
-  const validators = { drop: validateDrop, economy: validateEconomy, difficulty: validateDifficulty };
-  const err = validators[model](parsed, json);
-  if (err) {
-    outputError(`输入 schema 校验失败（${model}）：${err}`, { model, schemaHint: HELP.split('输入 schema')[1] ? HELP.split('输入 schema')[1].split('\n\n')[0].trim() : undefined }, json);
+  let report;
+  try {
+    report = runBalance({ model, input: parsed, iter, seed });
+  } catch (error) {
+    outputError(error.message, { model, schemaHint: HELP.split('输入 schema')[1].split('\n\n')[0].trim() }, json);
   }
-
-  const report = runBalance({ model, input: parsed, iter, seed });
   outputSuccess({ tool: 'balance-check', version: VERSION, model, iter, seed, report }, json);
 }
 

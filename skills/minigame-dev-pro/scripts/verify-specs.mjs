@@ -5,35 +5,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import https from 'node:https';
-import http from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from './lib/output-formatter.mjs';
+import { isOfficialSource } from './lib/official-sources.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REGISTRY = path.join(__dirname, '..', 'references', 'data', 'spec-registry.json');
-
-const ALLOWED_HOSTS = [
-  'developers.weixin.qq.com', 'developer.open-douyin.com', 'microapp.bytedance.com',
-  'partner.open-douyin.com', 'www.nppa.gov.cn', 'www.cac.gov.cn', 'www.samr.gov.cn',
-  'mapservice.bnimd.cn', 'q.qq.com', 'open.kuaishou.com', 'opendocs.alipay.com',
-  'smartprogram.baidu.com', 'open.taobao.com', 'quickapp.cn',
-];
 
 function loadRegistry() {
   return JSON.parse(fs.readFileSync(REGISTRY, 'utf8'));
 }
 
-function isAllowed(url) {
-  try {
-    const u = new URL(url);
-    return u.protocol === 'https:' && ALLOWED_HOSTS.includes(u.hostname);
-  } catch {
-    return false;
-  }
-}
-
 function linkLiveness(url) {
   if (!url || url === 'pending-verify') return { url, status: 'pending' };
-  if (!isAllowed(url)) return { url, status: 'blocked-ssrf' };
+  if (!isOfficialSource(url)) return { url, status: 'blocked-ssrf' };
   return new Promise((resolve) => {
     const req = https.get(url, { timeout: 8000, headers: { 'User-Agent': 'Mozilla/5.0' } }, (res) => {
       res.resume();
@@ -44,44 +29,47 @@ function linkLiveness(url) {
   });
 }
 
-function daysSince(dateStr) {
-  const d = new Date(dateStr);
-  if (isNaN(d)) return 99999;
-  return Math.floor((Date.now() - d.getTime()) / 86400000);
-}
-
 function staleness(spec) {
   if (spec.status === 'unknown') return 'unknown';
-  const age = daysSince(spec.lastVerified);
-  const cycle = spec.verifyCycleDays || 90;
-  if (spec.status === 'verified' && age > cycle) return 'stale';
-  return spec.status || 'verified';
+  const verified = new Date(spec.lastVerified);
+  if (spec.status !== 'verified' || !Number.isFinite(verified.getTime())
+    || verified.toISOString().slice(0, 10) !== spec.lastVerified) return 'stale';
+  const cycle = spec.verifyCycleDays ?? 90;
+  if (!Number.isInteger(cycle) || cycle < 1) return 'stale';
+  const age = Math.floor((Date.now() - verified.getTime()) / 86400000);
+  return age < 0 || age > cycle ? 'stale' : 'verified';
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
-  const platArg = argv.includes('--platform') ? argv[argv.indexOf('--platform') + 1] : 'all';
-  const layerArg = argv.includes('--layer') ? argv[argv.indexOf('--layer') + 1] : 'all';
-  const live = argv.includes('--live');
+  const { platform = 'all', layer = 'all', live, json } = parseArgs();
 
   const reg = loadRegistry();
   let specs = reg.specs;
-  if (platArg !== 'all') specs = specs.filter((s) => s.platform === platArg);
-  if (layerArg !== 'all') specs = specs.filter((s) => s.layer === layerArg);
+  if (platform !== 'all') specs = specs.filter((s) => s.platform === platform);
+  if (layer !== 'all') specs = specs.filter((s) => s.layer === layer);
 
   const report = [];
-  let fail = false;
+  let fail = specs.length === 0;
+  if (fail && !json) console.error('没有匹配的注册表条目，请核对平台、层级及官方资料。');
   for (const s of specs) {
     const st = staleness(s);
-    if (st === 'unknown') console.log(`  [warn] ${s.id} status=unknown（诚实标注，未核实，不阻断发布；agent 作答须先 WebSearch 重核）`);
+    if (!json && st === 'unknown') console.log(`  [warn] ${s.id} status=unknown（未核实，不阻断发布；作答须先重核官方资料）`);
     if (st === 'stale' && s.volatility === 'volatile') fail = true;
     let link = 'skip';
-    if (live) link = (await linkLiveness(s.sourceUrl)).status;
-    report.push({ id: s.id, platform: s.platform, layer: s.layer, status: st, link });
-    console.log(`[${s.id}] ${s.platform}/${s.layer} status=${st} link=${link}`);
+    if (live === true) link = (await linkLiveness(s.sourceUrl)).status;
+    const additionalLinks = [];
+    for (const url of s.additionalSourceUrls || []) {
+      additionalLinks.push(live === true ? await linkLiveness(url) : { url, status: 'skip' });
+    }
+    report.push({ id: s.id, platform: s.platform, layer: s.layer, volatility: s.volatility, status: st, link, additionalLinks });
+    if (!json) console.log(`[${s.id}] ${s.platform}/${s.layer} status=${st} link=${link}`);
+    if (!json && live === true) {
+      for (const item of additionalLinks) console.log(`  ${item.status} ${item.url}`);
+    }
   }
-  console.log(`\n总计 ${report.length} 条；fail=${fail}`);
-  process.exit(fail ? 1 : 0);
+  if (json) console.log(JSON.stringify({ ok: !fail, total: report.length, report }));
+  else console.log(`\n总计 ${report.length} 条；fail=${fail}`);
+  process.exitCode = fail ? 1 : 0;
 }
 
 main();

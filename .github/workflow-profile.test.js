@@ -9,6 +9,19 @@ const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const installer = require('../scripts/install-package.cjs');
 const profile = require('../scripts/workflow-profile.cjs');
+
+test('manual hook template matches the installed workflow events, matchers and timeouts', () => {
+  const { hooks } = JSON.parse(fs.readFileSync(path.join(root, 'hooks', 'hooks.example.json'), 'utf8'));
+  const actual = Object.entries(hooks).flatMap(([event, groups]) => groups.flatMap(group =>
+    group.hooks.map(hook => {
+      const script = hook.command.split('/scripts/')[1].split('"')[0];
+      return [event, script, hook.timeout, group.matcher];
+    })));
+  const expected = profile.HOOKS.map(([event, script, timeout, matcher]) => [event, script, timeout, matcher]);
+  expected.push(['UserPromptSubmit', 'rules-reminder.js', 10, undefined]);
+  assert.deepEqual(actual.sort(), expected.sort());
+});
+
 const catalogEntries = JSON.parse(fs.readFileSync(path.join(root, 'catalog.json'), 'utf8')).entries;
 const manifestSkills = JSON.parse(fs.readFileSync(path.join(root, 'skills-manifest.json'), 'utf8')).skills;
 // 落位由 install-package.cjs 的 targetFor 按 tier 决定：core → skills/，library → skills-library/。
@@ -45,7 +58,7 @@ function fixture(t) {
   };
   return { home, client, env, install, hooks, run };
 }
-test('clean complete installation owns 18 exec hooks, deduplicated routable core entries and portable rules', t => {
+test('clean complete installation owns the full set of exec hooks, deduplicated routable core entries and portable rules', t => {
   const f = fixture(t), result = f.install();
   assert.equal(result.ready, true);
   assert.equal(result.receipt.profile, 'complete');
@@ -71,6 +84,48 @@ test('clean complete installation owns 18 exec hooks, deduplicated routable core
   const stop = f.hooks().filter(item => item.event === 'Stop').map(item => JSON.parse(Buffer.from(item.hook.args[1], 'base64url').toString()).script);
   assert.deepEqual(stop, ['evolution-capture.cjs', 'stop-gate.js']);
 });
+test('Windows keeps the same Node command across extension casing, without accepting executable aliases', { skip: process.platform !== 'win32' }, t => {
+  const f = fixture(t);
+  f.install();
+  const file = path.join(f.client, 'settings.json');
+  const settings = JSON.parse(fs.readFileSync(file));
+  const otherCase = process.execPath.replace(/\.exe$/i, ext => ext === '.EXE' ? '.exe' : '.EXE');
+  assert.notEqual(otherCase, process.execPath);
+  assert.equal(fs.realpathSync.native(otherCase), fs.realpathSync.native(process.execPath));
+  for (const groups of Object.values(settings.hooks)) {
+    for (const group of groups) for (const hook of group.hooks) hook.command = otherCase;
+  }
+  const original = Buffer.from(JSON.stringify(settings, null, 2) + '\n');
+  fs.writeFileSync(file, original);
+  for (const node of [otherCase, process.execPath]) {
+    const status = spawnSync(node, [path.join(f.client, 'scripts/workflow-profile.cjs'), f.client], {
+      cwd: f.home, env: f.env, encoding: 'utf8', timeout: 20000, windowsHide: true,
+    });
+    assert.equal(status.status, 0, status.stdout + status.stderr);
+    assert.equal(JSON.parse(status.stdout).status, 'READY');
+  }
+  assert.equal(profile.completeSettings(original, f.client).state, 'KEEP');
+  assert.equal(f.install().ready, true);
+  assert.deepEqual(fs.readFileSync(file), original);
+
+  const alias = path.join(f.home, 'node-alias');
+  fs.symlinkSync(path.dirname(process.execPath), alias, 'junction');
+  const aliasExe = path.join(alias, path.basename(process.execPath));
+  assert.equal(fs.realpathSync.native(aliasExe), fs.realpathSync.native(process.execPath));
+  for (const script of ['rules-reminder.js', 'run-package-hook.cjs']) {
+    const moved = structuredClone(settings);
+    const hook = moved.hooks.UserPromptSubmit.flatMap(group => group.hooks).find(item => item.args[0].endsWith(script));
+    hook.command = aliasExe;
+    fs.writeFileSync(file, JSON.stringify(moved));
+    assert.equal(profile.health(f.client).status, 'INCOMPLETE');
+    if (script === 'rules-reminder.js') {
+      assert.throws(() => installer.settingsFor(fs.readFileSync(file), hook.args[0]), /接线冲突/);
+    } else {
+      assert.throws(() => profile.completeSettings(fs.readFileSync(file), f.client), /接线冲突/);
+    }
+  }
+});
+
 test('clean complete installation supplies bounded clarify/grill policy and usable kickoff fields', t => {
   const f = fixture(t), result = f.install();
   assert.equal(result.ready, true);
@@ -84,6 +139,10 @@ test('clean complete installation supplies bounded clarify/grill policy and usab
     .replace('node <CLIENT_ROOT>/scripts/ambiguity-core.cjs', 'node "<CLIENT_ROOT>/scripts/ambiguity-core.cjs"')
     .replace('node <CLIENT_ROOT>/scripts/clarify-contract.test.js', 'node "<CLIENT_ROOT>/scripts/clarify-contract.test.js"');
   assert.ok(text.includes(expected), 'installed policy must include the complete public policy and behavior cases');
+  for (const phrase of ['仅在本轮注入开工确认卡时', 'askTool=false', '纯问答、只读审阅', '高置信仅要求复核']) {
+    assert.ok(text.includes(phrase), 'missing scope in installed policy: ' + phrase);
+  }
+  assert.doesNotMatch(text, /高置信按 C 档处理|除简单纯问答外，确认后仍要按开工确认卡/);
   assert.ok(text.includes('<CLIENT_ROOT>') && text.includes('本规则文件所属客户端'));
   assert.equal(text.includes('~/.qoder/'), false, 'installed policy must not execute another client script');
   assert.match(text, /^## 开工确认卡字段（kickoff compose\/record）$/m);
@@ -336,6 +395,76 @@ test('native argv hooks upgrade once without duplicates and keep private metadat
   const bytes = fs.readFileSync(file);
   assert.equal(f.install().ready, true);
   assert.ok(fs.readFileSync(file).equals(bytes));
+});
+
+test('completeSettings upgrades dedicated MCP cursor guards without broadening local hooks', t => {
+  const f = fixture(t);
+  const guard = path.join(f.client, 'scripts', 'cua-cursor-guard.js');
+  fs.mkdirSync(path.dirname(guard), { recursive: true });
+  fs.writeFileSync(guard, '');
+  for (const event of ['PreToolUse', 'PostToolUse']) {
+    for (const matcher of ['mcp_call|mcp__cua[_-]?driver__.*|^Bash$', 'mcp_call|mcp__cua[_-]?(?:driver|computer[_-]?use)__.*|^Bash$']) {
+      const group = { matcher, hooks: [{ type: 'command', command: '"' + process.execPath + '" "' + guard + '"', timeout: 10 }] };
+      const upgrade = () => profile.completeSettings(Buffer.from(JSON.stringify({ hooks: { [event]: [group] } })), f.client);
+      const result = upgrade();
+      const upgraded = JSON.parse(result.bytes).hooks[event][0];
+      assert.equal(upgraded.matcher, undefined);
+      assert.equal(upgraded.hooks.length, 1);
+      assert.ok(upgraded.hooks[0].args[0].endsWith('run-package-hook.cjs'));
+      group.hooks.push({ type: 'command', command: 'private' });
+      assert.throws(upgrade, /完整工作流 hook 冲突/);
+      group.hooks.pop();
+      group.matcher += '|private';
+      assert.throws(upgrade, /完整工作流 hook 冲突/);
+    }
+  }
+});
+
+test('completeSettings migrates only exclusive historical matchers for memory writes and reads', t => {
+  const f = fixture(t); f.install();
+  const baseline = fs.readFileSync(path.join(f.client, 'settings.json'));
+  const find = (settings, event, script) => settings.hooks[event].find(item => item.hooks.some(hook => {
+    if (!Array.isArray(hook.args) || hook.args[0] !== path.join(f.client, 'scripts/run-package-hook.cjs')) return false;
+    return JSON.parse(Buffer.from(hook.args[1], 'base64url')).script === script;
+  }));
+  const cases = [
+    ['PreToolUse', 'memory-risk-guard.js', [
+      '^(Write|Edit|MultiEdit)$',
+      '^(Write|Edit|MultiEdit|Bash)$',
+      '^(Write|Edit|MultiEdit|Bash|(mcp__qoder-memory__)?UpdateMemory)$',
+    ],
+      ['Write', 'Edit', 'MultiEdit', 'Bash', 'UpdateMemory', 'mcp__qoder-memory__UpdateMemory', 'mcp__other__UpdateMemory'], ['GetMemory', 'SearchMemory', 'OtherUpdateMemory']],
+    ['PostToolUse', 'context-risk-guard.js', [
+      '^Bash$|^Read$|^Agent$|^Task$|mcp_call',
+      '^Bash$|^Read$|^Agent$|^Task$|mcp_call|^(mcp__qoder-memory__)?(GetMemory|SearchMemory)$',
+    ],
+      ['Bash', 'Read', 'Agent', 'Task', 'mcp_call', 'GetMemory', 'SearchMemory', 'mcp__qoder-memory__GetMemory', 'mcp__qoder-memory__SearchMemory', 'mcp__other__GetMemory'], ['UpdateMemory', 'SearchMemoryPreview', 'OtherGetMemory']],
+  ];
+  for (const [event, script, oldMatchers, positives, negatives] of cases) {
+    for (const old of oldMatchers) {
+      const settings = JSON.parse(baseline);
+      const group = find(settings, event, script);
+      group.matcher = old;
+      group.localNote = 'PRESERVE_GROUP';
+      group.hooks[0].localNote = 'PRESERVE_HOOK';
+      const upgraded = profile.completeSettings(Buffer.from(JSON.stringify(settings)), f.client);
+      const migrated = find(JSON.parse(upgraded.bytes), event, script);
+      assert.equal(upgraded.state, 'UPDATE');
+      assert.equal(migrated.localNote, 'PRESERVE_GROUP');
+      assert.equal(migrated.hooks[0].localNote, 'PRESERVE_HOOK');
+      const regex = new RegExp(migrated.matcher);
+      for (const name of positives) assert.ok(regex.test(name), name);
+      for (const name of negatives) assert.equal(regex.test(name), false, name);
+      assert.equal(profile.completeSettings(upgraded.bytes, f.client).state, 'KEEP');
+
+      group.hooks.push({ type: 'command', command: 'PRIVATE_EXTRA', timeout: 30 });
+      assert.throws(() => profile.completeSettings(Buffer.from(JSON.stringify(settings)), f.client), /完整工作流 hook 冲突/);
+      group.hooks.pop();
+      group.matcher = old + '|^LOCAL_ONLY$';
+      assert.throws(() => profile.completeSettings(Buffer.from(JSON.stringify(settings)), f.client), /完整工作流 hook 冲突/);
+    }
+  }
+  assert.ok(fs.readFileSync(path.join(f.client, 'settings.json')).equals(baseline));
 });
 
 test('native argv hook conflicts refuse before publication and preserve settings bytes', async t => {

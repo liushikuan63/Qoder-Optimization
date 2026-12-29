@@ -21,6 +21,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { detectProject } from './lib/project-detector.mjs';
 import { auditBudget, loadPlatforms } from './build.mjs';
+import { includesIap } from './iap-eligibility.mjs';
 import { collectEvidence, classifyCompleteness } from './playtest-evidence.mjs';
 import { outputSuccess, outputError, parseArgs, printHelp } from './lib/output-formatter.mjs';
 
@@ -39,6 +40,7 @@ const HELP = `小游戏门控泳道编排器
 可选:
   --scale <light|full|auto>   门控规模，默认 auto（按风险路由：含 IAP / 多平台 → full，否则 light）
   --out <dir>                 报告输出目录，默认 <项目>/production
+  --virtual-payment           已确认开通抖音虚拟支付，按扩容预算检查分包
   --json                      输出 JSON 结构化结果
   --help                      显示本帮助
 
@@ -60,7 +62,7 @@ function resolveScale(scaleArg, absProject, detection) {
   const state = readProjectState(absProject);
   const monet = (state && state.monetization) || (detection.info && detection.info.monetization) || '';
   const plats = (state && Array.isArray(state.platforms)) ? state.platforms : [];
-  if (String(monet).includes('iap') || plats.length >= 2) return 'full';
+  if (includesIap(monet) || plats.length >= 2) return 'full';
   return 'light';
 }
 
@@ -117,13 +119,13 @@ const LAUNCH_TEMPLATE = `# 上线人工清单（模板）
 - [ ] 填写版本号与版本描述
 
 ## 提审 / 资质
-- [ ] 类目与资质齐全（软著 / 版号按平台与变现模式矩阵）
-- [ ] 个人主体确认不具备的资质（如流量主 / 企业支付）已规避
+- [ ] 核对类目、软著或授权材料、出版审批、版号及运营资质
+- [ ] 按平台开通条件及当前账号后台核对主体、流量主和支付权限
 
 ## 合规复核
 - [ ] 实名注册 + 防沉迷时长/充值限额（8 岁以下禁付）
 - [ ] 内容安全（无违规词 / 无未授权 IP / 地图合规）
-- [ ] 支付合规（iOS 虚拟支付仅 Android；内购按平台规则）
+- [ ] 支付合规（微信 iOS 核对签约状态，未开通时隐藏充值和商城等入口，禁止引导外部支付）
 
 ## 灰度 / 全量
 - [ ] 先灰度小流量，观察留存 / 崩溃率，再全量
@@ -206,7 +208,7 @@ async function main() {
     if (!pmeta || !pmeta.packageLimitMB || typeof pmeta.packageLimitMB !== 'object') {
       budgetOk = false;
     } else {
-      budgetReport = auditBudget(absProject, detection, pmeta.packageLimitMB, platform);
+      budgetReport = auditBudget(absProject, detection, pmeta.packageLimitMB, platform, args['virtual-payment']);
       budgetOk = budgetReport.status === 'ok';
     }
   }

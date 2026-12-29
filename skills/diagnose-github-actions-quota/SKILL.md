@@ -1,6 +1,6 @@
 ---
 name: diagnose-github-actions-quota
-description: GitHub Actions 无job、零步骤、日志缺失、runner排队或账户限制疑点的只读取证。按实际run、attempt、job、step、annotations与可比成功运行区分原因；短时失败或404不直接判配额。成本优化另用audit-ci-cost-levers。
+description: GitHub Actions 无job、零步骤、日志缺失、runner排队或账户限制疑点的只读取证。按实际run、attempt、job、step、annotations与可比成功运行区分原因；短时失败或404不直接判配额。触发词：GitHub Actions无job、Actions日志404、runner排队、Actions付款限制、GitHub Actions预算注释。成本优化另用audit-ci-cost-levers。
 argument-hint: "<owner>/<repo> [run-id]"
 ---
 
@@ -10,14 +10,17 @@ argument-hint: "<owner>/<repo> [run-id]"
 
 ## 1. 固定目标与当前运行
 
-读取本仓workflow和入口脚本，记录仓库、run id、attempt、head SHA、事件、runner类型与观察时间。CLI可用以下只读入口：
+读取本仓workflow和入口脚本，记录仓库、run id、attempt、head SHA、事件、runner类型与观察时间。先从 run 对象读取 `run_attempt`，固定为本次调查的 attempt。随后将同一个 attempt 用于 run、jobs 和 annotations，避免 rerun 后把新 jobs 与旧失败证据拼在一起。CLI/API 可用以下只读入口：
 
 ```text
-gh run view <run-id> --repo <owner/repo> --json databaseId,headSha,status,conclusion,jobs,url
-gh api repos/<owner>/<repo>/actions/runs/<run-id>/jobs
+gh api repos/<owner>/<repo>/actions/runs/<run-id> --jq '{id,run_attempt,head_sha,status,conclusion,event}'
+gh run view <run-id> --repo <owner/repo> --attempt <attempt-number> --json attempt,headSha,status,conclusion,url
+gh api repos/<owner>/<repo>/actions/runs/<run-id>/attempts/<attempt-number>
+gh api "repos/<owner>/<repo>/actions/runs/<run-id>/attempts/<attempt-number>/jobs?per_page=100" --paginate --jq '.jobs[] | {id,run_attempt,check_run_url,name,status,conclusion}'
+gh api "repos/<owner>/<repo>/check-runs/<check-run-id>/annotations?per_page=100" --paginate
 ```
 
-大型结果按需要分页、筛字段，避免全量日志灌入上下文。认证或接口失败只说明取证通道未就绪，不能当成“没有job”或账户额度结论。
+`--attempt` 和 REST attempt 路径中的数字都取自 `run_attempt`。attempt jobs 命令必须带 `--paginate`，否则超过 100 个 job 时只会漏看后续页。逐项从该 attempt 的 `check_run_url` 末尾提取 check-run id，再查询对应 annotations。annotations 命令同样带 `--paginate`，结果按需筛选字段。Fine-grained token 读取 attempt/jobs 需要 Actions `read` 权限，annotations 需要 Checks `read` 权限。不要从另一次 run view、默认 latest jobs 路径或其他 attempt 复用 check-run id。认证或接口失败只说明取证通道未就绪，不能当成“没有job”或账户额度结论。
 
 ## 2. 从实际步骤定性
 
@@ -29,7 +32,7 @@ gh api repos/<owner>/<repo>/actions/runs/<run-id>/jobs
 | 无job、零step、很短时长或日志404 | 仅是线索；还可能是权限、取消、日志保留期、接口/ID错误或账户限制 |
 | annotations明确说明付款/预算限制 | 可确认该次运行的限制证据；不足以区分全部账单原因或推算剩余额度 |
 
-job id、run id与check-run id不是可以互换的恒定编号。使用API返回的`check_run_url`或已核验的check-run对象，再请求其annotations。若字段缺失或权限不足，记录PREREQ/未验证，不猜ID或以404作否定。
+job id、run id与check-run id不是可以互换的恒定编号。annotations 必须从已固定 attempt 的 jobs 响应 `check_run_url` 取得 check-run id 后再请求。若字段缺失或权限不足，记录PREREQ/未验证，不猜ID或以404作否定。
 
 ## 3. 对照与证据缺口
 
@@ -47,4 +50,4 @@ job id、run id与check-run id不是可以互换的恒定编号。使用API返�
 
 根据Codex个人github-ci-evidence的证据方法重新整理，纠正旧技能的零step/404即配额、job/check-run等值和固定费用断言；未移植账户状态或旧辅助脚本。
 
-官方资料：[workflow jobs REST](https://docs.github.com/en/rest/actions/workflow-jobs)、[GitHub Actions计费](https://docs.github.com/en/billing/concepts/product-billing/github-actions)。
+官方资料：[workflow run attempt REST](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt)、[attempt jobs REST](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)、[check-run annotations REST](https://docs.github.com/en/rest/checks/runs#list-check-run-annotations)、[workflow permissions](https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#permissions)、[GitHub Actions计费](https://docs.github.com/en/billing/concepts/product-billing/github-actions)。

@@ -4,10 +4,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { readCatalog, localPresence } = require('./pkg-catalog.cjs');
+const { readCatalog, packageEdition, RULES_INSTALLERS, packagePreviewCommand, formatRulesPackagePrompt, localPresence } = require('./pkg-catalog.cjs');
 const { collectSkills } = require('./build-skills-index.cjs');
 const { clientRoot: resolveClientRoot } = require('./client-root.js');
 const { isReadOnlyRequest } = require('./kickoff-core.cjs');
+const { declinesEvolution } = require('./evolution-signal-core.js');
 
 const ACTIONS = ['UPDATE', 'REVIEW_UPDATE', 'ASK_INSTALL', 'ASK_USE', 'AUTO_USE', 'AUTO_LOAD', 'KEEP', 'SKIP'];
 // 使用类动作先占位，维护类（更新/审查差异）只在名额有余时补充，不能把任务建议挤掉。
@@ -29,12 +30,22 @@ const ROUTES = {
   'verify-before-claim': [['验证'], ['验收'], ['回归'], ['测试'], ['verify'], ['test']],
   'verify-ui-in-browser': [['浏览器'], ['页面'], ['界面'], ['playwright'], ['browser'], ['ui'], ['审美'], ['美观'], ['样式'], ['视觉'], ['表格布局'], ['按钮换行'], ['表头换行'], ['列对齐'], ['固定列'], ['操作列']],
   'ship-clean-pr': [['提交'], ['推送'], ['pull request'], ['pr'], ['commit']],
-  'continuation-state-audit': [['接续'], ['继续任务'], ['恢复进度'], ['压缩'], ['continuation'], ['上次', '做完'], ['上次', '完成'], ['交付', '复核']],
+  'continuation-state-audit': [['接续'], ['继续任务'], ['恢复进度'], ['压缩'], ['continuation'], ['上次', '做完'], ['上次', '完成'], ['交付', '复核'], ['原本会话', '继续'], ['原本会话', '恢复任务'], ['恢复原会话']],
   'concurrent-edit-attribution-check': [['同一文件'], ['多人编辑'], ['并发编辑'], ['并行会话'], ['共享工作区'], ['concurrent']],
+  'benign-request-triage': [['敏感词', '误拒'], ['误拒', '分诊'], ['过度拒答'], ['拒答原因'], ['内容审查', '误判'], ['拒绝', '按语境判断'], ['拒绝', '安全完成'], ['拒答', '安全完成'], ['安全边界', '误判'], ['invalid prompt', 'usage policy'], ['prompt was flagged', 'usage policy'], ['平台策略', '拦截'], ['平台', '提示词', '拦截'], ['刚刚', '该问题', '新增能力', '未生效', '缺陷']],
+  'desktop-update-push-triage': [['electron-updater'], ['NSIS', '更新失败'], ['junction', '更新缓存'], ['自动更新', '下载失败']],
+  'diagnose-windows-webview2-blank-window': [['WebView2', '白屏'], ['WebView2', '卡登录'], ['EBWebView', '诊断']],
+  'diagnose-github-actions-quota': [['GitHub Actions', '没有', 'job'], ['Actions', '无', 'job'], ['Actions', '日志', '404'], ['runner', '排队'], ['Actions', '付款限制']],
+  'static-asset-breakage-triage': [['图片', '不显示'], ['图片', '没有', '显示'], ['附件', '打不开'], ['静态资源', '断链'], ['静态资源', '假200'], ['Network', '没有', '404']],
+  'electron-app-stuck-spinner-triage': [['Electron', '一直转圈'], ['Electron', '持续转圈'], ['手柄', '配置同步'], ['接收器', '配置同步'], ['托盘图标', '不显示']],
+  'hid-device-protocol-probe': [['HID', '探针'], ['HID', '协议'], ['HID', '收发'], ['手柄', 'HID'], ['接收器', 'HID']],
+  'realtime-channel-delivery-triage': [['WebSocket', '101', '业务消息'], ['WebSocket', '无数据'], ['WS', '收不到消息'], ['MQ', '触发链'], ['MQ', '回执注入'], ['推送链路', '断裂']],
+  'spa-loading-hang-triage': [['SPA', '转圈'], ['SPA', '白屏'], ['单页应用', '白屏'], ['chunk', '加载失败'], ['分包', '404'], ['请求', '悬挂'], ['203', '误跳登录']],
+  'repair-contract': [['修复分诊'], ['症状', '根因'], ['根因链'], ['根因', '方案'], ['修复范围'], ['范围契约'], ['止血', '方案'], ['止血', '根因'], ['最小修复'], ['最小充分修复'], ['重构评估'], ['补丁热点'], ['补丁', '重构'], ['修复契约'], ['修复验收'], ['repair contract'], ['能力', '未生效'], ['新增能力', '缺陷']],
   'parallel-orchestration': [['并行'], ['多 agent'], ['多agent'], ['parallel'], ['worktree'], ['多模块'], ['多个模块'], ['跨模块'], ['多文件'], ['多个文件'], ['任务拆分'], ['模块拆分'], ['独立模块'], ['依赖图'], ['拆分', '模块'], ['同时', '处理'], ['同时', '做'], ['一起', '做'], ['分工'], ['并发'], ['子代理'], ['subagent'], ['前后端'], ['全项目'], ['整个项目'], ['全仓'], ['全仓库'], ['多个项目'], ['多项目'], ['多个版本'], ['多版本'], ['多个代码库'], ['多代码库'], ['多个服务'], ['多服务'], ['跨服务'], ['多个端'], ['多端'], ['三端'], ['多套'], ['三套'], ['审查', '项目'], ['审阅', '项目'], ['分析', '项目'], ['介绍', '项目'], ['评估', '项目'], ['梳理', '项目'], ['整体', '分析'], ['整体', '审查'], ['项目', '架构'], ['审查', '完整版'], ['审查', 'lite'], ['完整版', 'lite'], ['完整版', 'svn'], ['全部代码']],
   'vibecoding-doc': [['需求文档'], ['任务文档'], ['开发方案'], ['spec'], ['实现功能'], ['开发功能'], ['实现', '功能'], ['开发', '功能'], ['vibecoding'], ['vibe coding']],
   'goal-driven-execution': [['目标模式'], ['goal mode'], ['长任务'], ['多步骤'], ['完成判据'], ['持续推进'], ['盯到完成'], ['直到完成']],
-  'self-evolution': [['记住'], ['长期偏好'], ['经验沉淀'], ['自进化']],
+  'self-evolution': [['记住'], ['长期偏好'], ['经验沉淀'], ['自进化'], ['同题对照复盘']],
   'clarify': [['指令不清'], ['需求不清'], ['意图不清'], ['表述不清'], ['需求含糊'], ['表述含糊'], ['提示词纠正'], ['纠正提示词'], ['澄清需求'], ['澄清'], ['说不清'], ['帮我理一下'], ['clarify']],
   'skills-router': [['技能'], ['skill'], ['能力目录']],
   'office-docs': [['word'], ['excel'], ['ppt'], ['docx'], ['xlsx'], ['表格'], ['文档排版']],
@@ -58,7 +69,6 @@ const ROUTES = {
   'architecture-designer': [['架构']],
   'local-performance-evidence': [['性能优化'], ['性能', '基线']],
   'share-package-release': [['分享包', '发布'], ['release', 'package']],
-  'repair-contract': [['修复分诊'], ['症状', '根因'], ['最小修复'], ['最小充分修复'], ['止血', '根因'], ['止血方案'], ['修复范围'], ['范围契约'], ['修复验收'], ['重构评估'], ['补丁热点'], ['补丁', '重构']],
 };
 // 触发词里的泛化动词/名词不能单独把任何技能拉进建议：领域词（技能名、专有名词）才成立。
 // 精确路由 ROUTES 仍可用这些词，因为路由是人工逐技能维护的，不跨领域漂移。
@@ -101,7 +111,9 @@ function loadPreferences(client, supplied) {
 }
 
 function intentFor(prompt, entry) {
-  const names = [entry.id, entry.name];
+  if (entry.id === 'skill:self-evolution' && declinesEvolution(prompt)) return 'decline';
+  const aliases = Array.isArray(entry.aliases) ? entry.aliases.filter(alias => typeof alias === 'string' && alias.length > 0 && alias.length <= 128) : [];
+  const names = [...new Set([entry.id, entry.name, ...aliases])];
   let intent = null;
   const clauses = String(prompt).replace(/```[\s\S]*?```/g, '').split(/[。！!；;\n，,]/);
   for (const clause of clauses) for (const name of names) {
@@ -121,11 +133,16 @@ function intentFor(prompt, entry) {
 
 function taskRouteText(prompt) {
   return String(prompt).replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ')
+    .replace(/(?:不要|无需|不用|别|不必|不需要|勿)\s*(?:做|进行|启动|使用|用|启用|运行|执行)?\s*同题对照复盘/g, ' ')
     .replace(/“[^”\n]*”|‘[^’\n]*’|「[^」\n]*」|『[^』\n]*』/g, ' ').replace(/"[^"\n]*"|'[^'\n]*'/g, ' ');
 }
 function discussionOnly(prompt) {
   const value = prompt.trim();
-  if (/^(?:请\s*)?(?:解释|介绍|什么是|如何|怎么|请问)|^(?:what|how|explain|describe|is|are|was|were|has|have)\b/i.test(value)) return true;
+  const explanatoryStart = /^(?:请\s*)?(?:解释|介绍|什么是)|^(?:explain|describe|is|are|was|were|has|have)\b/i.test(value);
+  const questionStart = /^(?:请\s*)?(?:如何|怎么|请问)|^how\b/i.test(value);
+  const diagnosticAction = /(?:诊断|排查|修复|定位|核实|检查|分析|解决|查原因|找原因|debug|diagnos(?:e|is)|troubleshoot|investigate|fix|repair)/i.test(value);
+  if (explanatoryStart) return !diagnosticAction;
+  if (questionStart) return !diagnosticAction;
   if (/(?:是什么|什么意思|是否合适|是否应该|是否已经|是否已安装|安装了?吗|启用了?吗|怎么样)[？?\s]*$/.test(value)) return true;
   // 权衡/求解释型但没有任何执行动作时才静默；"要不要……帮我接一下"仍是执行请求。
   const weighing = /(?:要不要|该不该|是否应该|值不值得|先讲|先介绍|讲一下|说说|原理|区别|优缺点|利弊|在考虑|考虑用)/;
@@ -166,7 +183,7 @@ function localSkillDescription(entry, clientDir, bindings) {
 function descriptionTriggerScore(entry, prompt, clientDir, bindings) {
   const local = entry.category === 'command' ? commandDescription(entry, clientDir, bindings)
     : entry.category === 'skill' ? localSkillDescription(entry, clientDir, bindings) : '';
-  const words = new Set([...triggerWords(entry.description), ...triggerWords(local)]);
+  const words = triggerWordsForEntry(entry, entry.description, local);
   let strong = false;
   for (const word of words) {
     if (!termMatches(prompt, word) || GENERIC_TRIGGER_WORDS.has(text(word).trim())) continue;
@@ -177,7 +194,8 @@ function descriptionTriggerScore(entry, prompt, clientDir, bindings) {
 }
 
 function routeScore(entry, prompt, clientDir, bindings) {
-  if (termMatches(prompt, entry.id) || termMatches(prompt, entry.name)) return 100;
+  const aliases = Array.isArray(entry.aliases) ? entry.aliases.filter(alias => typeof alias === 'string' && alias.length > 0 && alias.length <= 128) : [];
+  if ([entry.id, entry.name, ...aliases].some(name => termMatches(prompt, name))) return 100;
   let score = descriptionTriggerScore(entry, prompt, clientDir, bindings);
   for (const words of ROUTES[entry.name] || []) if (words.every(word => termMatches(prompt, word))) score = Math.max(score, 40 + words.length * 5 + words.reduce((sum, word) => sum + word.length, 0));
   return score;
@@ -189,7 +207,7 @@ function localSkillEntries(clientDir, catalog, bindings) {
   const catalogNames = new Set(catalog.entries.map(entry => String(entry.name).toLowerCase()));
   const seen = new Set();
   return entries.filter(entry => {
-    if (!entry || typeof entry.name !== 'string' || entry.tier !== 'library') return false;
+    if (!entry || typeof entry.name !== 'string' || !['library', 'plugin'].includes(entry.tier)) return false;
     if (catalogNames.has(entry.name.toLowerCase())) return false;
     if (typeof entry.path !== 'string' || !ordinaryWithin(clientDir, entry.path, false, bindings)) return false;
     const key = entry.name.toLowerCase();
@@ -226,12 +244,20 @@ function triggerWords(description) {
   return match[1].split(/[、,，/|]+/).map(word => word.trim()).filter(word => word.length >= 2 && word.length <= 20);
 }
 
+function triggerWordsForEntry(entry, ...descriptions) {
+  const words = new Set(descriptions.flatMap(triggerWords));
+  // Older installed copies may still expose this generic phrase in frontmatter.
+  // Keep it useful only when paired with an explicit refusal in ROUTES above.
+  if (entry.name === 'benign-request-triage') words.delete('安全完成');
+  return words;
+}
+
 function localSkillScore(entry, prompt) {
   let score = 0;
   const first = String(entry.name).split('-')[0];
   if (first.length >= 4 && termMatches(prompt, first)) score = 100;
   for (const words of ROUTES[entry.name] || []) if (words.every(word => termMatches(prompt, word))) score = Math.max(score, 40 + words.length * 5 + words.reduce((sum, word) => sum + word.length, 0));
-  for (const word of triggerWords(entry.description)) {
+  for (const word of triggerWordsForEntry(entry, entry.description)) {
     if (!termMatches(prompt, word) || GENERIC_TRIGGER_WORDS.has(text(word).trim())) continue;
     score = Math.max(score, 20);
   }
@@ -311,11 +337,14 @@ function planCapabilities(options = {}) {
   const file = hasCatalog ? path.resolve(catalogFile) : null;
   const root = file ? path.dirname(file) : '';
   const catalog = hasCatalog ? readCatalog(file) : { schema: 1, entries: [] };
+  const edition = hasCatalog ? packageEdition(root, catalog) : 'source';
   if (new Set(catalog.entries.map(entry => entry.id)).size !== catalog.entries.length) fail('INVALID_CATALOG', 'duplicate catalog capability IDs');
   const prefs = loadPreferences(clientDir, options.preferences), previous = previousCatalog(clientDir, options.previousCatalogFile);
   const routeText = taskRouteText(prompt), discussion = discussionOnly(routeText);
+  const providers = phase === 'task' ? require('./build-skills-index.cjs').pluginEntries(clientDir) : null;
   const planned = [];
   if (hasCatalog) catalog.entries.forEach((entry, index) => {
+    if (edition === 'rules' && RULES_INSTALLERS.includes(entry.id)) return;
     const intent = intentFor(prompt, entry), requested = intent === 'use' || intent === 'install';
     const score = phase === 'task' ? routeScore(entry, routeText, clientDir, options.bindings) : 0;
     if (phase === 'task' && !score && !requested) return;
@@ -323,7 +352,7 @@ function planCapabilities(options = {}) {
     const preferred = prefs.preferredIds.includes(text(entry.id)) || prefs.preferredKeywords.some(keyword => termMatches(metadata, keyword));
     const excluded = prefs.excludedIds.includes(text(entry.id)) || prefs.excludedKeywords.some(keyword => termMatches(metadata, keyword));
     const generic = entry.tier === 'core' || entry.install?.tier === 'core' || GENERIC.has(entry.id);
-    const presence = localPresence(entry, root, clientDir, options.bindings), installedPaths = presence.installedPaths || [];
+    const presence = localPresence(entry, root, clientDir, options.bindings, providers), installedPaths = presence.installedPaths || [];
     const installedPath = installedPaths[0] || null;
     const output = {
       id: entry.id, name: entry.name, category: entry.category, action: 'SKIP', reason: 'NOT_APPLICABLE',
@@ -354,6 +383,11 @@ function planCapabilities(options = {}) {
       else decide('KEEP', 'ALREADY_CURRENT');
     } else if (presence.present === false && (generic || preferred || requested)) decide('ASK_INSTALL', requested ? 'CURRENT_EXPLICIT_REQUEST' : preferred ? 'PREFERRED_MISSING_CAPABILITY' : 'GENERIC_MISSING_CAPABILITY');
     else decide('SKIP', presence.present === false ? 'SPECIALIZED_NOT_PREFERRED' : 'LOCAL_STATE_UNVERIFIED');
+    if (edition === 'rules' && ['ASK_INSTALL', 'UPDATE', 'REVIEW_UPDATE'].includes(output.action)) output.packageOnly = true;
+    if (presence.plugin) output.plugin = presence.plugin;
+    if (phase === 'install' && presence.present && options.handoff?.has(entry.id) && !output.baseline.verified) {
+      output.baseline = baselineFor(entry, installedPaths, previous, clientDir, options.bindings);
+    }
     output.requiresConfirmation = ['ASK_INSTALL', 'ASK_USE', 'REVIEW_UPDATE'].includes(output.action) || (phase === 'task' && output.action === 'UPDATE');
     planned.push({ output, score: score + (requested ? 1000 : 0) + (preferred ? 3 : 0), index });
   });
@@ -418,7 +452,29 @@ function planCapabilities(options = {}) {
   if (phase === 'task') planned.sort((a, b) => (a.output.action === 'SKIP') - (b.output.action === 'SKIP')
     || ACTION_RANK[b.output.action] - ACTION_RANK[a.output.action] || b.score - a.score || a.index - b.index);
   const items = (phase === 'task' ? planned.slice(0, 3) : planned).map(item => item.output);
-  return { schema: 1, items, summary: { phase, reason: hasCatalog ? 'OK' : 'LOCAL_DISCOVERY_ONLY', total: items.length, considered: catalog.entries.length, omitted: planned.length - items.length, counts: Object.fromEntries(ACTIONS.map(action => [action, items.filter(item => item.action === action).length])), requiresConfirmation: items.filter(item => item.requiresConfirmation).length } };
+  const summary = {
+    phase, reason: hasCatalog ? 'OK' : 'LOCAL_DISCOVERY_ONLY', edition,
+    packagePreview: edition === 'rules' ? packagePreviewCommand(file, clientDir) : '',
+    total: items.length, considered: catalog.entries.length, omitted: planned.length - items.length,
+    counts: Object.fromEntries(ACTIONS.map(action => [action, items.filter(item => item.action === action).length])),
+    requiresConfirmation: items.filter(item => item.requiresConfirmation).length,
+  };
+  // Package maintenance is one decision, independent of the three task suggestions.
+  if (edition === 'rules') {
+    const maintenance = planned.filter(item => item.output.packageOnly);
+    if (maintenance.length) {
+      const install = maintenance.filter(item => item.output.action === 'ASK_INSTALL').length;
+      const update = maintenance.length - install;
+      const action = update ? 'ASK_UPDATE' : 'ASK_INSTALL_OR_UPDATE';
+      const names = maintenance.slice(0, 3).map(({ output }) => output.name.replace(/[\x00-\x1f`]/g, ' ').trim().slice(0, 100));
+      const matched = '本次匹配 ' + names.join('、') + (maintenance.length > names.length ? ' 等' : '');
+      const counts = '（缺失 ' + install + ' 条，更新或差异待核对 ' + update + ' 条）。';
+      const prompt = matched + counts + '\n' + formatRulesPackagePrompt(file, clientDir, action);
+      summary.packageMaintenance = { install, update, action, prompt };
+      if (phase === 'task') summary.requiresConfirmation = items.filter(item => !item.packageOnly && item.requiresConfirmation).length + 1;
+    }
+  }
+  return { schema: 1, items, summary };
 }
 
 const WORKFLOW_CHOICES = { parallel: ['assess', 'skip'], goal: ['recommend', 'skip'], verification: ['assess', 'skip'], documentation: ['recommend', 'skip'] };
@@ -445,6 +501,8 @@ function workflowBinding(context) {
       || !workflowText(context.workspaceKey) || !path.isAbsolute(context.workspaceKey)
       || !/^[a-f0-9]{64}$/.test(context.requestDigest || '')) fail('INVALID_WORKFLOW_CONTEXT', 'current request identity and absolute workspace are required');
   const keys = ['readOnly', ...Object.keys(WORKFLOW_CHOICES)];
+  // 旧请求未携带该限制，保留其绑定。新请求的无卡决定也必须参与校验。
+  if (context.restrictions && Object.hasOwn(context.restrictions, 'kickoff')) keys.push('kickoff');
   workflowObject(context.restrictions, keys, 'INVALID_WORKFLOW_CONTEXT');
   if (keys.some(key => typeof context.restrictions[key] !== 'boolean')) fail('INVALID_WORKFLOW_CONTEXT', 'restrictions must be explicit booleans');
   return crypto.createHash('sha256').update(JSON.stringify([
@@ -452,7 +510,7 @@ function workflowBinding(context) {
     context.requestDigest, keys.map(key => context.restrictions[key]),
   ])).digest('hex');
 }
-function createWorkflowContext(event) {
+function createWorkflowContext(event, { hasCard = true } = {}) {
   if (!event || typeof event.prompt !== 'string' || !event.prompt.trim() || typeof event.cwd !== 'string' || !path.isAbsolute(event.cwd)) fail('INVALID_WORKFLOW_CONTEXT', 'full prompt and absolute cwd are required');
   const decisionId = crypto.randomUUID();
   const context = {
@@ -461,10 +519,12 @@ function createWorkflowContext(event) {
     requestDigest: crypto.createHash('sha256').update(event.prompt).digest('hex'),
     restrictions: workflowRestrictions(event.prompt),
   };
+  if (String(event.permission_mode).toLowerCase() === 'plan') context.restrictions.readOnly = true;
+  if (!hasCard || context.restrictions.readOnly) context.restrictions.kickoff = true;
   workflowBinding(context);
   return context;
 }
-function buildWorkflowNote(context, script) {
+function buildWorkflowNote(context, script, { askTool = true } = {}) {
   const binding = workflowBinding(context);
   if (!workflowText(script, 32768) || !path.isAbsolute(script)) fail('INVALID_WORKFLOW_COMMAND', 'an absolute advisor script is required');
   const command = { executable: process.execPath, args: [script, '--workflow-decision', '-', '--binding', binding, '--json'] };
@@ -474,17 +534,24 @@ function buildWorkflowNote(context, script) {
     ? value => "'" + value.replace(/'/g, "''") + "'"
     : value => "'" + value.replace(/'/g, "'\\''") + "'";
   const shellCommand = (process.platform === 'win32' ? '& ' : '') + [command.executable, ...command.args].map(quote).join(' ');
-  return '\n【工作方式 · 模型判断】由当前主会话模型依据完整用户消息、当前授权和最小只读现场证据，判断并行、目标、验证选档、成文是否值得采用，并把文档/目标/并行结论写入开工确认卡；关键词仅召回候选，不决定启用。hook 不另调模型、不联网。'
+  const { readOnly, kickoff, verification } = context.restrictions;
+  const channel = askTool ? '用 AskUserQuestion' : '在正文中';
+  const approval = kickoff
+    ? channel + '只询问仍需授权的事项（ASK_SEPARATELY），写并行默认串行，须明确选中 opt-in。'
+    : '文档、目标、验证档与并行计划审批全部并入开工确认卡（见 KICKOFF 注入块）：' + (askTool ? '用 AskUserQuestion 一次弹窗' : '正文一次问全')
+      + '、最多 4 问；把 cardPrefill 原样并入卡片作预填推荐。';
+  return '\n【工作方式 · 模型判断】由当前主会话模型依据完整用户消息、当前授权和最小只读现场证据，判断并行、目标、验证选档、成文是否值得采用；关键词仅召回候选，不决定启用。hook 不另调模型、不联网。'
     + '\nWORKFLOW_CONTEXT ' + JSON.stringify(context)
     + '\nWORKFLOW_BINDING ' + binding
     + '\nWORKFLOW_COMMAND ' + JSON.stringify(command)
     + '\nWORKFLOW_SHELL_COMMAND ' + JSON.stringify(shellCommand)
     + '\n结构化输入：{schema:1,context:<上方原样对象>,model:{schema:1,bindingDigest:<上方绑定值>,taskId:<当前任务ID>,intent:question|read-only|execute|continuation|unclear,confidence:low|medium|high,sourceRefs:[<真实来源>],reason:<简短判断>,parallel:assess|skip,goal:recommend|skip,verification:assess|skip,documentation:recommend|skip},parallelPlan?:<parallel-plan 的完整输入>,verificationRequest?:<verification-policy 的完整输入>}。不能编造事实或授权；confidence 是自评，不是正确性证明。'
     + '\n在业务写入或启用额外流程前，按 WORKFLOW_COMMAND 的 executable 和 args 原样调用，结构化输入经 stdin 传入；WORKFLOW_SHELL_COMMAND 是本机 ' + (process.platform === 'win32' ? 'PowerShell' : 'POSIX shell') + ' 的等价命令。只读任务不写请求文件。没有当前身份、结果无效或 NEEDS_FACTS 时不回退成关键词自动启用；保留串行/任务清单及必需验证，补足最小证据后再判断。'
-    + '\n开工自检（模型判断，不等关键词）：① 含混自检：主动判断请求是否存在多种合理解读、对象/范围/验收是否明确；误判会导致返工时，先用 AskUserQuestion 给 2–4 个真实备选（推荐项在前、写清代价）确认后开工；② 能力自检：对照当前任务判断是否需要已安装的专项能力，建议与关键词只是召回线索——命中也要核对适用边界，未命中不代表没有适用能力（可用 skills-router / skill-load 检索）；两项都不得为明确单步请求制造确认门。'
-    + '\n文档、目标、验证档与并行计划审批全部并入开工确认卡（见 KICKOFF 注入块）：一次弹窗、最多 4 问＝计划（含并行）/文档/目标/验证档；把 cardPrefill 原样并入卡片作预填推荐，不另开弹窗。未确认按不建目标、不成文、不启用并行处理，不依据模型建议调用 CreateGoal。只读检查可并行、无需征求；写并行须在计划问里显式选中 opt-in（推荐默认恒为串行），写入收敛单会话；只读任务只展示计划，不写文件、不派发。'
-    + '\n验证选档须给真实 facts/checks/baseline，taskId 绑定当前任务，sessionId/workspaceKey/requestMessageId 与本轮 context 一致；当本请求属于业务写入/执行类且未 veto 选档时，必须在开工前把推荐档与四个选项作为开工卡的「验证档」问取得明确选择（本轮没有开工卡时才单独 AskUserQuestion），facts/checks/baseline 不足时先补最小只读证据，未答复/取消不默认档，同任务不重复询问；没有 resolveAuthority 仍为咨询模式，不调用 applyChoice/beginVerification。skip 只跳过可选选档，不能删除必需验证或降低发布检查。'
-    + '\nfacts.uncertainty 描述动作风险；只是结论尚待取证时写 uncertaintyScope=conclusion（仅本地+可逆+非敏感+低影响低风险免阻断并标注结论待取证，高风险仍 NEEDS_FACTS）。'
+    + '\n只读检查可并行、无需征求；' + (readOnly ? '本轮只展示计划，不启动实施、不派发。' : approval)
+    + '未确认按不建目标、不成文、不启用并行处理，不依据模型建议调用 CreateGoal。'
+    + (readOnly || verification ? '\n保留必需验证，跳过可选选档。'
+      : '\n验证选档须给真实 facts/checks/baseline，taskId 绑定当前任务，sessionId/workspaceKey/requestMessageId 与本轮 context 一致；执行前按裁决展示推荐档与四个选项，取得明确选择，未答复/取消不默认档。没有 resolveAuthority 仍为咨询模式，不调用 applyChoice/beginVerification。skip 不能删除必需验证或降低发布检查。'
+        + '\nfacts.uncertainty 描述动作风险；只是结论尚待取证时写 uncertaintyScope=conclusion（仅本地+可逆+非敏感+低影响低风险免阻断并标注结论待取证，高风险仍 NEEDS_FACTS）。')
     + '\n继续同一任务先核对既有计划、目标和明确答复；已有适用选择不重复询问，拒绝/取消不催问，范围或事实改变重新判断。所有裁决只是建议，不发放创建目标、派发、写入、安装、发布或生产操作权限。';
 }
 function evaluateWorkflowDecision(input, expectedBinding) {
@@ -500,6 +567,9 @@ function evaluateWorkflowDecision(input, expectedBinding) {
       || !Array.isArray(model.sourceRefs) || model.sourceRefs.length > 20 || model.sourceRefs.some(ref => !workflowText(ref, 500))
       || Object.entries(WORKFLOW_CHOICES).some(([key, choices]) => !choices.includes(model[key]))) fail('INVALID_WORKFLOW_MODEL', 'bounded structured model suggestions and source references are required');
   const restrictions = input.context.restrictions;
+  const readOnly = restrictions.readOnly || model.intent === 'read-only';
+  const assessVerification = !readOnly && model.verification === 'assess' && !restrictions.verification;
+  const askAction = restrictions.kickoff ? 'ASK_SEPARATELY' : 'ASK_IN_KICKOFF_CARD';
   const result = {
     schema: 1, taskId: model.taskId, bindingDigest: binding, verdict: 'ADVISORY', authorizesExecution: false,
     parallel: { action: 'SEQUENTIAL' }, goal: { action: 'TASK_LIST' }, documentation: { action: 'NONE' },
@@ -514,7 +584,7 @@ function evaluateWorkflowDecision(input, expectedBinding) {
     const policy = require('./verification-policy.cjs').evaluatePolicy(request);
     const external = ['push', 'pull-request', 'deploy', 'publish'].includes(request.facts.action);
     result.verification = {
-      action: eligible && model.verification === 'assess' && !restrictions.verification ? 'ASK_IN_KICKOFF_CARD' : 'REQUIRED_BASELINE',
+      action: eligible && assessVerification ? askAction : 'REQUIRED_BASELINE',
       mandatoryChecksPreserved: true, policy,
       requiredCheckIds: [...new Set([...policy.mandatoryCheckIds, ...(external ? policy.options.find(option => option.tier === 'deep').checkIds : policy.baselineCheckIds)])].sort(),
     };
@@ -537,7 +607,6 @@ function evaluateWorkflowDecision(input, expectedBinding) {
   if (model.intent === 'unclear' || model.confidence === 'low' || !model.sourceRefs.length) {
     result.verdict = 'NEEDS_FACTS'; result.reasonCodes.push('INSUFFICIENT_MODEL_EVIDENCE'); return result;
   }
-  const readOnly = restrictions.readOnly || model.intent === 'read-only';
   if (model.goal === 'recommend' && !readOnly && !restrictions.goal) result.goal.action = 'CHECK_ACTIVE_GOAL_THEN_ASK_IF_NEEDED';
   if (model.documentation === 'recommend' && !readOnly && !restrictions.documentation) result.documentation.action = 'CHECK_EXISTING_DOCS_THEN_ASK_IF_NEEDED';
   if (model.parallel === 'assess' && !restrictions.parallel) {
@@ -553,10 +622,12 @@ function evaluateWorkflowDecision(input, expectedBinding) {
       }
       else if (plan.verdict === 'BLOCKED_HUMAN') { result.parallel.action = 'BLOCKED_HUMAN'; result.reasonCodes.push(...plan.reasonCodes); }
       else if (plan.requiresPlanApproval) {
-        result.parallel = readOnly
-          ? { action: 'DISPLAY_READ_ONLY_PLAN', planDigest: plan.planDigest, waves: plan.waves, units: plan.units, requiresWriteApproval: true }
-          : { action: 'ASK_IN_KICKOFF_CARD', channel: 'KICKOFF_CARD', plan };
-        if (!readOnly) {
+        if (readOnly) {
+          result.parallel = { action: 'DISPLAY_READ_ONLY_PLAN', planDigest: plan.planDigest, waves: plan.waves, units: plan.units, requiresWriteApproval: true };
+        } else if (restrictions.kickoff) {
+          result.parallel = { action: askAction, plan };
+        } else {
+          result.parallel = { action: askAction, channel: 'KICKOFF_CARD', plan };
           // C1：计划审批折进开工卡的计划问，不再单独弹窗；写并行的 opt-in 仍是独立选项。
           result.cardPrefill = result.cardPrefill || {};
           result.cardPrefill.parallel = {
@@ -570,7 +641,7 @@ function evaluateWorkflowDecision(input, expectedBinding) {
       else result.reasonCodes.push(...plan.reasonCodes);
     }
   }
-  if (!input.verificationRequest && model.verification === 'assess' && !restrictions.verification) {
+  if (!input.verificationRequest && assessVerification) {
     result.verdict = 'NEEDS_FACTS'; result.verification.action = 'NEEDS_CHECKS'; result.reasonCodes.push('VERIFICATION_CHECKS_REQUIRED');
   }
   for (const key of Object.keys(WORKFLOW_CHOICES)) if (restrictions[key]) result.reasonCodes.push('USER_VETO_' + key.toUpperCase());
@@ -607,7 +678,7 @@ function parseArgs(argv) {
 function main(argv) {
   const json = argv.includes('--json');
   try {
-    const args = parseArgs(argv), client = args['client-root'] || resolveClientRoot();
+    const args = parseArgs(argv), client = args['client-root'] || resolveClientRoot(undefined, process.argv[1]);
     if (args['workflow-decision'] !== undefined || args.binding !== undefined) {
       if (!args['workflow-decision'] || !args.binding || Object.keys(args).some(key => !['workflow-decision', 'binding', 'json'].includes(key))) fail('USAGE', 'use --workflow-decision <json|-> --binding <current digest> [--json]');
       const result = evaluateWorkflowDecision(readWorkflowInput(args['workflow-decision']), args.binding);
@@ -620,10 +691,16 @@ function main(argv) {
     const result = planCapabilities({ catalogFile, clientRoot: client, phase: args.phase || 'task', prompt: args.prompt || '', preferences: args.preferences ? readJson(args.preferences) : undefined, previousCatalogFile: args['previous-catalog'] });
     if (json) console.log(JSON.stringify(result, null, 2));
     else {
-      for (const item of result.items) console.log(item.action + ' ' + item.id + ' — ' + item.reason + (item.entryPath ? '\n  ' + item.entryPath : ''));
+      for (const item of result.items) {
+        if (!item.packageOnly) console.log(item.action + ' ' + item.id + ' — ' + item.reason + (item.entryPath ? '\n  ' + item.entryPath : ''));
+      }
       if (!result.items.length) console.log(result.summary.reason);
       if (result.items.some(item => item.action === 'ASK_USE')) console.log('NEXT_ACTION: ASK_USE — 询问是否使用已安装的相关能力；未确认不自动执行。');
       if (result.items.some(item => item.action === 'AUTO_USE')) console.log('NEXT_ACTION: AUTO_USE — 自动加载已安装能力并执行判定；派发前仍须计划确认。');
+      if (result.summary.packageMaintenance) {
+        console.log(result.summary.packageMaintenance.prompt);
+        return;
+      }
       if (result.items.some(item => item.action === 'ASK_INSTALL')) console.log('NEXT_ACTION: ASK_INSTALL — 询问是否安装缺失的通用或已选能力；不自动安装。');
       if (result.items.some(item => item.action === 'REVIEW_UPDATE' || (result.summary.phase === 'task' && item.action === 'UPDATE'))) console.log('NEXT_ACTION: ASK_UPDATE — 核对差异并询问更新选择；保留本地修改。');
     }
@@ -635,5 +712,5 @@ function main(argv) {
   }
 }
 
-module.exports = { planCapabilities, createWorkflowContext, workflowBinding, buildWorkflowNote, evaluateWorkflowDecision };
+module.exports = { planCapabilities, createWorkflowContext, workflowBinding, buildWorkflowNote, evaluateWorkflowDecision, treeDigest };
 if (require.main === module) main(process.argv.slice(2));

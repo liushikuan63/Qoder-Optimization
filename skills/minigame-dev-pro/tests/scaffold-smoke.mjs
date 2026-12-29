@@ -16,14 +16,13 @@ function run(args) {
   return execFileSync(process.execPath, [SCAFFOLD, ...args], { encoding: 'utf8' });
 }
 
-function main() {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scaffold-smoke-'));
+function main(tmp) {
   const out = path.join(tmp, 'demo');
   try {
     run(['--platform', 'wechat', '--engine', 'cocos', '--name', 'demo', '--monetization', 'iaa', '--out', out]);
   } catch (e) {
     console.error('[scaffold-smoke] 生成失败：' + (e.stderr || e.message));
-    process.exit(1);
+    return 1;
   }
 
   const problems = [];
@@ -51,10 +50,15 @@ function main() {
   if (problems.length) {
     console.error('[scaffold-smoke] 失败：');
     for (const p of problems) console.error('  - ' + p);
-    process.exit(1);
+    return 1;
   }
   console.log('[scaffold-smoke] PASS：骨架结构/game.json 字段/项目态均合规');
-  process.exit(0);
+  return 0;
 }
 
-main();
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scaffold-smoke-'));
+try {
+  process.exitCode = main(tmp);
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

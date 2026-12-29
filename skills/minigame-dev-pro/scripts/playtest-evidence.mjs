@@ -21,12 +21,11 @@
  * 依赖：仅 node 内置模块。0 外部依赖。
  */
 
-import { existsSync, statSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, basename, resolve, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { outputSuccess, outputError, parseArgs, printHelp } from './lib/output-formatter.mjs';
 
-const SCAN_DIRS = ['', 'evidence', 'playtest', 'runtime', 'dist', 'build', 'logs', '.workbuddy'];
 const EXCLUDE_DIRS = ['node_modules', '.git', 'miniprogram_npm', 'typings'];
 const MAX_DEPTH = 4;
 
@@ -65,7 +64,8 @@ async function main() {
   // 可选：写入清单模板（显式动作，非伪造证据）
   if (args['init-checklist']) {
     const tplPath = join(absProject, 'manual-playtest-checklist.md');
-    writeFileSync(tplPath, CHECKLIST_TEMPLATE, 'utf-8');
+    if (existsSync(tplPath)) outputError('已有手动可玩性清单，保留原记录', { path: tplPath }, json);
+    writeFileSync(tplPath, CHECKLIST_TEMPLATE, { encoding: 'utf8', flag: 'wx' });
     outputSuccess({ action: 'init-checklist', written: true, path: tplPath }, json);
     return;
   }
@@ -80,7 +80,7 @@ async function main() {
     presentCount,
     missing,
     summary: completeness === 'complete'
-      ? '运行时可玩性证据齐全（构建物/截图/日志/手动清单）'
+      ? '已收集构建物、截图、日志、手动清单，实际效果须结合内容复核'
       : completeness === 'partial'
         ? `运行时证据部分齐全，缺失：${missing.join('、')}`
         : '未找到任何运行时可玩性证据',
@@ -108,8 +108,10 @@ export function classifyCompleteness(evidence) {
 }
 
 export function collectEvidence(projectPath) {
-  const screenshots = findFiles(projectPath, ['png', 'jpg', 'jpeg']);
-  const logs = dedupeByPath(findFiles(projectPath, ['log']).concat(findInDirs(projectPath, ['logs', 'log'])));
+  const screenshots = findFiles(projectPath, ['png', 'jpg', 'jpeg']).filter(f =>
+    /screenshot|capture|evidence|playtest|runtime|截图|真机|录屏/i.test(f.relPath) && nonemptyFile(f.path));
+  const logs = dedupeByPath(findFiles(projectPath, ['log']).concat(findInDirs(projectPath, ['logs', 'log'])))
+    .filter(f => nonemptyFile(f.path));
   const mdFiles = findFiles(projectPath, ['md']);
   const manualChecklist = locateChecklist(projectPath, mdFiles);
   const buildOutput = locateBuildOutput(projectPath);
@@ -130,11 +132,22 @@ export function collectEvidence(projectPath) {
   };
 }
 
+function nonemptyFile(path) {
+  if (!existsSync(path)) return false;
+  const stat = lstatSync(path);
+  return stat.isFile() && stat.size > 0;
+}
+
+function hasBuildOutput(dir) {
+  return existsSync(dir) && lstatSync(dir).isDirectory()
+    && nonemptyFile(join(dir, 'game.js')) && nonemptyFile(join(dir, 'game.json'));
+}
+
 function locateBuildOutput(projectPath) {
   // 1) 约定构建目录
   for (const d of ['dist', 'build']) {
     const p = join(projectPath, d);
-    if (existsSync(p) && statSync(p).isDirectory()) {
+    if (hasBuildOutput(p)) {
       return { found: true, path: p, kind: `dir:${d}` };
     }
   }
@@ -143,20 +156,24 @@ function locateBuildOutput(projectPath) {
   const base = basename(projectPath);
   try {
     for (const e of readdirSync(parent)) {
-      if (e.startsWith(`${base}-build-`) && statSync(join(parent, e)).isDirectory()) {
+      if (e.startsWith(`${base}-build-`) && hasBuildOutput(join(parent, e))) {
         return { found: true, path: join(parent, e), kind: 'build-cli-output' };
       }
     }
   } catch (_) { /* ignore */ }
   // 3) 项目内任一含 game.js + game.json 的子目录视为构建物
-  const inner = findDirWithFiles(projectPath, ['game.js', 'game.json']);
+  const inner = findBuildDir(projectPath);
   if (inner) return { found: true, path: inner, kind: 'inner-package' };
   return { found: false, path: null, kind: null };
 }
 
 function locateChecklist(projectPath, mdFiles) {
-  const candidates = mdFiles.filter((f) =>
-    /playtest|checklist|manual|可玩|测试清单|回归/i.test(f.relPath));
+  const candidates = mdFiles.filter((f) => {
+    if (!/playtest|checklist|manual|可玩|测试清单|回归/i.test(f.relPath)) return false;
+    if (basename(f.relPath) === 'launch-checklist.md') return false;
+    const text = readFileSync(f.path, 'utf8');
+    return /^\s*[-*]\s+\[x\]\s+\S/im.test(text) && !/^\s*[-*]\s+\[ \]/m.test(text);
+  });
   if (candidates.length) return { found: true, path: candidates[0].path, relPath: candidates[0].relPath };
   return { found: false, path: null, relPath: null };
 }
@@ -211,7 +228,7 @@ function collectLogsInDir(dir, out, root) {
     for (const e of readdirSync(dir)) {
       if (EXCLUDE_DIRS.includes(e)) continue;
       const full = join(dir, e);
-      const st = statSync(full);
+      const st = lstatSync(full);
       if (st.isFile() && /\.log$/i.test(e)) {
         out.push({ path: full, relPath: relative(root, full).split(sep).join('/'), ext: 'log' });
       }
@@ -219,15 +236,12 @@ function collectLogsInDir(dir, out, root) {
   } catch (_) { /* ignore */ }
 }
 
-function findDirWithFiles(root, required) {
+function findBuildDir(root) {
   let found = null;
   walk(root, root, 0, (full, rel, ext, isDir) => {
     if (found) return;
     if (full === root) return; // 跳过项目根：根目录含 game.js+game.json 只是源码，不算"构建物"证据
-    if (isDir) {
-      const hasAll = required.every((rf) => existsSync(join(full, rf)));
-      if (hasAll) found = full;
-    }
+    if (isDir && hasBuildOutput(full)) found = full;
   });
   return found;
 }
@@ -240,7 +254,8 @@ function walk(dir, root, depth, cb) {
     if (EXCLUDE_DIRS.includes(e)) continue;
     const full = join(dir, e);
     let st;
-    try { st = statSync(full); } catch { continue; }
+    try { st = lstatSync(full); } catch { continue; }
+    if (st.isSymbolicLink()) continue;
     const isDir = st.isDirectory();
     const ext = isDir ? '' : e.includes('.') ? e.split('.').pop().toLowerCase() : '';
     const rel = relative(root, full).split(sep).join('/');

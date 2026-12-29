@@ -12,6 +12,9 @@ function scoreEntry(e, query, tokens) {
   const q = norm(query);
   let score = 0;
   if (name === q || id === q) score += 20;
+  // An installed standalone skill still wins, then its merged owner, then
+  // incidental mentions in other skills' descriptions or partial names.
+  else if (Array.isArray(e.aliases) && e.aliases.some(alias => norm(alias) === q)) score += 14;
   else if (name.includes(q) || id.includes(q)) score += 8;
   if (desc.includes(q)) score += 3;
   for (const t of tokens) {

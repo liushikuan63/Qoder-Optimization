@@ -1,31 +1,16 @@
 # SQL → Excel Export Recipe
 
-Standard pattern for turning `mssql` query results into `excel-export` workbooks.
-Copy the relevant sections into your agent's `AGENTS.md` under the excel-export skill entry.
+Start with an authorized SQL export or a query in your existing database client. Use the [skill setup](../SKILL.md#setup) for the Python interpreter and working directory.
 
----
+## Step 1 — Export the rows
 
-## Pipeline
+The example targets SQL Server. Adapt the selected fields and view to the approved source.
 
-```
-mssql (query) → normalize → build JSON spec → excel-export (render)
-```
-
-Never skip the normalize step.  Raw SQL output is not ready for the Excel renderer.
-
----
-
-## Step 1 — Query with mssql
-
-Run the query and capture delimiter-separated output:
-
-```bash
-bash skills/mssql/scripts/mssql_query.sh \
-  --query "SELECT Region, Revenue, Volume, Growth, ReportDate, IsActive FROM sales.vw_Q1" \
-  --out exports/raw_q1.dsv
+```sql
+SELECT Region, Revenue, Volume, Growth, ReportDate, IsActive FROM sales.vw_Q1
 ```
 
-The result is a semicolon-delimited text file with a header row.
+Export with headers and preserve null values. If the client returns delimited text, use a parser that understands its encoding, escaping, and null representation. The renderer accepts a JSON workbook spec.
 
 ---
 
@@ -149,9 +134,7 @@ Map SQL types to excel-export column types:
 ## Step 4 — Render
 
 ```bash
-~/.openclaw/workspace/.venv_excel/bin/python skills/excel-export/scripts/build_xlsx.py \
-  --input  exports/ventes_q1.json \
-  --output exports/excel/ventes_q1.xlsx
+"$PY" scripts/build_xlsx.py --input "$WORK/ventes_q1.json" --output "$WORK/ventes_q1.xlsx"
 ```
 
 The script prints a JSON summary to stdout:
@@ -159,7 +142,7 @@ The script prints a JSON summary to stdout:
 ```json
 {
   "success": true,
-  "output": "/home/<user>/.openclaw/workspace/exports/excel/ventes_q1.xlsx",
+  "output": "/absolute/path/to/ventes_q1.xlsx",
   "sheets": [
     { "sheet": "Résumé", "rows": 3 },
     { "sheet": "Détail Casablanca", "rows": 3 }

@@ -15,7 +15,8 @@ import argparse
 import json
 import os
 import sys
-from datetime import date, datetime
+import tempfile
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 try:
@@ -32,6 +33,7 @@ except ImportError:
 MAX_ROWS = 1_048_576
 MAX_COLS = 16_384
 MAX_SHEET_NAME = 31
+MAX_CELL_TEXT = 32_767
 SHEET_NAME_BAD = set("[]:*?/\\")
 
 # ━━ Type → default number format (French / Morocco) ━━━━━━━━━━━━━━━━━
@@ -95,7 +97,7 @@ def _table_name(sheet_name: str, idx: int) -> str:
 # ─── validation ───────────────────────────────────────────────────────
 
 def validate(spec: dict) -> None:
-    if not isinstance(spec.get("sheets"), list) or not spec["sheets"]:
+    if not isinstance(spec, dict) or not isinstance(spec.get("sheets"), list) or not spec["sheets"]:
         die("JSON root must contain a non-empty 'sheets' array")
 
     for i, sh in enumerate(spec["sheets"]):
@@ -110,6 +112,10 @@ def _validate_sheet(sh: dict, i: int) -> None:
         die(f"{tag}: 'name' is required (string)")
     _validate_sheet_name(sh["name"])
 
+    for field in ("title", "subtitle"):
+        value = sh.get(field)
+        if value is not None and (not isinstance(value, str) or len(value) > MAX_CELL_TEXT):
+            die(f"{tag}: {field} must be text up to {MAX_CELL_TEXT} characters")
     if sh.get("subtitle") and not sh.get("title"):
         die(f"{tag}: 'subtitle' requires 'title' — cannot use subtitle alone")
 
@@ -120,8 +126,13 @@ def _validate_sheet(sh: dict, i: int) -> None:
         die(f"{tag}: {len(cols)} columns exceeds Excel limit ({MAX_COLS:,})")
 
     keys: set[str] = set()
+    headers: set[str] = set()
     for j, c in enumerate(cols):
         _validate_col(c, j, tag, keys)
+        header = c["header"].casefold()
+        if header in headers:
+            die(f"{tag}.columns[{j}]: duplicate table header '{c['header']}'")
+        headers.add(header)
 
     rows = sh.get("rows", [])
     if not isinstance(rows, list):
@@ -148,15 +159,16 @@ def _validate_col(c: dict, j: int, parent: str, keys: set[str]) -> None:
         die(f"{tag}: duplicate key '{key}'")
     keys.add(key)
 
-    if not c.get("header") or not isinstance(c["header"], str):
-        die(f"{tag}: 'header' is required (string)")
+    header = c.get("header")
+    if not isinstance(header, str) or not header.strip() or len(header) > MAX_CELL_TEXT:
+        die(f"{tag}: 'header' must be nonblank text up to {MAX_CELL_TEXT} characters")
 
     ctype = c.get("type", "text")
-    if ctype not in VALID_TYPES:
+    if not isinstance(ctype, str) or ctype not in VALID_TYPES:
         die(f"{tag}: unknown type '{ctype}' – valid: {sorted(VALID_TYPES)}")
 
     total = c.get("total")
-    if total and total not in VALID_TOTALS:
+    if total and (not isinstance(total, str) or total not in VALID_TOTALS):
         die(f"{tag}: invalid total '{total}' – valid: {sorted(VALID_TOTALS)}")
 
     if c.get("formula") is not None and not isinstance(c["formula"], str):
@@ -181,14 +193,6 @@ def _must_stay_text(val: object) -> bool:
     if digits.isdigit() and len(digits) > 15:               # precision
         return True
     return False
-
-
-_DT_FORMATS = (
-    "%Y-%m-%d %H:%M:%S",
-    "%Y-%m-%d %H:%M",
-    "%Y-%m-%dT%H:%M:%S",
-    "%Y-%m-%dT%H:%M",
-)
 
 
 def coerce(val: object, ctype: str, col_key: str, row_idx: int):
@@ -218,7 +222,7 @@ def coerce(val: object, ctype: str, col_key: str, row_idx: int):
         )
 
     # ── forced text ──────────────────────────────────────────────
-    if ctype == "text" or _must_stay_text(val):
+    if ctype == "text":
         return str(val)
 
     # ── date ─────────────────────────────────────────────────────
@@ -227,7 +231,9 @@ def coerce(val: object, ctype: str, col_key: str, row_idx: int):
             return val
         if isinstance(val, str):
             try:
-                return datetime.strptime(val[:10], "%Y-%m-%d").date()
+                if len(val) == 10:
+                    return date.fromisoformat(val)
+                return datetime.fromisoformat(val[:-1] + "+00:00" if val.endswith("Z") else val).date()
             except ValueError:
                 raise ValueError(
                     f"column '{col_key}' row {row_idx}: "
@@ -245,15 +251,13 @@ def coerce(val: object, ctype: str, col_key: str, row_idx: int):
         if isinstance(val, date):
             return datetime(val.year, val.month, val.day)
         if isinstance(val, str):
-            for fmt in _DT_FORMATS:
-                try:
-                    return datetime.strptime(val, fmt)
-                except ValueError:
-                    pass
-            # last resort: date only
             try:
-                return datetime.strptime(val[:10], "%Y-%m-%d")
-            except ValueError:
+                parsed = datetime.fromisoformat(val[:-1] + "+00:00" if val.endswith("Z") else val)
+                # Excel has no timezone field. Preserve the instant for offset-aware inputs.
+                if parsed.tzinfo is not None:
+                    return parsed.astimezone(timezone.utc).replace(tzinfo=None)
+                return parsed
+            except (ValueError, OverflowError):
                 raise ValueError(
                     f"column '{col_key}' row {row_idx}: "
                     f"cannot parse '{val}' as datetime"
@@ -265,6 +269,8 @@ def coerce(val: object, ctype: str, col_key: str, row_idx: int):
 
     # ── numeric ──────────────────────────────────────────────────
     if ctype in ("integer", "number", "percent", "currency"):
+        if _must_stay_text(val):
+            return val
         # bool is a subclass of int in Python — reject it explicitly
         if isinstance(val, bool):
             raise ValueError(
@@ -352,7 +358,8 @@ def _write_cell(ws, row: int, col: int, val, fmt) -> None:
     elif isinstance(val, (int, float)):
         ws.write_number(row, col, val, fmt)
     elif isinstance(val, str):
-        ws.write_string(row, col, val, fmt)
+        if ws.write_string(row, col, val, fmt) != 0:
+            die(f"sheet '{ws.name}' row {row + 1} column {col + 1}: text exceeds {MAX_CELL_TEXT} characters")
     else:
         ws.write(row, col, val, fmt)
 
@@ -445,7 +452,7 @@ def _render_sheet(
             td["total_string"] = "Total"
         tbl_cols.append(td)
 
-    ws.add_table(hdr_row, 0, last_r, n_c - 1, {
+    result = ws.add_table(hdr_row, 0, last_r, n_c - 1, {
         "name":        _table_name(sh["name"], idx),
         "style":       "Table Style Medium 9",
         "columns":     tbl_cols,
@@ -453,6 +460,8 @@ def _render_sheet(
         "banded_rows": True,
         "total_row":   has_tot,
     })
+    if result != 0:
+        die(f"sheet '{sh['name']}': could not create Excel table (code {result})")
 
     return n_r
 
@@ -466,6 +475,7 @@ def build(spec: dict, output: str) -> list[dict]:
     wb = xlsxwriter.Workbook(output, {
         "default_date_format": "dd/mm/yyyy",
         "strings_to_numbers":  False,
+        "strings_to_formulas": False,
         "strings_to_urls":     False,
     })
 
@@ -502,10 +512,12 @@ def main() -> None:
     # ── read input ───────────────────────────────────────────────
     if not os.path.isfile(args.input):
         die(f"input file not found: {args.input}")
+    if Path(args.output).exists() and os.path.samefile(args.input, args.output):
+        die("input and output must be different files")
     try:
         with open(args.input, encoding="utf-8") as fh:
             spec = json.load(fh)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, OSError, UnicodeError) as exc:
         die(f"invalid JSON: {exc}")
 
     # ── validate ─────────────────────────────────────────────────
@@ -513,7 +525,15 @@ def main() -> None:
     _check_duplicate_sheet_names(spec["sheets"])
 
     # ── build ────────────────────────────────────────────────────
-    summary = build(spec, args.output)
+    destination = Path(args.output)
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
+            staged = Path(staging, "report.xlsx")
+            summary = build(spec, str(staged))
+            os.replace(staged, destination)
+    except (OSError, ValueError, TypeError, xlsxwriter.exceptions.XlsxWriterException) as exc:
+        die(f"could not export workbook: {exc}")
 
     # ── deterministic stdout summary ─────────────────────────────
     result = {

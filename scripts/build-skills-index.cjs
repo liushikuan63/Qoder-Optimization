@@ -3,33 +3,52 @@
 const fs = require('fs');
 const path = require('path');
 const { clientRoot } = require('./client-root.js');
-const CLIENT_ROOT = clientRoot();
-const os = require('os');
 let roots; try { roots = require('./capability-roots.cjs'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
-const Q = CLIENT_ROOT;
-const SRC = [['core', path.join(Q, 'skills')], ['library', path.join(Q, 'skills-library')]];
+const parser = fs.existsSync(path.join(__dirname, 'skill-description.cjs')) ? require('./skill-description.cjs') : null;
+const Q = clientRoot(undefined, process.argv[1]);
 const OUT = path.join(Q, 'skills-index.json');
 const CATALOG = path.join(Q, 'SKILLS.md');
 
 function desc(p, root, bindings) {
   const t = roots ? roots.readFileWithin(root, p, bindings).toString('utf8') : fs.readFileSync(p, 'utf8');
+  if (parser) {
+    try { return parser.parseDescription(t).replace(/^\|\s*/, '').replace(/\s+/g, ' '); }
+    catch { /* Preserve discovery for legacy local frontmatter unsupported by the package parser. */ }
+  }
   const m = t.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!m) return '';
   const d = m[1].match(/^description:([\s\S]*?)(?=\r?\n[A-Za-z_][\w-]*:|(?![\s\S]))/m);
   return d ? d[1].trim().replace(/^\|\s*/, '').replace(/\s+/g, ' ').replace(/^"|"$/g, '') : '';
 }
 
-// 0.3.2 起同域合并：主技能的 references/<成员>/SKILL.md 是旧独立技能的正文。
-// 把这些成员名收为别名，skill-load 检索旧名时仍能命中主技能（旧名保留为触发词）。
+function ordinary(file, directory) {
+  let stat;
+  try { stat = fs.lstatSync(file); }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  return !stat.isSymbolicLink() && (directory ? stat.isDirectory() : stat.isFile());
+}
+
+// Match the package's references/<member>/SKILL.md convention for merged names.
 function mergedAliases(skillFile) {
   const refs = path.join(path.dirname(skillFile), 'references');
   let names = [];
-  try { names = fs.readdirSync(refs); } catch { return []; }
+  try {
+    if (!ordinary(refs, true)) return [];
+    names = fs.readdirSync(refs);
+  } catch { return []; }
   return names.filter((d) => {
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(d)) return false;
     try {
-      return fs.lstatSync(path.join(refs, d)).isDirectory() && fs.lstatSync(path.join(refs, d, 'SKILL.md')).isFile();
+      return ordinary(path.join(refs, d), true) && ordinary(path.join(refs, d, 'SKILL.md'), false);
     } catch { return false; }
   }).sort();
+}
+
+// The installer builds both index views before publishing its new receipt.
+// Standalone tools recheck the saved selection against the live registry.
+function pluginEntries(root, providers) {
+  if (!providers?.length && !fs.existsSync(path.join(root, 'plugins/installed_plugins_v2.json'))) return new Map();
+  return require('./plugin-providers.cjs').activeProviders(root, providers);
 }
 
 // root 可显式指定：检索与每轮发现必须查询调用方绑定的客户端，不能落到默认一侧。
@@ -37,13 +56,7 @@ function collectSkills(root = Q, options = {}) {
   const entries = [];
   const names = new Set(), candidates = [], ambiguous = new Set();
   const bindings = roots ? (options.bindings === undefined ? roots.readBindings(root) : options.bindings ? roots.validateBindings(root, options.bindings) : null) : null;
-  const sources = root === Q ? SRC : [['core', path.join(root, 'skills')], ['library', path.join(root, 'skills-library')]];
-  const ordinary = (file, directory) => {
-    let stat;
-    try { stat = fs.lstatSync(file); }
-    catch (error) { if (error.code === 'ENOENT') return false; throw error; }
-    return !stat.isSymbolicLink() && (directory ? stat.isDirectory() : stat.isFile());
-  };
+  const sources = [['core', path.join(root, 'skills')], ['library', path.join(root, 'skills-library')]];
   for (const [tier, dir] of sources) {
     // Discovery must not read through a linked tier/skill/entry into unrelated
     // files. Ignore only the unsafe entry so ordinary local skills still route.
@@ -62,6 +75,14 @@ function collectSkills(root = Q, options = {}) {
   // Quarantine both ambiguous copies before reading either description. A
   // migrated library must not hide unrelated skills or silently select a tier.
   for (const item of candidates) if (!ambiguous.has(item.name.toLowerCase())) { if (roots && !roots.ordinaryWithin(root, item.path, false, bindings)) continue; const aliases = mergedAliases(item.path); entries.push({ ...item, description: desc(item.path, root, bindings), ...(aliases.length ? { aliases } : {}) }); }
+  for (const [id, provider] of pluginEntries(root, options.pluginProviders)) {
+    if (!id.startsWith('skill:')) continue;
+    const name = id.slice(6);
+    if (names.has(name.toLowerCase())) continue;
+    const aliases = mergedAliases(provider.file);
+    entries.push({ name, tier: 'plugin', plugin: provider.plugin, path: provider.file.split(path.sep).join('/'),
+      description: desc(provider.file, root, bindings), ...(aliases.length ? { aliases } : {}) });
+  }
   Object.defineProperty(entries, 'diagnostics', { value: [...ambiguous].sort().map(name => ({ code: 'AMBIGUOUS_SKILL_QUARANTINED', name })), enumerable: false });
   return entries.sort((a, b) => a.tier.localeCompare(b.tier) || a.name.localeCompare(b.name));
 }
@@ -78,12 +99,14 @@ function renderCatalog(entries, root = Q) {
     ['常驻（core）', entries.filter((entry) => entry.tier === 'core')],
     ['按需（library）', entries.filter((entry) => entry.tier === 'library')],
   ];
+  const plugins = entries.filter(entry => entry.tier === 'plugin');
+  if (plugins.length) groups.push(['用户插件（plugin）', plugins]);
   const lines = [
     '# 技能目录',
     '',
     '> 由 `scripts/build-skills-index.cjs` 从 `skills/` 与 `skills-library/` 的 SKILL.md 生成；只读导航，不常驻注入。查询用 `skill-load.cjs`，增删技能后重建，`--check` 校验是否过期。',
     '',
-    `core ${groups[0][1].length} / library ${groups[1][1].length}，合计 ${entries.length}。`,
+    `core ${groups[0][1].length} / library ${groups[1][1].length}${plugins.length ? ' / plugin ' + plugins.length : ''}，合计 ${entries.length}。`,
     '',
   ];
   for (const [title, group] of groups) {
@@ -98,11 +121,21 @@ function renderCatalog(entries, root = Q) {
   return lines.join('\n') + '\n';
 }
 
-module.exports = { collectSkills, renderCatalog, catalogPath: CATALOG };
+module.exports = { collectSkills, renderCatalog, pluginEntries, catalogPath: CATALOG };
 if (require.main === module) {
   try {
+    const args = process.argv.slice(2);
+    if (args.length === 1 && args[0] === '--help') {
+      console.log('用法：build-skills-index.cjs [--check]，默认一起重建索引和导航；--check 只检查 SKILLS.md 是否过期。');
+      return;
+    }
+    if (args.length && (args.length !== 1 || args[0] !== '--check')) throw new Error('仅支持 --check 或 --help');
+    const check = args[0] === '--check';
+    const { fileSnapshot, replaceFiles } = require('./skill-metadata.cjs');
+    const indexBefore = check ? null : fileSnapshot(OUT);
+    const catalogBefore = check ? null : fileSnapshot(CATALOG);
     const entries = collectSkills();
-    if (process.argv.includes('--check')) {
+    if (check) {
       let current = '';
       try { current = fs.readFileSync(CATALOG, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       if (current !== renderCatalog(entries)) {
@@ -121,8 +154,11 @@ if (require.main === module) {
         process.exitCode = 2;
         return;
       }
-      fs.writeFileSync(OUT, JSON.stringify({ generated_at: new Date().toISOString(), count: entries.length, entries, diagnostics: entries.diagnostics }, null, 1));
-      fs.writeFileSync(CATALOG, renderCatalog(entries));
+      const index = { generated_at: new Date().toISOString(), count: entries.length, entries, diagnostics: entries.diagnostics };
+      replaceFiles([
+        { file: OUT, bytes: JSON.stringify(index, null, 1), expected: indexBefore },
+        { file: CATALOG, bytes: renderCatalog(entries), expected: catalogBefore },
+      ]);
       console.log('index=' + entries.length + ' core=' + entries.filter((e) => e.tier === 'core').length + ' library=' + entries.filter((e) => e.tier === 'library').length);
       console.log(OUT);
       console.log(CATALOG);

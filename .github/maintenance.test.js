@@ -1,23 +1,46 @@
 'use strict';
 const test = require('node:test');
+const { secureLockProfile } = require('./helpers/lock-profile.cjs');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
+const crypto = require('node:crypto');
 const { spawnSync } = require('child_process');
 const { encodeTar, archiveEntries } = require('../scripts/archive-entries.cjs');
+const { metadataFor } = require('../scripts/pack-share-extras.cjs');
 const { createNonSystemTemp } = require('./helpers/non-system-temp.cjs');
+const { IMPORT_APPLY_TIMEOUT_MS, IMPORT_CONTROL_TIMEOUT_MS } = require('./test-timeouts.cjs');
 const source = path.resolve(__dirname, '..');
 
-function fixture(body, { t, nonSystem = false } = {}) {
+function spawnDetails(result) {
+  return JSON.stringify({
+    status: result.status,
+    signal: result.signal,
+    elapsedMs: result.elapsedMs,
+    error: result.error && { code: result.error.code, syscall: result.error.syscall, message: result.error.message },
+    stdout: result.stdout,
+    stderr: result.stderr,
+  });
+}
+
+function fixture(body, { t, nonSystem = false, privateLockProfile = false } = {}) {
   const selected = nonSystem ? createNonSystemTemp({ source }) : null;
   if (selected && !selected.base) { t.skip(selected.reason); return; }
   const base = selected ? selected.base : fs.mkdtempSync(path.join(os.tmpdir(), 'maintenance-test-'));
   const home = path.join(base, 'home'), client = path.join(home, '.qoder');
   fs.mkdirSync(home);
-  const env = { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client, TEMP: base, TMP: base, TMPDIR: base, APPDATA: path.join(home, 'AppData'), LOCALAPPDATA: path.join(home, 'Local') };
-  const run = (script, args) => spawnSync(process.execPath, [path.join(source, 'scripts', script), ...args], { env, encoding: 'utf8', timeout: 60000 });
+  const localAppData = path.join(home, 'Local');
+  fs.mkdirSync(localAppData);
+  if (privateLockProfile && process.platform === 'win32') secureLockProfile(localAppData);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: client, TEMP: base, TMP: base, TMPDIR: base, APPDATA: path.join(home, 'AppData'), LOCALAPPDATA: localAppData };
+  const run = (script, args, timeout = 60000) => {
+    const startedAt = Date.now();
+    const result = spawnSync(process.execPath, [path.join(source, 'scripts', script), ...args], { env, encoding: 'utf8', timeout });
+    result.elapsedMs = Date.now() - startedAt;
+    return result;
+  };
   const archive = (entries, name = 'memory.tar.gz') => {
     const file = path.join(base, name);
     fs.writeFileSync(file, zlib.gzipSync(encodeTar(entries.map(([name, text]) => ({ name, data: Buffer.from(text) })))));
@@ -29,24 +52,66 @@ function fixture(body, { t, nonSystem = false } = {}) {
 for (const prefix of ['', 'qoder-memory-export-demo/']) {
   test('memory import supports root layout ' + (prefix || 'flat') + ' without implicit writes', () => fixture(f => {
     const file = f.archive([[prefix + 'MEMORY.md', '- [A](a.md)'], [prefix + 'a.md', 'approved memory']]);
-    assert.equal(f.run('import-memory.cjs', [file]).status, 0);
+    assert.equal(f.run('import-memory.cjs', [file], IMPORT_CONTROL_TIMEOUT_MS).status, 0);
     assert.equal(fs.existsSync(f.client), false);
-    const r = f.run('import-memory.cjs', [file, '--apply']);
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(fs.readFileSync(path.join(f.client, 'memory/a.md'), 'utf8'), 'approved memory');
-    assert.equal(f.run('import-memory.cjs', [file, '--apply']).status, 0);
-  }));
+    const r = f.run('import-memory.cjs', [file, '--apply'], IMPORT_APPLY_TIMEOUT_MS);
+    assert.equal(r.status, 0, spawnDetails(r));
+    assert.equal(fs.existsSync(f.memory), false);
+    const archiveSha256 = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    const quarantineItems = path.join(f.client, '.memory-quarantine', archiveSha256, 'items');
+    for (const [name, text] of [['MEMORY.md', '- [A](a.md)'], ['a.md', 'approved memory']]) {
+      const itemSha256 = crypto.createHash('sha256').update(text).digest('hex');
+      assert.equal(fs.readFileSync(path.join(quarantineItems, itemSha256 + '.bin'), 'utf8'), text);
+    }
+    assert.equal(f.run('import-memory.cjs', [file, '--apply'], IMPORT_APPLY_TIMEOUT_MS).status, 0);
+  }, { privateLockProfile: true }));
 }
 
-test('memory conflict rejects the entire import, including new files', () => fixture(f => {
+test('memory import leaves active files untouched and quarantines all imported files', () => fixture(f => {
   const file = f.archive([['MEMORY.md', 'new index'], ['a.md', 'new memory']]);
   fs.mkdirSync(path.join(f.client, 'memory'), { recursive: true });
-  fs.writeFileSync(path.join(f.client, 'memory/MEMORY.md'), 'existing index');
-  const r = f.run('import-memory.cjs', [file, '--apply']);
-  assert.equal(r.status, 2);
-  assert.equal(fs.readFileSync(path.join(f.client, 'memory/MEMORY.md'), 'utf8'), 'existing index');
+  const existingIndex = path.join(f.client, 'memory/MEMORY.md');
+  fs.writeFileSync(existingIndex, 'existing index');
+  const r = f.run('import-memory.cjs', [file, '--apply'], IMPORT_APPLY_TIMEOUT_MS);
+  assert.equal(r.status, 0, spawnDetails(r));
+  assert.equal(fs.readFileSync(existingIndex, 'utf8'), 'existing index');
   assert.equal(fs.existsSync(path.join(f.client, 'memory/a.md')), false);
-}));
+  const archiveSha256 = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const quarantineItems = path.join(f.client, '.memory-quarantine', archiveSha256, 'items');
+  for (const text of ['new index', 'new memory']) {
+    const itemSha256 = crypto.createHash('sha256').update(text).digest('hex');
+    assert.equal(fs.readFileSync(path.join(quarantineItems, itemSha256 + '.bin'), 'utf8'), text);
+  }
+}, { privateLockProfile: true }));
+
+test('generic memory export includes a runnable importer and its risk-scanner dependencies', () => fixture(f => {
+  const generated = metadataFor(source).files['qoder-memory-export-generic.tar.gz'];
+  const packagedFiles = new Map(archiveEntries('qoder-memory-export-generic.tar.gz', generated).map(entry => [entry.name, entry.data]));
+  const required = [
+    'import-memory.cjs', 'archive-entries.cjs', 'client-root.js', 'capability-roots.cjs',
+    'continuity-store-lock.cjs', 'memory-risk.cjs', 'secret-patterns.cjs',
+  ];
+  for (const name of required) {
+    const relative = 'scripts/' + name;
+    assert.deepEqual(packagedFiles.get(relative), fs.readFileSync(path.join(source, relative)), relative);
+    const target = path.join(f.base, relative);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, packagedFiles.get(relative));
+  }
+
+  const input = f.archive([['MEMORY.md', 'safe preview']]);
+  const startedAt = Date.now();
+  const result = spawnSync(process.execPath, [path.join(f.base, 'scripts/import-memory.cjs'), input, '--client-root', f.client], {
+    cwd: f.base,
+    encoding: 'utf8',
+    timeout: IMPORT_CONTROL_TIMEOUT_MS,
+    env: f.env,
+  });
+  result.elapsedMs = Date.now() - startedAt;
+  assert.equal(result.status, 0, spawnDetails(result));
+  assert.equal(JSON.parse(result.stdout).items[0].reviewStatus, 'preview-only');
+  assert.equal(fs.existsSync(f.client), false);
+}, { privateLockProfile: true }));
 
 test('archive path traversal and corrupted headers are rejected before import', () => fixture(f => {
   assert.throws(() => encodeTar([{ name: '../escape.md', data: Buffer.from('x') }]), /unsafe/);
@@ -54,9 +119,9 @@ test('archive path traversal and corrupted headers are rejected before import', 
   data[0] ^= 1;
   const file = path.join(f.base, 'bad.tar.gz');
   fs.writeFileSync(file, zlib.gzipSync(data));
-  assert.equal(f.run('import-memory.cjs', [file, '--apply']).status, 2);
+  assert.equal(f.run('import-memory.cjs', [file, '--apply'], IMPORT_CONTROL_TIMEOUT_MS).status, 2);
   assert.equal(fs.existsSync(f.client), false);
-}));
+}, { privateLockProfile: true }));
 
 test('archive encoder roundtrip preserves independent input bytes', () => {
   const entries = [{ name: 'MEMORY.md', data: Buffer.from('index') }, { name: 'a.md', data: Buffer.from([0, 127, 255]) }];
@@ -134,6 +199,68 @@ test('valid MCP configuration preserves unrelated values', () => fixture(f => {
   assert.equal(actual.mcpServers.context7.type, 'http');
 }));
 
+test('the distributed skills retain required routing cues and local references', () => fixture(f => {
+  const skills = path.join(f.client, 'skills');
+  fs.cpSync(path.join(source, 'skills'), skills, {
+    recursive: true,
+    filter: file => path.basename(file) !== 'node_modules',
+  });
+  const result = f.run('skills-doctor.cjs', []);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /VERDICT=CLEAN/);
+}));
+
+test('skill doctor measures decoded block descriptions at the package limit', () => fixture(f => {
+  const dir = path.join(f.client, 'skills/demo');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const length of [300, 301]) {
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: demo\ndescription: >-\n  ' + 'a'.repeat(length) + '\n---\n');
+    const result = f.run('skills-doctor.cjs', []);
+    assert.equal(result.status, length === 300 ? 0 : 1, result.stdout + result.stderr);
+  }
+}));
+
+test('skill doctor backs up the complete old tree and restores it if publication fails', () => fixture(f => {
+  const origin = path.join(f.client, 'skills/demo');
+  const cn = path.join(f.home, '.qoder-cn');
+  const target = path.join(cn, 'skills/demo');
+  fs.mkdirSync(origin, { recursive: true });
+  fs.mkdirSync(path.join(target, 'node_modules/local-only'), { recursive: true });
+  const text = version => '---\nname: demo\ndescription: ' + version + '\n---\n';
+  fs.writeFileSync(path.join(origin, 'SKILL.md'), text('current'));
+  fs.writeFileSync(path.join(target, 'SKILL.md'), text('old'));
+  const extra = 'node_modules/local-only/personal.txt';
+  fs.writeFileSync(path.join(target, extra), 'mine');
+  const fail = path.join(f.base, 'interrupt.cjs');
+  fs.writeFileSync(fail, `
+    const fs = require('node:fs');
+    const rename = fs.renameSync;
+    let interrupted = false;
+    fs.renameSync = function (from, to) {
+      if (!interrupted && to === process.env.FIXTURE_TARGET) {
+        interrupted = true;
+        throw new Error('fixture publication interrupted');
+      }
+      return rename(from, to);
+    };
+  `);
+  const run = () => f.run('skills-doctor.cjs', ['apply-sync', '--apply']);
+  f.env.FIXTURE_TARGET = target;
+  f.env.NODE_OPTIONS = '--require ' + JSON.stringify(fail.split(path.sep).join('/'));
+  const interrupted = run();
+  assert.notEqual(interrupted.status, 0);
+  assert.match(interrupted.stdout + interrupted.stderr, /fixture publication interrupted/);
+  assert.equal(fs.readFileSync(path.join(target, 'SKILL.md'), 'utf8'), text('old'));
+  assert.equal(fs.readFileSync(path.join(target, extra), 'utf8'), 'mine');
+  delete f.env.NODE_OPTIONS;
+  const success = run();
+  assert.equal(success.status, 0, success.stdout + success.stderr);
+  assert.equal(fs.readFileSync(path.join(target, 'SKILL.md'), 'utf8'), text('current'));
+  const backup = success.stdout.match(/^BACKUP +(.+)$/m)[1].trim();
+  assert.equal(fs.readFileSync(path.join(backup, 'SKILL.md'), 'utf8'), text('old'));
+  assert.equal(fs.readFileSync(path.join(backup, extra), 'utf8'), 'mine');
+}));
+
 for (const side of ['.qoder', '.qoder-cn']) {
   for (const invalid of [false, true]) {
     test('single-client doctor preserves topology: ' + side + ' invalid=' + invalid, () => fixture(f => {
@@ -163,6 +290,13 @@ const guidanceSection = (start, end) => {
   assert.ok(from >= 0 && to > from);
   return text.slice(from, to);
 };
+test('the personal setup prompt limits a base install and respects client preferences', () => {
+  const guide = fs.readFileSync(path.join(source, 'Qoder-个人规则生成提示词.md'), 'utf8');
+  assert.match(guide, /install-package\.cjs --skills-scope base --dry-run/);
+  assert.match(guide, /askTool=false/);
+  assert.doesNotMatch(guide, /确认基础安装后 `--yes`/);
+});
+
 test('desktop maintenance stays inside approved scope', () => {
   const text = guidanceSection('### 桌面自动化', '### 数据库');
   assert.ok(text.includes('升级限于已获批准的维护任务'));
@@ -219,6 +353,54 @@ for (const options of [
     } else assert.equal(JSON.parse(fs.readFileSync(settings, 'utf8')).preserved, true);
   }, { t, nonSystem: options.includes('offline') }));
 }
+
+test('MCP menu accepts a quoted Cua directory and handles closed input before writing', t => fixture(f => {
+  const install = path.join(f.base, '本地 driver');
+  const preview = input => spawnSync(process.execPath, [path.join(source, 'mcp/install-mcp.cjs'), '--dry-run'], {
+    env: f.env, input, encoding: 'utf8', timeout: 20000,
+  });
+  for (const choice of ['1', '2']) {
+    const result = preview([choice, '"' + install + '"', '3', 'n', 'n', ''].join('\r\n'));
+    assert.equal(result.status, 0, spawnDetails(result));
+    assert.ok(result.stdout.includes(install), result.stdout);
+    assert.doesNotMatch(result.stdout, /mcpServers\.(?:context7|dbhub)/);
+  }
+  const closed = preview('1\n');
+  assert.equal(closed.status, 1, spawnDetails(closed));
+  assert.match(closed.stderr, /输入已结束/);
+  assert.equal(fs.existsSync(install), false);
+  assert.equal(fs.existsSync(f.client), false);
+}, { t, nonSystem: true }));
+
+test('MCP core menu defaults to skipping absent offline drivers and rejects unknown choices', () => fixture(f => {
+  const script = path.join(f.base, 'install-mcp.cjs');
+  fs.copyFileSync(path.join(source, 'mcp/install-mcp.cjs'), script);
+  const preview = input => spawnSync(process.execPath, [script, '--dry-run', '--skip-dbhub'], {
+    env: f.env, input, encoding: 'utf8', timeout: 20000,
+  });
+  const skipped = preview('\nn\n');
+  assert.equal(skipped.status, 0, spawnDetails(skipped));
+  assert.doesNotMatch(skipped.stdout, /mcpServers\./);
+  const invalid = preview('9\n');
+  assert.equal(invalid.status, 1, spawnDetails(invalid));
+  assert.match(invalid.stderr, /选项应为/);
+  assert.equal(fs.existsSync(f.client), false);
+}));
+
+test('MCP Windows launcher preserves installer failures without pausing CLI calls', { skip: process.platform !== 'win32' }, () => fixture(f => {
+  const launch = args => spawnSync(process.env.ComSpec, ['/d', '/c', 'install-mcp.cmd ' + args], {
+    cwd: path.join(source, 'mcp'), env: f.env, input: '', encoding: 'utf8', timeout: 20000,
+  });
+  const invalid = launch('--yes --dry-run --invalid-option');
+  assert.equal(invalid.status, 2, spawnDetails(invalid));
+  assert.equal(invalid.stdout, '');
+  const missingDir = launch('--yes --dry-run --cua offline --skip-dbhub');
+  assert.equal(missingDir.status, 1, spawnDetails(missingDir));
+  assert.match(missingDir.stderr, /--install-dir/);
+  const valid = launch('--yes --dry-run --skip-cua --skip-dbhub');
+  assert.equal(valid.status, 0, spawnDetails(valid));
+  assert.equal(fs.existsSync(f.client), false);
+}));
 
 for (const options of [['--cua', 'unknown'], ['--dbhub', 'unknown'], ['--config-dir'], ['--not-a-real-option']]) {
   test('MCP invalid options stop before effects: ' + options.join(' '), () => fixture(f => {
@@ -977,8 +1159,14 @@ test('backflow keeps shell failure and visual evidence consumption gates', () =>
   assert.ok(ui.includes('## 零、审美前置门'));
   assert.ok(ui.includes('## 一·五、改动回归矩阵'));
   const evolution = fs.readFileSync(path.join(source, 'skills/self-evolution/SKILL.md'), 'utf8');
-  assert.ok(evolution.includes('~/.qoder/scripts/evolution-capture.cjs'));
+  assert.ok(evolution.includes('Qoder 的 `~/.qoder`'));
+  assert.ok(evolution.includes('Qoder CN 的 `~/.qoder-cn`'));
+  assert.ok(evolution.includes('(../../scripts/evolution-capture.cjs)挂在 Stop'));
   assert.ok(evolution.includes('必须接在 `stop-gate.js` **之前**'));
+  const { HOOKS } = require('../scripts/workflow-profile.cjs');
+  const stopScripts = HOOKS.filter(([event]) => event === 'Stop').map(([, script]) => script);
+  const capture = stopScripts.indexOf('evolution-capture.cjs');
+  assert.ok(capture >= 0 && capture < stopScripts.indexOf('stop-gate.js'));
 });
 
 test('public hook guide covers the actual complete profile and install IDs', () => {
@@ -1061,6 +1249,18 @@ test('skill guidance avoids unsupported forensic and scope claims', () => {
   const asar = read('skills/electron-app-stuck-spinner-triage/references/electron-asar-code-forensics/SKILL.md');
   assert.equal(asar.includes('出厂二进制未被改动，缺陷不在'), false);
   assert.ok(asar.includes('不能单独证明出厂原版'));
+  for (const instructions of [spinner, asar]) {
+    assert.match(instructions, /node "\$P"/);
+    assert.doesNotMatch(instructions, /^P="node |^\$P /m);
+  }
+  const hid = read('skills/hid-device-protocol-probe/SKILL.md');
+  assert.match(hid, /err=31 \(`ERROR_GEN_FAILURE`\)/);
+  assert.match(hid, /`ERROR_NOT_SUPPORTED` is 50/);
+  assert.match(hid, /-File "<已审查辅助脚本目录>\\hid-rw-probe\.ps1"/);
+  assert.doesNotMatch(hid, /-WindowMs 2500 \\\s*\r?\n/);
+  const realtime = read('skills/realtime-channel-delivery-triage/SKILL.md');
+  assert.match(realtime, /协议明确定义的 echo 响应仅证明该次探测往返成功/);
+  assert.doesNotMatch(realtime, /echo 只能证明双向通道/);
   const shipped = read('skills/shipped-app-js-patch-hygiene/SKILL.md');
   assert.ok(shipped.includes('官方安装包/发布哈希'));
   assert.ok(shipped.includes('不能单凭它认定原版'));

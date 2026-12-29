@@ -43,8 +43,7 @@ const SKIP_CUA = has('skip-cua');
 const SKIP_DBHUB = has('skip-dbhub');
 const CUA_MODE = get('cua', 'auto');
 const DBHUB_MODE = get('dbhub', 'auto');
-const INSTALL_DIR_RAW = get('install-dir', null);
-let INSTALL_DIR = INSTALL_DIR_RAW ? path.resolve(INSTALL_DIR_RAW) : null;
+let installDirArg = get('install-dir', null);
 const KIT = __dirname;
 const OFFLINE = path.join(KIT, 'offline');
 const SETTINGS = path.join(CONFIG, 'settings.json');
@@ -74,29 +73,54 @@ function validateHooks(hooks) {
     }
   }
 }
-const CUA_GUARD_MATCHER = 'mcp_call|mcp__cua[_-]?driver__.*|^Bash$';
+const OLD_CUA_GUARD_MATCHER = 'mcp_call|mcp__cua[_-]?driver__.*|^Bash$';
+const CUA_GUARD_MATCHER = 'mcp_call|mcp__cua[_-]?(?:driver|computer[_-]?use)__.*|^Bash$';
 function guardCommandPaths(command) {
   const match = String(command || '').match(/^\s*(?:"([^"\r\n]+)"|([^\s"'`|&;<>$()]+))\s+(?:"([^"\r\n]+)"|([^\s"'`|&;<>$()]+))\s*$/);
   return match ? [match[1] || match[2], match[3] || match[4]] : null;
 }
 function sameGuardPath(actual, expected) {
+  if (typeof actual !== 'string' || !path.isAbsolute(actual)) return false;
   const canonical = value => { const resolved = path.resolve(value); try { return fs.realpathSync(resolved); } catch { return resolved; } };
   const left = canonical(actual), right = canonical(expected);
   return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
 }
+function isGuardInvocation(hook, event, guard) {
+  const parts = [hook.command, ...(Array.isArray(hook.args) ? hook.args : [hook.args])];
+  const references = pattern => parts.some(value => typeof value === 'string' && pattern.test(value));
+  const conflict = () => new Error('hooks.' + event + ' 已有守卫或 dispatcher 接线冲突，原配置未修改');
+  if (references(/(?:pre|post)-tool-dispatcher\.js/i)) throw conflict();
+  if (references(/run-package-hook\.cjs/i)) {
+    // The complete profile keeps the target in a client-bound launcher payload.
+    const { packageHook } = require('../scripts/hook-targets.cjs').inspectHookTargets(hook);
+    if (!packageHook || /(?:pre|post)-tool-dispatcher\.js/i.test(packageHook.script)) throw conflict();
+    if (packageHook.script !== 'cua-cursor-guard.js') return false;
+    const launcher = path.join(CONFIG, 'scripts/run-package-hook.cjs');
+    if (!Array.isArray(hook.args) || !sameGuardPath(hook.command, process.execPath)
+      || !sameGuardPath(hook.args[0], launcher) || !fs.existsSync(launcher)
+      || !sameGuardPath(packageHook.client, CONFIG) || packageHook.event !== event || packageHook.args.length
+      || (packageHook.timeout !== undefined && packageHook.timeout !== hook.timeout)) throw conflict();
+    return true;
+  }
+  if (!references(/cua-cursor-guard\.js/i)) return false;
+  const paths = hook.args === undefined ? guardCommandPaths(hook.command) : parts;
+  if (!paths || paths.length !== 2 || (hook.args !== undefined && !Array.isArray(hook.args))
+    || !sameGuardPath(paths[0], process.execPath) || !sameGuardPath(paths[1], guard)) throw conflict();
+  return true;
+}
 function guardWiring(settings, guard) {
   return ['PreToolUse', 'PostToolUse'].map(event => {
-    const entries = settings.hooks?.[event] || [];
-    const existing = entries.filter(entry => entry.hooks.some(hook => /cua-cursor-guard\.js/i.test(String(hook.command || ''))));
-    if (existing.length) {
-      const entry = existing[0], hook = entry.hooks[0];
-      const paths = guardCommandPaths(hook.command);
-      const valid = existing.length === 1 && entry.hooks.length === 1 && entry.matcher === CUA_GUARD_MATCHER
-        && hook.type === 'command' && hook.timeout === 10 && paths
-        && sameGuardPath(paths[0], process.execPath) && sameGuardPath(paths[1], guard);
-      if (!valid) throw new Error('hooks.' + event + ' 已有 cua-cursor-guard 条目但 type/完整命令/matcher/timeout 不匹配，原配置未修改');
+    let existing;
+    for (const entry of settings.hooks?.[event] || []) for (const hook of entry.hooks) {
+      if (!isGuardInvocation(hook, event, guard)) continue;
+      if (existing || entry.hooks.length !== 1 || ![undefined, OLD_CUA_GUARD_MATCHER, CUA_GUARD_MATCHER].includes(entry.matcher)
+        || hook.type !== 'command' || hook.env || hook.shell || !Number.isSafeInteger(hook.timeout)
+        || hook.timeout < 10 || hook.timeout > Math.floor(0x7fffffff / 1000)) {
+        throw new Error('hooks.' + event + ' 已有 cua-cursor-guard 条目但 type/完整命令/matcher/timeout 不匹配，原配置未修改');
+      }
+      existing = entry;
     }
-    return { event, exists: existing.length === 1 };
+    return { event, existing };
   });
 }
 function backup(p) {
@@ -138,20 +162,20 @@ function installedCuaVersion(exe) {
   return m ? m[1] : null;
 }
 function findCuaExe() {
-  const cands = INSTALL_DIR ? [path.join(INSTALL_DIR, 'cua-driver.exe')] : [];
-  if (!INSTALL_DIR_RAW) {
+  const cands = installDirArg ? [path.resolve(installDirArg, 'cua-driver.exe')] : [];
+  if (!installDirArg) {
     cands.push(path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe'));
     cands.push(path.join(os.homedir(), '.cua-driver', 'packages', 'current', 'cua-driver.exe'));
   }
   return cands.find(p => p && fs.existsSync(p) && fs.statSync(p).isFile()) || null;
 }
 function checkedInstallDir() {
-  if (!INSTALL_DIR) throw new Error('安装 cua-driver 需要 --install-dir 指定非系统盘目录');
+  if (!installDirArg) throw new Error('安装 cua-driver 需要 --install-dir 指定非系统盘目录');
+  const dir = path.resolve(installDirArg);
   const drive = value => path.win32.parse(value).root.replace(/[\\/]+$/, '').toLowerCase();
   const systemDrive = String(process.env.SystemDrive || path.win32.parse(process.env.SystemRoot || 'C:/Windows').root).replace(/[\\/]+$/, '').toLowerCase();
-  const raw = INSTALL_DIR_RAW || INSTALL_DIR;
-  if (drive(raw) === systemDrive || drive(INSTALL_DIR) === systemDrive || raw.startsWith('\\\\') || raw.startsWith('//')) throw new Error('cua-driver 安装目录必须在非系统盘本地路径');
-  let ancestor = INSTALL_DIR;
+  if (drive(installDirArg) === systemDrive || drive(dir) === systemDrive || installDirArg.startsWith('\\\\') || installDirArg.startsWith('//')) throw new Error('cua-driver 安装目录必须在非系统盘本地路径');
+  let ancestor = dir;
   for (;;) {
     try { fs.lstatSync(ancestor); break; }
     catch (error) {
@@ -160,9 +184,9 @@ function checkedInstallDir() {
     }
   }
   if (!fs.statSync(ancestor).isDirectory()) throw new Error('cua-driver 安装路径的已有父级不是目录');
-  const resolved = path.resolve(fs.realpathSync(ancestor), path.relative(ancestor, INSTALL_DIR));
+  const resolved = path.resolve(fs.realpathSync(ancestor), path.relative(ancestor, dir));
   if (drive(resolved) === systemDrive) throw new Error('cua-driver 安装目录实际指向系统盘');
-  return INSTALL_DIR;
+  return dir;
 }
 function emptyInstallDir() {
   const dir = checkedInstallDir();
@@ -290,9 +314,14 @@ function createAutostart(exe) {
 async function main() {
   const interactive = !YES;
   const rl = interactive ? readline.createInterface({ input: process.stdin, output: process.stdout }) : null;
-  const ask = (q, def) => {
-    if (!rl) return Promise.resolve(def);
-    return new Promise((resolve) => rl.question(q, (a) => resolve(String(a).trim() || def)));
+  // Keep pasted or piped answers in order and fail if input ends mid-menu.
+  const answers = rl?.[Symbol.asyncIterator]();
+  const ask = async (prompt, fallback = '') => {
+    rl.setPrompt(prompt);
+    rl.prompt();
+    const { value, done } = await answers.next();
+    if (done) throw new Error('输入已结束，请完成交互选择或使用 --yes 和显式参数');
+    return value.trim() || fallback;
   };
 
   log(`配置目录: ${CONFIG}`);
@@ -326,8 +355,10 @@ async function main() {
       log('  2) 联网下载最新版（GitHub 不通时会失败）');
       log('  3) 跳过（不安装、不注册）');
       log('  4) 仅注册已安装的版本');
-      cuaChoice = await ask('选择 [默认 1]: ', '1');
-      cuaChoice = cuaChoice === '1' ? 'offline' : cuaChoice === '2' ? 'online' : cuaChoice === '3' ? 'skip' : 'register';
+      const fallback = b ? '1' : '3';
+      const choice = await ask('选择 [默认 ' + fallback + ']: ', fallback);
+      cuaChoice = { 1: 'offline', 2: 'online', 3: 'skip', 4: 'register' }[choice];
+      if (typeof cuaChoice !== 'string') throw new Error('cua-driver 选项应为 1 至 4');
     } else {
       cuaChoice = b ? 'offline' : existing ? 'register' : 'skip';
     }
@@ -337,6 +368,12 @@ async function main() {
   if ((cuaChoice === 'offline' || cuaChoice === 'online') && unsupportedCuaPlatform) {
     if (DRY) log('- [预览] 当前平台不是 Windows x64；执行阶段将拒绝安装 cua-driver');
     else throw new Error('包内与官方 cua-driver 资产仅支持 Windows x64；当前平台未安装');
+  }
+  const needsInstall = cuaChoice === 'online' || (cuaChoice === 'offline' && b && existingVersion !== b.version);
+  if (interactive && needsInstall && !installDirArg) {
+    const answer = await ask('cua-driver 安装目录（非系统盘本地空目录）: ');
+    installDirArg = answer.replace(/^"(.*)"$/, '$1').trim();
+    if (!installDirArg) throw new Error('需要指定 cua-driver 安装目录');
   }
   if (cuaChoice === 'offline') {
     if (!b) throw new Error('包内没有离线 cua-driver；不自动改用联网安装');
@@ -358,8 +395,14 @@ async function main() {
       }
     }
   } else if (cuaChoice === 'online') {
-    if (DRY) log('- [预览] 将查询 GitHub 最新 release 并下载校验');
-    else cuaExe = await installCuaOnline();
+    if (DRY) {
+      log('- [预览] 将查询 GitHub 最新 release 并下载校验');
+      if (installDirArg) {
+        const dir = checkedInstallDir();
+        log('- [预览] 将释放 cua-driver 到 ' + dir);
+        cuaExe = path.join(dir, 'cua-driver.exe');
+      }
+    } else cuaExe = await installCuaOnline();
   } else if (cuaChoice === 'register') {
     if (!cuaExe) throw new Error('未找到已安装的 cua-driver.exe，无法注册');
     if (!DRY && !installedCuaVersion(cuaExe)) throw new Error('无法确认已安装 cua-driver 的版本，未注册');
@@ -429,7 +472,7 @@ async function main() {
 
   // ---- 守卫 ----
   let guardChoice = WIRE_GUARD;
-  if (!WIRE_GUARD && !SKIP_CUA && interactive && cuaExe) {
+  if (!WIRE_GUARD && cuaChoice !== 'skip' && interactive && cuaExe) {
     const a = await ask('\n是否接线鼠标抢占守卫（cua-cursor-guard）？[y/N]: ', 'n');
     guardChoice = /^y/i.test(a);
   }
@@ -438,11 +481,14 @@ async function main() {
     if (!fs.existsSync(guard)) warn(`守卫脚本不存在: ${guard}（先把包内 scripts/ 复制过去）`);
     else {
       settings.hooks = settings.hooks || {};
-      for (const { event: evt, exists } of guardWiring(settings, guard)) {
+      for (const { event: evt, existing } of guardWiring(settings, guard)) {
         settings.hooks[evt] = settings.hooks[evt] || [];
-        if (!exists) {
+        if (!existing) {
           settings.hooks[evt].push({ matcher: CUA_GUARD_MATCHER, hooks: [{ type: 'command', command: `"${process.execPath}" "${guard}"`, timeout: 10 }] });
           planned.push(`hooks.${evt}（cua-cursor-guard）`);
+        } else if (existing.matcher === OLD_CUA_GUARD_MATCHER) {
+          existing.matcher = CUA_GUARD_MATCHER;
+          planned.push('hooks.' + evt + '（扩展 cua-computer-use 匹配）');
         } else log(`- hooks.${evt} 已接线，跳过`);
       }
     }

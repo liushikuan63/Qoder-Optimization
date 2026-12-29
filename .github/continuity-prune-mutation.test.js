@@ -11,8 +11,10 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
 const SOURCE = path.join(__dirname, '..', 'scripts', 'continuity.cjs');
+const STORE_LOCK_SOURCE = path.join(__dirname, '..', 'scripts', 'continuity-store-lock.cjs');
 const src = fs.readFileSync(SOURCE, 'utf8');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qo-continuity-mutation-'));
+fs.copyFileSync(STORE_LOCK_SOURCE, path.join(root, 'continuity-store-lock.cjs'));
 process.env.CONTINUITY_PRUNE_TMP = root;
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -31,12 +33,18 @@ function cutBetween(text, startNeedle, endNeedle) {
 }
 
 // M4：摘掉跨设备复制后的逐文件字节核对
-const m4 = cutBetween(src, '    // 跨设备复制后必须逐文件核字节', '    fs.rmSync(src, { recursive: true, force: false });');
+const m4 = replaceOnce(src,
+  '      if (!verifyQuarantineInventory(dest, expected) || !verifyQuarantineInventory(src, expected)) {\n'
+  + "        throw new Error('COPY_VERIFY_FAILED');\n"
+  + '      }\n', '');
 // M5：缓存键、缓存条目、活动判定三处一起退回不看 sidecar
 const m5 = (() => {
   let out = replaceOnce(src,
-    '    if (cached && cached.dbMtime === dbMtime && cached.dbSize === dbSize && cached.legacyMtime === legacyMtime\n'
+    '    if (cached && cached.safeSnapshotVersion === 1 && cached.dbMtime === dbMtime && cached.dbSize === dbSize\n'
+    + '      && cached.dbIno === (dbStat?.ino || 0) && cached.dbDev === (dbStat?.dev || 0)\n'
+    + '      && cached.legacyMtime === legacyMtime\n'
     + '      && cached.walMtime === walMtime && cached.walSize === walSize\n'
+    + '      && cached.walIno === (walStat?.ino || 0) && cached.walDev === (walStat?.dev || 0)\n'
     + '      && cached.shmMtime === shmMtime && cached.shmSize === shmSize) {',
     '    if (cached && cached.dbMtime === dbMtime && cached.dbSize === dbSize && cached.legacyMtime === legacyMtime) {');
   out = replaceOnce(out, '        dbMtime, dbSize, legacyMtime, walMtime, walSize, shmMtime, shmSize,\n', '        dbMtime, dbSize, legacyMtime,\n');
@@ -45,13 +53,13 @@ const m5 = (() => {
 })();
 // M6：摘掉 quota 的年龄下限
 const m6 = replaceOnce(src,
-  '    const evictable = sessions.filter(item => !item.manual && item.reasons.length === 0\n'
+  '    const evictable = sessions.filter(item => !item.manual && !item.databaseUnavailable && item.reasons.length === 0\n'
   + '      && (item.lastActivity ? (now - item.lastActivity) / 86400000 : Infinity) > policy.orphanGraceDays)\n'
   + '      .sort((a, b) => a.lastActivity - b.lastActivity);',
   '    const evictable = sessions.filter(item => !item.manual && item.reasons.length === 0).sort((a, b) => a.lastActivity - b.lastActivity);');
 
 for (const [name, text, absent] of [
-  ['M4', m4, 'COPY_VERIFY_FAILED'],
+  ['M4', m4, "throw new Error('COPY_VERIFY_FAILED')"],
   ['M5', m5, 'cached.walMtime'],
   ['M5', m5, 'legacyMtime, walMtime'],
   ['M5', m5, '// WAL 未 checkpoint 时主库 mtime 不变'],
@@ -128,19 +136,17 @@ function withCrossDevice(dir, fault, run) {
   finally { fs.renameSync = realRename; fs.cpSync = realCp; }
 }
 
-// 判据①：截断复制后源必须保留、错误码必须是 COPY_VERIFY_FAILED、批次不得记 complete
+// 判据①：截断复制后源必须保留、错误码必须是 COPY_VERIFY_FAILED、空失败批次应清除
 function copyGuardHolds(mod, label) {
   const { base, store } = fixture(label, { retentionDays: 30 });
-  const { dir } = rawSession(store, 'cwdCopy', 'sessCopy', 60);
+  const { dir } = rawSession(store, 'c'.repeat(20), 'd'.repeat(20), 60);
   const payload = path.join(dir, 'payload.bin');
   fs.writeFileSync(payload, Buffer.alloc(4096, 7));
   const applied = withCrossDevice(dir, dest => fs.writeFileSync(path.join(dest, 'payload.bin'), Buffer.alloc(4095, 7)),
     () => mod.prune({ store, apply: true }));
-  if (!applied.quarantineBatch) return false;
-  const manifest = JSON.parse(fs.readFileSync(path.join(applied.quarantineBatch, 'manifest.json'), 'utf8'));
   return applied.errors.length === 1 && applied.errors[0].code === 'COPY_VERIFY_FAILED'
     && applied.deleted.length === 0 && fs.existsSync(dir) && fs.statSync(payload).size === 4096
-    && manifest.status === 'incomplete';
+    && applied.quarantineBatch === null;
 }
 
 // 判据②：主库指纹未变、仅 -wal 增长时，过期缓存不得把有记录的会话判成 empty
@@ -240,7 +246,7 @@ for (const [label, run] of [['正常跨设备复制仍成功', copyStillWorks], 
 }
 
 test('变异确实改到了目标代码', () => {
-  assert.equal(m4.includes('COPY_VERIFY_FAILED'), false);
+  assert.equal(m4.includes("throw new Error('COPY_VERIFY_FAILED')"), false);
   assert.equal(m5.includes('cached.walMtime'), false);
   assert.equal(m5.includes('legacyMtime, walMtime'), false);
   assert.equal(m5.includes('// WAL 未 checkpoint 时主库 mtime 不变'), false);

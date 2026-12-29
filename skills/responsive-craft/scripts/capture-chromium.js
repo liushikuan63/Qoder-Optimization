@@ -17,7 +17,18 @@ async function captureChromium({ browser, url, width, height = 900, waitFor = nu
     '--disable-background-networking', '--disable-component-update', '--disable-features=OptimizationHints,MediaRouter',
     '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${profileDirectory}`, 'about:blank'],
   { windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'ignore', 'pipe'] });
-  const exited = new Promise(resolve => { child.once('exit', resolve); child.once('error', resolve); });
+  const closed = () => child.exitCode !== null || child.signalCode !== null || !child.pid;
+  // An error while signalling a live browser is not confirmation of its exit.
+  const waitForExit = ms => new Promise(resolve => {
+    if (closed()) return resolve();
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      child.removeListener('exit', done);
+      resolve();
+    }
+    child.once('exit', done);
+  });
   const metadata = { browserPid: child.pid, profileDirectory, browserClosed: false, profileRemoved: false, pageErrors: [] };
   let socket, command, failure, interrupted, sequence = 0;
   const deadline = Date.now() + timeout, pending = new Map(), lifecycle = [], documents = [];
@@ -157,17 +168,19 @@ async function captureChromium({ browser, url, width, height = 900, waitFor = nu
     try {
       if (command) await command('Browser.close', {}, 1000).catch(() => {});
       socket?.close(); rejectPending(new Error('Capture ended.'));
-      if (child.exitCode === null && child.signalCode === null) await Promise.race([exited, sleep(500)]);
-      if (child.exitCode === null && child.signalCode === null && child.pid) {
+      await waitForExit(2500);
+      if (!closed()) {
+        let stopError;
         if (process.platform === 'win32') {
           const stopped = spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
-          if (stopped.error) throw new Error(`Unable to close capture process: ${stopped.error.message}`);
+          stopError = stopped.error;
         } else {
           try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
         }
-        await Promise.race([exited, sleep(1000)]);
+        await waitForExit(3000);
+        if (!closed() && stopError) throw stopError;
       }
-      metadata.browserClosed = child.exitCode !== null || child.signalCode !== null || !child.pid;
+      metadata.browserClosed = closed();
       if (!metadata.browserClosed) throw new Error('Capture browser did not exit.');
       fs.rmSync(profileDirectory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
       metadata.profileRemoved = !fs.existsSync(profileDirectory);

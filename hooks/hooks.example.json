@@ -8,7 +8,7 @@
     ],
     "Stop": [
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/evolution-capture.cjs\"", "timeout": 20 } ] },
-    { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/stop-gate.js\"", "timeout": 15 } ] }
+    { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/stop-gate.js\"", "timeout": 20 } ] }
     ],
     "SessionStart": [
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/global-config-guard.js\"", "timeout": 15 } ] },
@@ -16,7 +16,7 @@
     ],
     "PreToolUse": [
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/secret-vault-guard.js\"", "timeout": 10 } ] },
-    { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/memory-risk-guard.js\"", "timeout": 10 } ] },
+    { "matcher": "^(?:Write|Edit|MultiEdit|Bash|mcp_call|mcp__.*|(?:mcp__qoder-memory__)?UpdateMemory)$", "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/memory-risk-guard.js\"", "timeout": 10 } ] },
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/edit-guard.js\"", "timeout": 10 } ] },
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/huge-output-guard.js\"", "timeout": 10 } ] },
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/commit-scope-guard.js\"", "timeout": 10 } ] },
@@ -29,7 +29,7 @@
     { "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/auth-lock-guard.js\"", "timeout": 10 } ] },
     { "matcher": "^Bash$", "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/attempt-lock-guard.js\"", "timeout": 10 } ] },
     { "matcher": "^Bash$|^Read$|^Agent$|^Task$|mcp_call", "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/tool-payload-guard.js\"", "timeout": 10 } ] },
-    { "matcher": "^Bash$|^Read$|^Agent$|^Task$|mcp_call", "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/context-risk-guard.js\"", "timeout": 10 } ] },
+    { "matcher": "^(?:Bash|Read|Agent|Task|web_search|web_fetch|WebSearch|WebFetch|Fetch|Browser|OpenUrl|Search|mcp__.*|(?:mcp__qoder-memory__)?(?:GetMemory|SearchMemory))$|mcp_call", "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/context-risk-guard.js\"", "timeout": 10 } ] },
     { "matcher": "^Bash$|^Read$|mcp_call", "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/secret-leak-guard.js\"", "timeout": 10 } ] },
     { "matcher": "^Read$", "hooks": [ { "type": "command", "command": "<node> \"<客户端目录>/scripts/image-detail-trigger.js\"", "timeout": 10 } ] }
     ]

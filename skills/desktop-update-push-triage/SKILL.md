@@ -1,19 +1,19 @@
 ---
 name: desktop-update-push-triage
-description: "Windows 客户端（electron-updater + NSIS）更新失败分层取证：读状态文件 lastError 与日志状态机，按 checking→downloading→installing 分段；下载失败查缓存目录符号链接/junction 拦截，安装失败走 NSIS 静默重装（/S，spawn 必 EACCES）；版本三处一致收口。触发词：收不到更新推送、更新不生效、自动更新失败、junction 更新、electron-updater、NSIS 静默重装；不用于：edge-net-check、disk-junction-migration。"
+description: "Windows 桌面客户端更新失败的分层取证。按产品版本、状态文件和日志区分更新检查、下载与安装阶段，核对缓存路径策略、安装器参数和运行版本；修复依据当前授权与实际错误。触发词：收不到更新推送、更新不生效、自动更新失败、junction 更新、electron-updater、NSIS 静默重装。"
 ---
 
 # 桌面客户端更新推送排查（通用）
 
 ## 适用边界
 
-- **主战场**：Windows 上由 electron-updater / electron-builder 打包、NSIS 安装的客户端（Qoder、VS Code 系、大量国产 Electron 客户端）。
-- **同构可套用**：Squirrel、MSIX、macOS Sparkle、Linux AppImage —— 前三步（三分类、阶段分诊、成功判据）不变，只是入口文件不同（见第 8 节）。
+- 优先适用于使用 electron-updater / electron-builder 与 NSIS 的 Windows 客户端。先确认实际更新框架与版本，VS Code 系或其他 Electron 产品可能有自定义更新器。
+- Squirrel、MSIX、macOS Sparkle、Linux AppImage 可参考分层取证方法，各自的状态、缓存、安装与版本入口需按对应框架定位（见第 8 节）。
 - **产品实例**：Qoder 国际版 / CN 版的路径、日志标签、当前状态见 [references/qoder-desktop.md](references/qoder-desktop.md)。
 
 ## 总原则
 
-1. **客户端自证优先**：状态文件里的 `lastError` / 决策字段是权威原文，比日志 reason 码和任何网络猜测都可靠。
+1. 将状态文件里的 `lastError` / 决策字段与同次 attempt 或 assignment、日志时间、产品版本和实际运行版本关联。先统一日志时区并注明可能的时钟偏差。字段无法关联到同一次尝试时，结论标为未分类。过期状态或上次失败记录单独标明。
 2. **先三分类，再按阶段分段**：不要一上来把网络 / 磁盘 / 权限 / 杀软重排一遍。
 3. **每条判据都要能失败**：写清「什么样算修好」，并准备负对照。
 
@@ -23,9 +23,9 @@ description: "Windows 客户端（electron-updater + NSIS）更新失败分层�
 
 | 分类 | 判据 | 处置 |
 |---|---|---|
-| 服务端无更新 / hold | 状态里是 no-update / hold 决策，无 `lastError` | **不是故障**，向用户说明；关注 `retryAfterSeconds` |
-| 下载环节失败 | `lastError` 有原文，或 stage 停在 downloading | 第 4 节 |
-| 安装环节失败 | 包已下载完、stage 到 installing 后报错或版本不变 | 第 5 节 |
+| 服务端无更新 / hold | 同一 attempt 或 assignment 的决策字段与时间相符，且对应运行版本一致 | 有完整关联证据才说明本次服务端暂缓下发；否则标为未分类。关注 `retryAfterSeconds` |
+| 下载环节失败 | 同一 attempt 的下载事件与 `lastError`、日志时间和运行版本相符 | 第 4 节 |
+| 安装环节失败 | 同一 attempt 有下载完成证据，随后进入安装阶段，并能对应安装错误或安装后的版本检查 | 第 5 节 |
 
 ## 2. 通用取证四件套
 
@@ -34,42 +34,35 @@ description: "Windows 客户端（electron-updater + NSIS）更新失败分层�
 3. **更新缓存**：`%LOCALAPPDATA%\<updaterCacheDirName>` —— 下载产物在 `attempts\<uuid>\pending\` 或 `pending\`。
 4. **日志**：`<数据目录>\logs\<会话>\main.log`，按产品自己的标签过滤（Qoder 是 `[DesktopUpdate]` 系列）。
 
-> 数据目录本身可以是 junction（只读穿透没问题）；**禁止成链接的只有更新缓存目录**（第 4 节）。
+以上路径来自部分 Electron/NSIS 产品。状态文件与目录形态以实际产品为准，链接是否允许需核对该版本的策略和错误证据。
 
 ## 3. 阶段分诊与反直觉判据
 
 阶段链一般是 `idle/checking → available → downloading → installing`。
 
-- **亚秒失败（几百 ms）＝本地前置校验失败，还没上网**。看 `pending` 是否零字节；是则与网络 / CDN / 代理 / TLS 全无关。
+- 亚秒失败与零字节 `pending` 可提示前置校验或早期网络失败。结合 `lastError`、请求日志和实际连接证据确认失败位置。
 - **拿到 available 但从不进 downloading**：下发被 hold，或下载前置检查失败。
-- **下载中途慢 / 断**：才轮到网络层（第 6 节）。
+- 下载中途慢 / 断，以及检查更新阶段的 DNS、代理、TLS 错误，均可按第 6 节取证。
 - **installing 后失败 / 版本不变**：安装环节（第 5 节）。
-- **跨会话计数**：统计全部历史日志里的 download-started / failed / completed，判断「从未成功过」还是「最近才坏」——0 次 completed 而多次 failed ⇒ 问题从来就在。
+- **跨会话计数**：先按该产品版本的日志格式定义哪些记录分别证明下载开始、失败和完成。统一时间到 UTC，记录时钟偏差，按 attempt / assignment ID 去重；缺少关联 ID 或时间来源不明的记录单独列出，不跨尝试拼接。只报告“所查时间窗内未观察到完成记录”，不要据此推断窗口外历史或完整成功率。记录覆盖的会话和起止时间。
 
-## 4. 下载失败：更新缓存目录不能是符号链接
+## 4. 下载失败时核对缓存目录与产品策略
 
-electron-updater 系客户端在较新版本会把「缓存目录不许是符号链接 / junction」做成**硬校验**（每次发版都在下载开始时秒失败）。提权启动、改用另一安装类型都绕不过。
+Qoder 的一次本机排查记录了「更新缓存目录不能是符号链接」原文，见产品参考。遇到同类错误时，记录产品版本、缓存解析路径与 reparse 类型。其他产品需检查各自实现与实际错误。
 
 判定（Windows）：
 
 ```powershell
 $cache = "$env:LOCALAPPDATA\<updaterCacheDirName>"
-$i = Get-Item $cache -Force -ErrorAction SilentlyContinue
+$i = Get-Item -LiteralPath $cache -Force -ErrorAction SilentlyContinue
 if ($i) { "{0} | LinkType={1} | Target={2}" -f $cache,$i.LinkType,($i.Target -join ',') }
-# 交叉验证：必须用 PowerShell 包一层，Git Bash 直接跑 fsutil 会被 MSYS 路径转换弄坏
-powershell -NoProfile -Command "fsutil reparsepoint query `"$cache`""
+# 在 PowerShell 中执行，避免 Git Bash 的 MSYS 路径转换
+fsutil reparsepoint query "$cache"
 ```
 
-修复（**只摘链接，禁 `rm -rf`——会穿透删真源**）：
+修复前核对绝对路径、链接类型、解析目标与当前授权，保存回滚映射并保护真实目标。仅在该产品明确拒绝链接且修复已获授权时，将缓存入口恢复成真实目录，使用已验证的单层链接移除方法。复验新目录标记文件与相邻目录负对照，旧目标保留供恢复。
 
-```cmd
-cmd /c rmdir "%LOCALAPPDATA%\<updaterCacheDirName>"
-mkdir "%LOCALAPPDATA%\<updaterCacheDirName>"
-```
-
-复验两条都要做：① 往新目录写标记文件，确认它**不出现**在旧真源；② 对相邻的正常目录做链接查询作**负对照**，确认没误碰。旧的真源目录原地保留当回滚（回滚＝`mklink /J` 指回去，但指回去更新会再次失败）。
-
-其余下载侧排查：磁盘水位、缓存目录可写性、旧包是否被占用（`fs.openSync(p,'r+')` 只开不写探测）。
+其余下载侧排查：磁盘水位、缓存目录可写性、旧包占用情况（`fs.openSync(p,'r+')` 只尝试以读写方式打开且不写入内容。失败也可能来自 ACL、文件属性或共享模式，需结合系统错误与权限信息，不能单独判定为句柄占用）。
 
 ## 5. 安装失败：NSIS 静默重装 + 三处一致
 
@@ -79,8 +72,8 @@ mkdir "%LOCALAPPDATA%\<updaterCacheDirName>"
 powershell -NoProfile -Command "Start-Process -FilePath '<安装包>' -ArgumentList '/S' -Wait -PassThru"
 ```
 
-- **只用 `/S`，不要加 `/D=`**：路径含空格会破坏 NSIS 解析；安装目录由注册表原路径自动解析。
-- **别用 Node `spawn` / `execFile`**：走 CreateProcess 不带提权提升，对 system 包一律 `EACCES`，**复制到别的目录照样 EACCES**（拦的是文件不是路径）。只有 ShellExecute（`Start-Process`）能过。
+- 保留原安装目录时，先核对安装器是否支持原路径解析。NSIS 的 `/D=` 必须放在最后且参数值不加引号，路径可以包含空格；仅在需要指定目录且产品支持时使用。
+- 记录实际启动方式、权限与退出码。Node `spawn` / `execFile` 的 `EACCES` 需要按该安装器取证。electron-updater 的部分 NSIS 安装路径在 `EACCES` / `UNKNOWN` 时会尝试 `elevate.exe`。`Start-Process` 可在当前授权下用于启动，提权仍可能需要 UAC 交互。
 - **别乱动安装器自己留下的恢复目录**：先证明它是原因再动手，实测常有"看起来像元凶、其实无关"的目录。
 
 收口判据（三处一致才算装好）：
@@ -93,10 +86,10 @@ Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*, `
 Get-Content '<安装目录>\resources\build-manifest.json' -Raw
 ```
 
-## 6. 只有真的进了 downloading 才查网络
+## 6. 网络与更新清单取证
 
-1. **先证实服务端已发版**：日志里的更新检查 / assignment 请求应有返回（版本号、assignmentId）；按 `channel` + `installType` 取对应清单：**system → `latest-system.yml`，user → `latest.yml`**（文件名与包都不同，别拿 user 清单判断 system 安装）。
-2. **别用 navigate 打开 `.yml`**：会触发下载而非导航，返回 `ERR_FAILED` 是**假信号**。验可达性用 `fetch(url, {mode:'no-cors'})`；自动化浏览器的网络栈与客户端不同，只能作参考。
+1. 读取真实更新检查 / assignment 请求，核对渠道、安装类型、返回版本和下载地址。Qoder 个案中 system / user 使用不同清单，其他产品按实际配置确认。
+2. 导航 `.yml` 可能触发下载，结合浏览器下载与网络记录判读。`fetch(url, {mode:'no-cors'})` 可能返回 `opaque` 响应，其状态为 0、正文不可读，无法据此确认 HTTP 成功或文件完整。使用获准的 HTTP 客户端记录响应码、字节数、清单与下载件 SHA-256。浏览器与客户端的网络栈差异需注明。
 3. 逐层排除：磁盘、`hosts` / `PAC` / `ProxyEnable`、代理残留。
 4. 别把「启动器 / 手工事务安装」的记录当成自动更新成功过（两条链路）。
 
@@ -117,9 +110,9 @@ Get-Content '<安装目录>\resources\build-manifest.json' -Raw
 
 其他框架：**Squirrel**（`%LOCALAPPDATA%\<App>\packages\` + `app-<version>` 目录）、**MSIX/AppX**（AppXManifest.xml + 系统更新）、**macOS Sparkle**（`~/Library/Application Support/<product>`）、**Linux AppImage**（`~/.config/<product>`）。
 
-## 9. 已排除项（跨产品共通，别再重排）
+## 9. 按本次尝试记录已排除项
 
-提权启动、改装另一种安装类型、磁盘空间、缓存目录 ACL、文件句柄占用、hosts / 代理 / TLS、CDN 多解析 IP、明文 grep 打包产物（`app.asar` 等：新版本常已混淆/编译进快照，明文搜索是死路，还会吐出巨大二进制）。
+磁盘空间、缓存 ACL、句柄占用、hosts / 代理 / TLS、CDN 与安装类型分别保留证据和观察时间。旧个案已排除的因素可作线索。检查 `app.asar` 时使用有界结构化工具，混淆或快照可能使明文搜索无法定位实现。
 
 ## 10. 状态文件权限 / ACL 失败
 
@@ -127,16 +120,22 @@ Get-Content '<安装目录>\resources\build-manifest.json' -Raw
 
 1. **先独立验证 CDN**：HTTP 码 + 字节数 + SHA-256；网络侧正常才继续。
 2. **读应用日志定位阶段**：`persist` 失败（如 error code 10）、`StartDownload` 失败（如 9），并看 `lastError` 原文里是否出现 `Permission denied ... download.json` 一类路径。
-3. **检查状态文件 ACL / 占用**：文件属主、ACL、是否被进程持有；更新缓存目录不能是重解析点（第 4 节）。
-4. **修复顺序**：记录 PID → 结束客户端 → 备份状态文件 → 提权 `icacls` 授权 → 重启 → 等下一轮自动检查，确认 `stage` 越过原失败阶段。
+3. 检查状态文件属主、ACL、占用和第 4 节的实际路径策略。
+4. 修复按已确认原因和当前授权执行。涉及退出客户端、调整 ACL 或重启时保留原状态和恢复步骤，再复验原失败阶段。
 5. 复验用“stage 前进 + 版本三处一致”，不只看“点了检查更新没报错”。
 
 CEF 窗口截图优先用 `capture-window.ps1`（按 Hwnd）；`PrintWindow` 对 CEF 可能失败。提权窗口的点击会被 UIPI 丢弃，见第 11 节。
 
 ## 11. 边界
 
-- **High integrity 安装器窗口只能由用户手动关**：中等完整性进程的 CUA / 模拟点击会被 UIPI 静默丢弃（返回成功但不落地），`taskkill` 亦「拒绝访问」。
-- **迁移工具纪律**：任何把 `*-updater` 缓存目录做成 junction 的迁移都会静默废掉自动更新；迁移工具必须把更新缓存当「永不迁移 + 发现链接就回退」。
+- 中等完整性输入可能被高完整性安装器的 UIPI 边界阻挡。依据实际工具结果核验，受阻时使用获准的安装器退出入口或请求必要的用户操作。
+- 迁移工具需要单独确认更新缓存策略与自动更新验收。对明确拒绝链接的产品保留真实目录，其他产品按版本与实测结论处理。
+
+## 资料
+
+- NSIS 参数规则见 [官方手册](https://nsis.sourceforge.io/Docs/Chapter3.html#installerusage)。
+- 提权回退按实际依赖版本复核 [electron-updater NsisUpdater](https://github.com/electron-userland/electron-builder/blob/master/packages/electron-updater/src/NsisUpdater.ts)。
+- 浏览器响应类型见 [MDN Response.type](https://developer.mozilla.org/en-US/docs/Web/API/Response/type)。
 
 ## 相关
 

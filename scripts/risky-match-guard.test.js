@@ -7,12 +7,21 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const SCRIPT = path.join(__dirname, 'risky-match-guard.js');
-const SB = path.join(os.tmpdir(), `risky-guard-${Date.now()}`);
-fs.mkdirSync(SB, { recursive: true });
+const SB = fs.mkdtempSync(path.join(os.tmpdir(), 'risky-guard-'));
+function guardEnv(home) {
+  return {
+    ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: path.join(home, '.qoder'),
+    RISKY_MATCH_STATE_DIR: path.join(home, 'state'), HOOK_CRASH_LOG: path.join(home, 'crash.log'),
+    AUTH_LOCK_STATE_DIR: path.join(home, 'auth-lock'), AUTH_LOCK_CONFIG: path.join(home, 'auth.json'),
+    ATTEMPT_LOCK_STATE_DIR: path.join(home, 'attempt-lock'), ATTEMPT_LOCK_CONFIG: path.join(home, 'attempt.json'),
+  };
+}
+const env = guardEnv(SB);
+const offEnv = guardEnv(path.join(SB, 'homeoff'));
 
 let fail = 0;
 const check = (label, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ' :: ' + detail : ''}`); if (!ok) fail++; };
-const STATE = path.join(SB, 'state');
+const STATE = env.RISKY_MATCH_STATE_DIR;
 fs.mkdirSync(STATE, { recursive: true });
 // 本文件的主角是"按匹配动手"的判据，所以默认会话预先标记"已查过记忆"——
 // 否则首次风险调用会被记忆门禁顶掉，而老断言只看 blocked，**会拿到假绿**。
@@ -21,7 +30,7 @@ fs.writeFileSync(path.join(STATE, 'memory-first.json'), JSON.stringify({ [BASE_S
 const run = (payload) => {
   const r = spawnSync(process.execPath, [SCRIPT], {
     input: JSON.stringify(Object.assign({ session_id: BASE_SESS }, payload)), encoding: 'utf8', timeout: 15000,
-    env: { ...process.env, RISKY_MATCH_STATE_DIR: STATE, AUTH_LOCK_STATE_DIR: path.join(SB, 'auth-lock'), ATTEMPT_LOCK_STATE_DIR: path.join(SB, 'attempt-lock') },
+    env,
   });
   let d = {};
   try { d = JSON.parse(r.stdout || '{}'); } catch {}
@@ -88,13 +97,13 @@ fs.writeFileSync(path.join(SB, 'homeoff', '.qoder', 'risky-match-guard.json'), J
 const memOff = spawnSync(process.execPath, [SCRIPT], {
   input: JSON.stringify({ session_id: 'mf-off', tool_name: 'Bash', tool_input: { command: 'ssh root@203.0.113.9 uptime' } }),
   encoding: 'utf8', timeout: 15000,
-  env: { ...process.env, RISKY_MATCH_STATE_DIR: path.join(SB, 'state-off'), AUTH_LOCK_STATE_DIR: path.join(SB, 'al-off'), USERPROFILE: path.join(SB, 'homeoff'), HOME: path.join(SB, 'homeoff') },
+  env: offEnv,
 });
 check('㉑ memoryFirst:false 只关记忆门禁（ssh 放行）', memOff.status === 0 && !/memory-first/.test(memOff.stdout || ''), (memOff.stdout || '').slice(0, 90));
 const rmStill = spawnSync(process.execPath, [SCRIPT], {
   input: JSON.stringify({ session_id: 'mf-off', tool_name: 'Bash', tool_input: { command: 'rm -rf y/*' } }),
   encoding: 'utf8', timeout: 15000,
-  env: { ...process.env, RISKY_MATCH_STATE_DIR: path.join(SB, 'state-off'), AUTH_LOCK_STATE_DIR: path.join(SB, 'al-off'), USERPROFILE: path.join(SB, 'homeoff'), HOME: path.join(SB, 'homeoff') },
+  env: offEnv,
 });
 check('㉒ 同配置下 rm -rf 通配仍拦（关一格不能把整个守卫关掉）', /risky-match-guard/.test(rmStill.stdout || ''), (rmStill.stdout || '').slice(0, 90));
 
@@ -103,7 +112,7 @@ fs.mkdirSync(path.join(SB, '.qoder'), { recursive: true });
 fs.writeFileSync(path.join(SB, '.qoder', 'risky-match-guard.json'), JSON.stringify({ disabled: true }));
 const off = spawnSync(process.execPath, [SCRIPT], {
   input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf x/*' } }), encoding: 'utf8', timeout: 15000,
-  env: { ...process.env, RISKY_MATCH_STATE_DIR: path.join(SB, 'state'), USERPROFILE: SB, HOME: SB },
+  env,
 });
 check('⑬ disabled 开关生效（配置在 HOME 下）', off.status === 0 && !/block/.test(off.stdout || ''));
 

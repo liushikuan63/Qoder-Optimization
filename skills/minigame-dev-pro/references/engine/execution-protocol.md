@@ -76,11 +76,11 @@
 ```
 用户说"提审"/"能上线了吗" →
   AI 自动执行：
-  1. node scripts/readiness-check.mjs --project <路径> --json
+  1. node scripts/readiness-check.mjs --project <路径> --platform <平台> --json
   2. node scripts/compliance-scan.mjs --project <路径> --json
-  3. node scripts/package-analyzer.mjs --project <路径> --json
+  3. node scripts/package-analyzer.mjs --project <路径> --platform <平台> --json
   4. 汇总三项结果：
-     ├── 全通过 → 告知可以提审，输出提审步骤
+     ├── 本地自检通过 → 核对人工检查、真机结果、实际资质与平台回执后判定提审条件
      ├── 有阻断项 → 列出阻断项+修复方案，修复后重新自检
      └── 有警告项 → 列出警告项，建议修复后提审
 ```
@@ -106,10 +106,10 @@
 用户说"发布"/"上传" →
   AI 自动执行：
   1. 提审前自检（流程2）
-  2. 全通过后：
-     node scripts/publish.mjs --project <路径> --version <版本> --desc <描述> --json
-  3. 上传成功 → 输出后续步骤（提交审核流程）
-  4. 上传失败 → 分析错误 → 修复 → 重试
+  2. 已获上传授权并确认项目、版本和描述后执行：
+     node scripts/publish.mjs --project <路径> --version <版本> --desc <描述> --confirm yes --json
+  3. 上传成功 → 核实开发版记录，输出后续提审步骤
+  4. 上传失败 → 核实后台上传状态，定位并修复错误后按实际结果决定是否重试
 ```
 
 ### 流程5：构建出包闭环（1.0.7 新增）
@@ -118,13 +118,17 @@
 用户说"构建/出包"/scaffold 完成后要打包 →
   AI 自动执行：
   1. node scripts/build.mjs --platform <平台> --project <路径> --json
+     原生默认首次写入 <项目>-build-<平台>，已有非空目录时另建同前缀目录，以 outputDir 为准。显式 --out 使用项目外新目录或空目录。
+     抖音已核实开通虚拟支付时，向构建和配套检查各自传 --virtual-payment，仅调整分包预算。
   2. 解析结果：
      ├── built:true → 告知出包成功，输出 outputDir（原生项目离线即组装完成）
      ├── built:false 且 cliFound:false → 告知缺引擎 CLI（Cocos/Laya），给安装提示；绝不伪称"构建成功"
      └── preflight.budget.status='over' → 列出超标项与 platforms.json 上限，建议资源裁剪/远程分包
   3. （可选）node scripts/playtest-evidence.mjs --project <路径> --json 聚合运行时证据（none/partial/complete）
+     检查实际构建物、截图、日志与手工清单是否属于本次版本。截图放在项目的 evidence/ 或截图目录，日志必须非空。
+     清单只对已执行且通过的项目写 - [x] 和结果，保留未完成的 - [ ]。空模板、未完成清单和空目录无法证明运行状态。
   4. node tests/qa-gate.mjs --project <路径> --platform <平台> --json 做发布闸门：
-     ├── gate:pass → 可进入提审/发布
+     ├── gate:pass → 核验本版本的实际运行证据、授权和平台资质
      ├── gate:warn → 证据不完整，提示采集截图/日志/清单后重跑（不阻断但标未就绪）
      └── gate:fail（结构/预算违规）→ 列出硬失败项，修复后重跑
 ```
@@ -149,17 +153,20 @@
 ```
 用户说"数值平衡/经济是否合理/做个测试计划/上线后数据怎么看" →
   AI 自动执行：
-  1. node scripts/balance-check.mjs --model <drop|economy|difficulty> --in <规格> --json
+  1. node scripts/balance-check.mjs --model <drop|economy|difficulty> --in <模型输入.json> --json
      → 产出掉落率/通胀紧缩/难度断崖报告，供决策（不自动改数值）
   2. node scripts/qa-plan.mjs --project <路径> --json
      → 按画像生成 tests/qa-plan.md（功能/性能/兼容/合规/回归五类骨架）
-  3. 数值规格落 production/balance-spec.json 后：
+  3. 将 model、input、thresholds（可选 iter）写入 production/balance-spec.json 后：
+     例 {"model":"economy","input":{"start":0,"sources":[],"sinks":[]},"thresholds":{"maxAbsSlope":0}}
+     maxAbsSlope 对比每步净变化绝对值相对初始余额的比例，初始余额为 0 时直接比较绝对值。
      node tests/balance-gate.mjs --project <路径> --json
      ├── pass → 数值在阈值内
-     └── fail（越阈）→ 列出越阈项，按 economy-balance.md 调整 source/sink 后重跑
+     ├── skip → 未配置规格，先补齐再重跑
+     └── fail → 修正错误规格或核对越阈项，按 economy-balance.md 调整后重跑
   4. 无障碍合规（按需）：
      node tests/accessibility-gate.mjs --project <路径> --json
-     ├── pass → 无障碍静态检查通过
+     ├── skip → 静态检查无警告或缺少依据，仍需真机验证
      └── warn → 色盲风险/清单缺章节，补齐后重跑（真机验证交用户）
   5. 运营复盘：数据异常（留存跌/崩溃涨）→ 交叉 references/knowledge/operations/analytics-ops.md 诊断，回填项目基准
 ```
@@ -189,15 +196,16 @@
      ├── warn → 缺章节，补齐后重跑
      └── skip → 完整/缺失（绝不标"已通过官方审核"）
   4. 本地 CI 等价物（提交/构建前）：
-     node scripts/ci-local.mjs [--project <路径>] --json
+     node scripts/ci-local.mjs [--project <路径> --platform <wechat|douyin>] --json
      → 全量 .mjs 语法 + 确定性闸门（不含需联网的 link-audit），任一失败 exit 1
+     → gates.warned 和 gates.skipped 单列，不计入通过；freshness-gate 失败时运行 node scripts/verify-specs.mjs 查看待重核条目。
 ```
 
-详见 [references/knowledge/operations/localization.md](references/knowledge/operations/localization.md) / [references/knowledge/art-audio/asset-pipeline.md](references/knowledge/art-audio/asset-pipeline.md) / [references/knowledge/operations/release-ops.md](references/knowledge/operations/release-ops.md)。
+详见 [本地化](../knowledge/operations/localization.md) / [资产流程](../knowledge/art-audio/asset-pipeline.md) / [发行复盘](../knowledge/operations/release-ops.md)。
 
 ---
 
-详见 [references/knowledge/gate-pipeline.md](references/knowledge/gate-pipeline.md)（规模路由定义 + 端到端边界表）。
+详见 [质量闸门流程](../knowledge/gate-pipeline.md)（规模路由定义 + 端到端边界表）。
 
 ---
 
@@ -263,17 +271,17 @@ node scripts/screenshot.mjs --project <路径> --output ./screenshot.png --json
 # 真机预览
 node scripts/real-device.mjs --project <路径> --qr-format terminal --json
 
-# 上传发布
-node scripts/publish.mjs --project <路径> --version 1.0.0 --desc "首次发布" --json
+# 已获授权时上传开发版，提审和正式发布另核回执
+node scripts/publish.mjs --project <路径> --version 1.0.0 --desc "首次上传" --confirm yes --json
 
 # 就绪度自检
-node scripts/readiness-check.mjs --project <路径> --json
+node scripts/readiness-check.mjs --project <路径> --platform <平台> --json
 
 # 合规扫描
 node scripts/compliance-scan.mjs --project <路径> --json
 
 # 包体分析
-node scripts/package-analyzer.mjs --project <路径> --top 20 --json
+node scripts/package-analyzer.mjs --project <路径> --platform <平台> --top 20 --json
 
 # 性能打点注入
 node scripts/perf-profiler.mjs --project <路径> --mode inject --json
@@ -435,7 +443,7 @@ node scripts/verify-devtool.mjs --project <路径> --json
 | ② 资质合规 | "备案/软著/版号/资质" | references/modules/compliance.md + references/knowledge/sop/ | 无（越早办越好） |
 | ③ 技术开发 | "开发/代码/技术/引擎/包体" | references/modules/develop.md | 建议先有游戏设计 |
 | ④ 质量保障 | "测试/bug/兼容/卡顿" | references/modules/qa.md | 建议已有可运行版本 |
-| ⑤ 提审上架 | "提审/审核/上架/发布" | references/modules/submission.md | 需软著+备案+自审报告 |
+| ⑤ 提审上架 | "提审/审核/上架/发布" | references/modules/submission.md | 核查相应的出版、软著或授权、备案和自审要求 |
 | ⑥ 运营变现 | "运营/变现/广告/数据/增长" | references/modules/operations.md + references/modules/growth.md | 需已上线 |
 | ⑦ 失败复盘 | "失败/数据差/做不下去/放弃" | references/modules/failure.md | 无 |
 
@@ -510,9 +518,9 @@ project_state:
 
 | 巡检项 | 检查方式 | 告警条件 | 告警动作 |
 |--------|----------|----------|----------|
-| 包体超标 | 调 package-analyzer.mjs | 主包>4MB / 总包>30MB / 独立分包>4MB | ⚠️ 主动提示+优化方案 |
+| 包体超标 | 调 package-analyzer.mjs | 按目标平台和实际开通能力核实主包、分包及总包限制 | ⚠️ 主动提示+优化方案 |
 | 合规红线 | 调 compliance-scan.mjs | 任何 severity=block 的违规 | 🚫 立即警告，拒绝"先上线再说" |
-| 资质缺失 | 检查 project-state.blocked | 想提审但软著/备案未办 | ⚠️ 提醒前置依赖+办理入口 |
+| 资质缺失 | 检查 project-state.blocked | 提审必要材料未齐 | ⚠️ 提醒前置依赖+办理入口 |
 | 时间线风险 | 检查 blocked.eta | 软著申请>45天未到 | ⚠️ 提醒跟进+查询方式 |
 | 数据异常 | 用户上报数据时 | 留存<15% / 次留<25% / DAU持续下滑 | ⚠️ 主动诊断+给方案 |
 | 政策变动 | evolution-protocol 触发 | 检测到新规影响当前项目 | 📢 主动告知+调整建议 |

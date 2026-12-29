@@ -45,7 +45,7 @@ function buildProjection(manifest) {
   return {
     source: { repository, tag: manifest.tag, commit: manifest.commit, sourceDateEpoch: manifest.epoch },
     package: manifest.package,
-    artifacts: artifacts.map(({ name, sha256, size, files }) => ({ name, sha256, size, files: [...files].sort() })),
+    artifacts: artifacts.map(({ name, sha256, size, files, hashes }) => ({ name, sha256, size, files: [...files].sort(), ...(name.endsWith('-rules.zip') ? { hashes } : {}) })),
     files: Object.fromEntries(Object.keys(manifest.files).sort().map(file => [file, manifest.files[file]])),
   };
 }
@@ -144,6 +144,7 @@ function verifyEvidence(directory, { packageName, build, requireRelease = false 
   };
   if (text !== canonical({ schema: 1, ...projection, ocr, checks, nativeAcceptance })) throw new Error('invalid public evidence fields');
   const requiredArtifacts = [packageName + '.zip', packageName + '-offline.zip'];
+  if (Object.hasOwn(files, 'edition.json')) requiredArtifacts.push(packageName + '-rules.zip');
   if (hasSplitDesignAssets(manifest.tag) || artifacts.some(artifact => artifact.name.endsWith('-design-assets.zip'))) requiredArtifacts.push(packageName + '-design-assets.zip');
   if (requireRelease && (!ci || !ocr || requiredArtifacts.length !== artifacts.length || requiredArtifacts.some(name => !artifacts.some(artifact => artifact.name === name)))) {
     throw new Error('release requires complete CI checks and all companion archives');

@@ -7,7 +7,7 @@
  * 两种模式：
  *  - 无 --project：自检模式——验证 balance-check.mjs 存在、语法、runBalance 导出可用。
  *  - 有 --project：项目闸门——读取 <project>/production/balance-spec.json（或 <project>/balance-spec.json）。
- *      · 规格缺失 → gate:'skip'（warn，提示先跑 balance-check 生成规格），不假 pass。
+ *      · 规格缺失 → gate:'skip'（warn，提示先模拟并配置规格），不假 pass。
  *      · 规格存在 → 跑模拟 + 阈值比对；越阈值 = 硬失败 exit 1；全通过 = pass exit 0。
  *
  * 阈值 schema（balance-spec.json）：
@@ -46,6 +46,9 @@ const HELP = `数值平衡阈值闸门
   --json             输出 JSON
   --help             显示本帮助
 
+规格示例：{"model":"economy","input":{"start":0,"sources":[],"sinks":[]},"thresholds":{"maxAbsSlope":0}}
+maxAbsSlope 按每步净变化绝对值除以初始余额绝对值计算，初始余额为 0 时直接比较每步净变化绝对值。
+
 退出码:
   0  自检健康 / 规格缺失（skip，warn）/ 阈值全通过（pass）
   1  自检损坏 / 数值越阈值（硬失败）`;
@@ -66,36 +69,34 @@ async function main() {
     outputError(`项目路径不存在: ${absProject}`, {}, json);
   }
 
-  const spec = findSpec(absProject);
-  if (!spec) {
+  const specPath = [join(absProject, 'production', 'balance-spec.json'), join(absProject, 'balance-spec.json')].find(existsSync);
+  if (!specPath) {
     outputSuccess({
       mode: 'project',
       gate: 'skip',
       passed: false,
       readyForRelease: false,
-      detail: '未配置数值平衡规格（balance-spec.json）；建议先跑 balance-check.mjs 生成规格与阈值后再门控。',
+      detail: '未配置数值平衡规格（balance-spec.json）；请先模拟并将模型、输入及阈值写入规格文件。',
       hint: 'node scripts/balance-check.mjs --model drop --in ./balance-input.json --json',
     }, json);
     return;
   }
 
-  const model = spec.model;
-  if (!['drop', 'economy', 'difficulty'].includes(model)) {
-    outputError(`balance-spec.json model 非法: "${model}"（仅 drop/economy/difficulty）`, { specPath: spec.path }, json);
-  }
-
   let report;
+  let violations;
   try {
-    report = runBalance({ model, input: spec.input, iter: spec.iter || 10000, seed });
-  } catch (e) {
-    outputError(`运行平衡模拟失败: ${e && e.message ? e.message : e}`, { specPath: spec.path }, json);
+    const { model, input, iter, thresholds = {} } = JSON.parse(readFileSync(specPath, 'utf8'));
+    validateThresholds(thresholds);
+    report = runBalance({ model, input, iter, seed });
+    violations = compareThresholds(report, thresholds);
+  } catch (error) {
+    outputError(`数值规格或模拟失败: ${error.message}`, { mode: 'project', gate: 'fail', specPath }, json);
   }
-
-  const violations = compareThresholds(report, spec.thresholds || {});
+  const model = report.model;
   if (violations.length) {
     outputError(
       `数值平衡闸门未通过（${violations.length} 项越阈）：${violations.join('；')}`,
-      { mode: 'project', gate: 'fail', model, specPath: spec.path, violations },
+      { mode: 'project', gate: 'fail', model, specPath, violations },
       json,
     );
   }
@@ -104,51 +105,45 @@ async function main() {
     mode: 'project',
     gate: 'pass',
     model,
-    specPath: spec.path,
+    specPath,
     summary: report.recommendation || '数值在阈值内',
     report,
   }, json);
 }
 
-function findSpec(absProject) {
-  const candidates = [
-    join(absProject, 'production', 'balance-spec.json'),
-    join(absProject, 'balance-spec.json'),
-  ];
-  for (const c of candidates) {
-    if (existsSync(c)) {
-      try {
-        const txt = readFileSync(c, 'utf-8');
-        const parsed = JSON.parse(txt);
-        if (!parsed.model || !parsed.input) return null;
-        return { path: c, ...parsed };
-      } catch { return null; }
+function validateThresholds(thresholds) {
+  if (!thresholds || typeof thresholds !== 'object' || Array.isArray(thresholds)) {
+    throw new Error('thresholds 必须为对象');
+  }
+  for (const key of ['maxRateDeviation', 'maxAbsSlope', 'maxSpikeDrop']) {
+    if (key in thresholds && (!Number.isFinite(thresholds[key]) || thresholds[key] < 0)) {
+      throw new Error(`thresholds.${key} 必须是非负有限数`);
     }
   }
-  return null;
+  if ('requireStable' in thresholds && typeof thresholds.requireStable !== 'boolean') {
+    throw new Error('thresholds.requireStable 必须为布尔值');
+  }
 }
 
 function compareThresholds(report, thresholds) {
   const v = [];
   if (report.model === 'drop') {
-    const maxDev = typeof thresholds.maxRateDeviation === 'number' ? thresholds.maxRateDeviation : 0.05;
+    const maxDev = thresholds.maxRateDeviation ?? 0.05;
     for (const it of report.items) {
       const dev = Math.abs(it.observed - it.expected);
-      if (dev > maxDev) v.push(`item=${it.id} 掉落率偏差 ${round4(dev)} > 阈值 ${maxDev}（观测 ${it.observed} / 期望 ${it.expected}）`);
+      if (dev > maxDev) v.push(`item=${it.id} 掉落率偏差 ${dev} > 阈值 ${maxDev}（观测 ${it.observed} / 期望 ${it.expected}）`);
     }
   } else if (report.model === 'economy') {
-    const maxSlope = typeof thresholds.maxAbsSlope === 'number' ? thresholds.maxAbsSlope : 0.05;
-    const rel = report.start !== 0 ? Math.abs(report.slopePerTick) / Math.abs(report.start) : 0;
-    if (rel > maxSlope) v.push(`每 tick 净变化斜率 ${round4(report.slopePerTick)}（相对 ${round4(rel)}）> 阈值 ${maxSlope}`);
+    const maxSlope = thresholds.maxAbsSlope ?? 0.05;
+    const drift = Math.abs(report.slopePerTick) / (Math.abs(report.start) || 1);
+    if (drift > maxSlope) v.push(`每 tick 净变化（${report.start === 0 ? '绝对值' : '相对初始余额'}）${drift} > 阈值 ${maxSlope}`);
     if (thresholds.requireStable && report.classification !== 'stable') v.push(`经济判定=${report.classification}（requireStable=true 要求 stable）`);
   } else if (report.model === 'difficulty') {
-    const maxDrop = typeof thresholds.maxSpikeDrop === 'number' ? thresholds.maxSpikeDrop : 0.15;
-    if (report.spikeDrop > maxDrop) v.push(`难度断崖在第 ${report.spikeLevel} 关，单关流失 ${round4(report.spikeDrop)} > 阈值 ${maxDrop}`);
+    const maxDrop = thresholds.maxSpikeDrop ?? 0.15;
+    if (report.spikeDrop > maxDrop) v.push(`难度断崖在第 ${report.spikeLevel} 关，单关流失 ${report.spikeDrop} > 阈值 ${maxDrop}`);
   }
   return v;
 }
-
-function round4(n) { return Math.round(n * 10000) / 10000; }
 
 // ---- 自检模式 ----
 

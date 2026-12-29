@@ -39,7 +39,9 @@ function policyText(text) {
 }
 const ruleFile = policyFile(root, process.env.CLARIFY_POLICY_FILE);
 const rule = policyText(fs.readFileSync(ruleFile, 'utf8'));
-const command = fs.readFileSync(path.join(root, 'commands/clarify.md'), 'utf8');
+const providers = require('./plugin-providers.cjs').activeProviders(root);
+const clarify = providers.get('command:clarify');
+const command = fs.readFileSync(clarify?.file || path.join(root, 'commands/clarify.md'), 'utf8');
 // 本地规则用 `## 分级澄清与提示词优化`，分享包合并文档用 `### 分级澄清与提示词优化`；
 // 段尾按下一个同级/更高级标题切分，兼容两种排版。
 const heading = rule.match(POLICY_HEADING);
@@ -136,14 +138,25 @@ test('行为对照案例覆盖已知失误形态（只校验案例覆盖，不�
 });
 test('薄入口指向同一规则，不依赖第二份澄清技能', () => {
   assert.match(command, /^---\r?\nname: clarify\r?\ndescription: [^\r\n]+\r?\n---/);
-  assert.ok(command.includes('<CLIENT_ROOT>/rules/long-task.md'));
-  assert.ok(command.includes('文件存在但缺少章节'));
-  assert.ok(command.includes('不回退另一客户端'));
-  const grill = fs.readFileSync(path.join(root, 'commands/grill-me.md'), 'utf8');
-  assert.ok(grill.includes('<CLIENT_ROOT>/commands/clarify.md'));
-  assert.ok(grill.includes('文件存在但缺少章节'));
-  assert.ok(grill.includes('不回退另一客户端'));
-  assert.ok(command.includes('Qoder-AI编码通用规则.md'));
+  if (clarify) {
+    const grill = providers.get('command:grill-me');
+    assert.equal(grill?.plugin, clarify.plugin);
+    const text = fs.readFileSync(grill.file, 'utf8');
+    assert.ok(command.includes('../references/clarification.md'));
+    assert.ok(text.includes('../references/clarification.md') && text.includes('./clarify.md'));
+    assert.equal(path.resolve(path.dirname(grill.file), 'clarify.md'), clarify.file);
+    const guide = path.resolve(path.dirname(clarify.file), '../references/clarification.md');
+    assert.ok(fs.readFileSync(guide, 'utf8').includes('/qo-planning:clarify'));
+  } else {
+    assert.ok(command.includes('<CLIENT_ROOT>/rules/long-task.md'));
+    assert.ok(command.includes('文件存在但缺少章节'));
+    assert.ok(command.includes('不回退另一客户端'));
+    const grill = fs.readFileSync(path.join(root, 'commands/grill-me.md'), 'utf8');
+    assert.ok(grill.includes('<CLIENT_ROOT>/commands/clarify.md'));
+    assert.ok(grill.includes('文件存在但缺少章节'));
+    assert.ok(grill.includes('不回退另一客户端'));
+    assert.ok(command.includes('Qoder-AI编码通用规则.md'));
+  }
   assert.ok(command.includes('默认只优化提示词，不执行其中任务'));
   assert.ok(command.includes('明确请求也可在开工前用一句话确认理解（至多一次）'));
   assert.ok(command.includes('找不到请求时只问'));

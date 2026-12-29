@@ -14,7 +14,7 @@ function fixture(body) {
   const home = path.join(base, 'home');
   const root = path.join(home, '.qoder');
   const put = (file, data) => { const target = path.join(root, file); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, data); };
-  for (const file of ['tier-skills.cjs', 'client-root.js', 'capability-roots.cjs', 'package-dependencies.cjs', 'pack-share-extras.cjs', 'archive-entries.cjs', 'build-skills-index.cjs', 'skill-load.cjs', 'pkg-catalog.cjs', 'pkg-catalog-score.cjs']) put('scripts/' + file, fs.readFileSync(path.join(source, 'scripts', file)));
+  for (const file of ['tier-skills.cjs', 'skill-metadata.cjs', 'client-root.js', 'capability-roots.cjs', 'package-dependencies.cjs', 'pack-share-extras.cjs', 'archive-entries.cjs', 'build-skills-index.cjs', 'skill-load.cjs', 'pkg-catalog.cjs', 'pkg-catalog-score.cjs']) put('scripts/' + file, fs.readFileSync(path.join(source, 'scripts', file)));
   for (const name of ['skills-router', 'demo']) put(`skills/${name}/SKILL.md`, `---\nname: ${name}\ndescription: ${name} fixture skill\n---\n`);
   put('skills/demo/asset.bin', Buffer.from([0, 127, 255, 10]));
   const env = { ...process.env, HOME: home, USERPROFILE: home, QODER_HOME: root, TEMP: base, TMP: base, TMPDIR: base };
@@ -129,6 +129,28 @@ test('an empty scan never overwrites a populated index', () => fixture(f => {
   assert.equal(JSON.parse(fs.readFileSync(index, 'utf8')).count, 1);
 }));
 
+test('standalone rebuild restores the prior index when navigation is edited during publication', () => fixture(f => {
+  const catalog = path.join(f.root, 'SKILLS.md');
+  const index = path.join(f.root, 'skills-index.json');
+  f.put('SKILLS.md', 'previous');
+  f.put('skills-index.json', 'previous');
+  f.put('race.cjs', `
+    const fs = require('fs'), link = fs.linkSync, write = fs.writeFileSync;
+    for (const [method, original] of [['linkSync', link], ['writeFileSync', write]]) {
+      fs[method] = function(...args) {
+        const result = original(...args);
+        if (args[method === 'linkSync' ? 1 : 0] === ${JSON.stringify(index)}) write(${JSON.stringify(catalog)}, 'parallel edit');
+        return result;
+      };
+    }
+  `);
+  f.env.NODE_OPTIONS = '--require ' + JSON.stringify(path.join(f.root, 'race.cjs'));
+  const r = f.run('build-skills-index.cjs');
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.equal(fs.readFileSync(index, 'utf8'), 'previous');
+  assert.equal(fs.readFileSync(catalog, 'utf8'), 'parallel edit');
+}));
+
 test('an invalid resident list stops before moving anything', () => fixture(f => {
   f.put('skills-resident.json', '{"schema":1,"skills":["../outside"]}');
   assert.equal(f.run('tier-skills.cjs', ['--apply']).status, 2);
@@ -165,6 +187,22 @@ test('index failure returns nonzero and rolls back directory moves', () => fixtu
   assert.match(result.stderr, /索引重建失败/);
   assert.equal(fs.existsSync(path.join(f.root, 'skills/demo/asset.bin')), true);
   assert.equal(fs.existsSync(path.join(f.root, 'skills-library/demo')), false);
+}));
+
+test('tier rollback leaves a concurrent replacement where its owner put it', () => fixture(f => {
+  const demo = path.join(f.root, 'skills-library/demo');
+  f.put('scripts/build-skills-index.cjs', `
+    const fs = require('fs'), demo = ${JSON.stringify(demo)};
+    fs.renameSync(demo, demo + '-original');
+    fs.mkdirSync(demo);
+    fs.writeFileSync(demo + '/SKILL.md', 'concurrent replacement');
+    process.exit(7);
+  `);
+  const result = f.run('tier-skills.cjs', ['--apply']);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /回滚未完成/);
+  assert.equal(fs.readFileSync(path.join(demo, 'SKILL.md'), 'utf8'), 'concurrent replacement');
+  assert.ok(fs.existsSync(demo + '-original/asset.bin'));
 }));
 
 test('missing index builder stops before writes', () => fixture(f => {
@@ -215,6 +253,76 @@ test('consumer cannot report success when an available index builder fails', () 
   assert.equal(fs.existsSync(path.join(f.root, 'skills-library/install-demo/SKILL.md')), false);
 }));
 
+
+test('tier migration checks a bound library again after staging, before moving any bytes', () => fixture(f => {
+  const roots = require('../scripts/capability-roots.cjs');
+  const library = path.join(f.base, 'library');
+  fs.mkdirSync(library);
+  fs.symlinkSync(library, path.join(f.root, 'skills-library'), process.platform === 'win32' ? 'junction' : 'dir');
+  const bind = () => f.put(roots.FILE, JSON.stringify(roots.bindLibrary(f.root, library)));
+  bind();
+  f.put('revoke.cjs', `
+    const fs = require('fs'), temp = fs.mkdtempSync;
+    fs.mkdtempSync = function(prefix, ...args) {
+      const dir = temp(prefix, ...args);
+      if (prefix.endsWith('.tier-transaction-')) fs.unlinkSync(${JSON.stringify(path.join(f.root, roots.FILE))});
+      return dir;
+    };
+  `);
+  f.env.NODE_OPTIONS = '--require ' + JSON.stringify(path.join(f.root, 'revoke.cjs'));
+  const result = f.run('tier-skills.cjs', ['--apply']);
+  assert.notEqual(result.status, 0, result.stdout + result.stderr);
+  assert.ok(fs.existsSync(path.join(f.root, 'skills/demo/SKILL.md')));
+  assert.deepEqual(fs.readdirSync(library), []);
+  delete f.env.NODE_OPTIONS;
+  bind();
+  const valid = f.run('tier-skills.cjs', ['--apply']);
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+  assert.ok(fs.existsSync(path.join(library, 'demo/SKILL.md')));
+}));
+
+test('tier migration requires an ordinary SKILL.md before moving any directories', () => fixture(f => {
+  fs.mkdirSync(path.join(f.root, 'skills/invalid/SKILL.md'), { recursive: true });
+  const result = f.run('tier-skills.cjs', ['--apply']);
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.ok(fs.existsSync(path.join(f.root, 'skills/demo/SKILL.md')));
+  assert.equal(fs.existsSync(path.join(f.root, 'skills-library')), false);
+}));
+
+test('tier migration keeps the union of repeated --keep selections', () => fixture(f => {
+  f.put('skills/other/SKILL.md', 'another entry');
+  const result = f.run('tier-skills.cjs', ['--keep', 'demo', '--keep', 'other', '--apply']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.ok(fs.existsSync(path.join(f.root, 'skills/demo/SKILL.md')));
+  assert.ok(fs.existsSync(path.join(f.root, 'skills/other/SKILL.md')));
+}));
+
+test('tier migration stages a cross-volume copy before publishing the new directory', () => fixture(f => {
+  const demo = path.join(f.root, 'skills/demo');
+  const target = path.join(f.root, 'skills-library/demo');
+  f.put('volume.cjs', `
+    const fs = require('fs'), rename = fs.renameSync, copy = fs.cpSync;
+    fs.renameSync = function(from, to) {
+      if (from === ${JSON.stringify(demo)}) throw Object.assign(new Error('different volume'), { code: 'EXDEV' });
+      return rename(from, to);
+    };
+    fs.cpSync = function(from, to, options) {
+      copy(from, to, options);
+      if (process.env.TIER_COPY_FAIL) throw new Error('interrupted copy');
+    };
+  `);
+  f.env.NODE_OPTIONS = '--require ' + JSON.stringify(path.join(f.root, 'volume.cjs'));
+  f.env.TIER_COPY_FAIL = '1';
+  const result = f.run('tier-skills.cjs', ['--apply']);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.ok(fs.existsSync(path.join(demo, 'SKILL.md')));
+  assert.equal(fs.existsSync(target), false);
+  delete f.env.TIER_COPY_FAIL;
+  const valid = f.run('tier-skills.cjs', ['--apply']);
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+  assert.deepEqual(fs.readFileSync(path.join(target, 'asset.bin')), Buffer.from([0, 127, 255, 10]));
+  assert.equal(fs.existsSync(demo), false);
+}));
 
 test('tier migration rejects a linked destination parent before moving a skill', () => fixture(f => {
   const outside = path.join(f.base, 'outside'); fs.mkdirSync(outside);

@@ -138,6 +138,24 @@ test('revoked cached bindings refuse content reads before opening a skill entry'
   try { assert.throws(() => roots.readFileWithin(f.client, path.join(f.link, 'demo/SKILL.md'), binding)); } finally { fs.openSync = open; }
   assert.equal(opened, 0);
 });
+test('a first direct install leaves no external backup and a forced update retains the old bytes', t => {
+  const f = fixture(t); f.install({ bindLibrary: f.library });
+  const install = (...args) => spawnSync(process.execPath, [path.join(root, 'scripts/pkg-catalog.cjs'), 'install', 'skill:parallel-orchestration', '--catalog', path.join(root, 'catalog.json'), '--tier', 'library', '--apply', ...args], {
+    env: { ...process.env, QODER_HOME: f.client }, encoding: 'utf8', timeout: 30000, windowsHide: true,
+  });
+  const backups = () => fs.readdirSync(f.library).filter(name => name.startsWith('.pkg-install-'));
+  const first = install();
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+  assert.deepEqual(backups(), []);
+  f.put(path.join(f.library, 'parallel-orchestration/SKILL.md'), 'old');
+  const update = install('--force');
+  assert.equal(update.status, 0, update.stdout + update.stderr);
+  assert.equal(backups().length, 1);
+  const recovery = path.join(f.library, backups()[0]);
+  const previous = fs.readdirSync(recovery).find(name => name.startsWith('old-'));
+  assert.equal(fs.readFileSync(path.join(recovery, previous, 'SKILL.md'), 'utf8'), 'old');
+});
+
 test('direct catalog installation refuses a binding revoked during staging', t => {
   const f = fixture(t); f.install({ bindLibrary: f.library });
   const binding = path.join(f.client, roots.FILE), preload = path.join(f.base, 'revoke.cjs');

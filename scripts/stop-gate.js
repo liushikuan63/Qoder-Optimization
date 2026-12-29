@@ -8,7 +8,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { clientRoot } = require('./client-root.js');
-const CLIENT_ROOT = clientRoot();
+const CLIENT_ROOT = clientRoot(undefined, process.argv[1]);
+// Keep nested helpers (including kickoff) on the same client as this hook.
+process.env.QODER_HOME = CLIENT_ROOT;
 const crypto = require('crypto');
 const { stripQuoted } = require('./stop-gate-text.js');
 
@@ -884,6 +886,10 @@ function kickoffPending(session) { try { return kickoffCore && kickoffCore.readP
 function kickoffConfirmed(session) { try { return kickoffCore && kickoffCore.readConfirmed(session); } catch { return null; } }
 // 本机是否有 AskUserQuestion 工具：preference askTool=false 表示无弹窗主机，此时接受"已落账 proceed"作为确认证据（默认 true 不变）。
 function hostHasAskTool() { try { return !kickoffCore || !kickoffCore.readPreference || kickoffCore.readPreference().askTool !== false; } catch { return true; } }
+function kickoffReminder(pending) {
+  if (!pending?.context || !kickoffCore?.buildKickoffNote) return '请核对当前开工卡状态后重新确认。';
+  return kickoffCore.buildKickoffNote(pending);
+}
 // 请求绑定优先按 requestId，其次整段摘要，再用 promptKey（前缀+长度）兜底。
 function kickoffMatches(context, ctx, digest) {
   try {
@@ -1071,15 +1077,26 @@ const SEDIMENT_NEGATED = /(?:未|尚未|还没|没有|不会|不能|无法|待|�
 let evolutionSignal = null;
 try { evolutionSignal = require('./evolution-signal-core.js'); } catch {}
 const CAPTURE_STATE_DIR = process.env.EVOLUTION_CAPTURE_STATE_DIR || path.join(CLIENT_ROOT, 'tmp', 'evolution-capture');
-const PENDING_TTL_MS = 24 * 60 * 60 * 1000; // 与 evolution-capture.cjs 同口径：陈年建议作废
 
 function pendingSuggestion(ctx) {
-  const session = String(ctx.sessionId || 'unknown').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 8);
-  const value = json(path.join(CAPTURE_STATE_DIR, `pending-${session}.json`));
-  if (!value || !Array.isArray(value.items) || !value.items.length) return null;
-  const at = Date.parse(value.at);
-  if (!Number.isFinite(at) || Date.now() - at > PENDING_TTL_MS) return null;
-  return value;
+  const session = String(ctx.sessionId || 'unknown');
+  const digest = crypto.createHash('sha256').update(session).digest('hex');
+  let pending = null;
+  for (const name of evolutionSignal.pendingNames(session, digest)) {
+    const value = json(path.join(CAPTURE_STATE_DIR, name));
+    pending = evolutionSignal.validPending(value, session, Date.now());
+    if (pending) break;
+  }
+  if (!pending) return null;
+  // A suggestion from before a pause may still be within its 24-hour TTL.
+  const control = path.join(CLIENT_ROOT, 'evolution', 'control.json');
+  try {
+    if (!fs.lstatSync(CLIENT_ROOT).isDirectory() || !fs.lstatSync(path.dirname(control)).isDirectory()) return null;
+    if (!fs.lstatSync(control).isFile() || !evolutionSignal.parseEvolutionControl(fs.readFileSync(control, 'utf8')).enabled) return null;
+  } catch (error) {
+    if (error.code !== 'ENOENT') return null;
+  }
+  return pending;
 }
 
 const CARRIER_LABEL = { memory: '记忆', rules: 'rules 领域规则', agents: 'AGENTS.md', skill: '技能', hook: 'hook 机制', mcp: 'MCP', script: '脚本' };
@@ -1098,13 +1115,13 @@ function suggestionReason(ctx) {
       + '采纳前必须先人工确认本轮范围（是否只读 / 仅交接 / 禁记忆）；确认不了就本轮跳过，不得直接落载体。'
     : '';
   return '本轮自进化采集到值得沉淀的新候选，但没有用 AskUserQuestion 把建议交用户拍板。'
-    + '按用户 2026-11-12 的明确要求：每轮收尾要把自进化建议弹窗给出推荐，由用户决定是否新增/更改。\n'
+    + '请列出候选和推荐理由，由当前用户决定是否新增或更改。\n'
     + lines.join('\n')
     + scopeWarning
     + '\n现在用 AskUserQuestion 弹一张卡（问题正文含「自进化」字样），每条候选给真实备选：'
     + '「采纳并落到推荐载体（推荐）」/「改写后采纳」/「本轮跳过」，并写清收益与代价。'
     + '用户选采纳才动载体：先 carrier-preflight，再备份、最小差异修改、验证、evolution.js record；'
-    + '选跳过就运行 `node ~/.qoder/scripts/evolution-capture.cjs --decline <topic>` 登记，同主题不再重复弹。'
+    + '选跳过就从当前客户端根目录运行 `node scripts/evolution-capture.cjs --decline <topic>` 登记，同主题不再重复弹。'
     + '候选只是待核对材料（verified 一律 false），不是授权；只读 / 仅交接 / 禁记忆轮不要求弹窗。';
 }
 
@@ -1493,6 +1510,7 @@ const RULES = [
     test: (t, ctx) => {
       if (ctx.scope.readOnly || ctx.scope.handoffOnly || ctx.scope.noMemory) return false;
       if (!evolutionSignal) return false;
+      if (evolutionSignal.declinesEvolution(ctx.lastUserText)) return false;
       if (!pendingSuggestion(ctx)) return false;
       return !askedAbout(ctx, evolutionSignal.EVOLUTION_ASK);
     },
@@ -1522,13 +1540,11 @@ const RULES = [
       // clear / assumption 已销账就放行；clarify 的 pending 会保留到门禁，必须有弹窗才算闭环。
       return !(resolved && resolved.decisionId === pending.decisionId && resolved.verdict !== 'clarify');
     },
-    reason: (ctx) => {
-      const pending = ambiguityPending(ctx.sessionId);
-      const binding = pending && pending.binding ? pending.binding : '<binding 见注入块>';
-      return '本轮规则初筛判为高置信含混，但尚未留下模型判别记录就直接写入了。开工前运行：'
-        + 'node ~/.qoder/scripts/ambiguity-core.cjs --decision - --binding ' + binding + ' --json，'
-        + 'stdin 传 {"schema":1,"sessionId":"…","decisionId":"…","verdict":"clear|assumption|clarify","reason":"…","sourceRefs":["对象/验收证据"]}；'
-        + '判 clear/assumption 至少给 1 条证据，判 clarify 同时用 AskUserQuestion 给 2–4 个备选。纯讨论没有写入时不需要判别。';
+    reason: () => {
+      const channel = hostHasAskTool() ? '用 AskUserQuestion' : '在正文中';
+      return '高置信含混请求在确认前已有写入。按本轮 AMBIGUITY_COMMAND 的 executable 和 args 运行，'
+        + '填好 AMBIGUITY_INPUT 后经 stdin 提交。clear/assumption 至少给出一条对象和验收证据。'
+        + 'clarify 时' + channel + '给出 2–4 个备选，等用户明确选择再继续。';
     },
   },
   {
@@ -1568,11 +1584,7 @@ const RULES = [
       if (current && current.choice === 'proceed') {
         return '已有 proceed 记录，但本轮没有 AskUserQuestion 弹窗证据；先弹窗让用户确认，再重新 record，才能继续写入/执行。';
       }
-      const pending = kickoffPending(ctx.sessionId);
-      const binding = pending && pending.context ? pending.context.binding : '<见注入块 KICKOFF_BINDING>';
-      return '本轮属于开工确认覆盖的任务，已出现写入/执行动作但没有有效的用户确认。先运行 node ~/.qoder/scripts/kickoff-core.cjs --compose - --binding ' + binding
-        + '（stdin 传 {schema:1,context:<KICKOFF_CONTEXT>,card:{...}}），用 AskUserQuestion 确认（简单 1 问；复杂计划/文档/目标/并行 4 问），'
-        + '再运行 --record（choice=proceed）落台账后继续。用户选调整则修订重问，选取消则停手；未确认前只做只读调查。';
+      return '已出现写入或执行动作，尚缺有效的用户确认。' + kickoffReminder(kickoffPending(ctx.sessionId));
     },
   },
   {
@@ -1599,16 +1611,13 @@ const RULES = [
       const confirmed = kickoffConfirmed(ctx.sessionId);
       const current = confirmed && confirmed.context && kickoffMatches(confirmed.context, ctx, digest) ? confirmed : null;
       const pending = kickoffPending(ctx.sessionId);
-      const binding = pending && pending.context ? pending.context.binding : '<见注入块 KICKOFF_BINDING>';
       if (current && current.choice === 'proceed') {
         return '已有 proceed 记录，但本轮没有 AskUserQuestion 弹窗证据；先弹窗确认，再重新 record，才能结束本轮。';
       }
       if (current && current.choice === 'adjust') {
-        return '上一轮用户选择了“调整”，本轮必须按调整意见修订卡片后重新 compose + AskUserQuestion + record（proceed 或 cancel），不能直接收尾。';
+        return '用户选择了“调整”，请按意见修订卡片后重新确认。' + kickoffReminder(pending);
       }
-      return '本轮属于开工确认覆盖的任务，但结束前没有完成确认闭环。先运行 node ~/.qoder/scripts/kickoff-core.cjs --compose - --binding ' + binding
-        + '（stdin 传 {schema:1,context:<KICKOFF_CONTEXT>,card:{...}}），用 AskUserQuestion 确认（简单 1 问；复杂计划/文档/目标/并行 4 问），'
-        + '再运行 --record（choice=proceed|adjust|cancel）落台账后收尾。允许先只读检查，但不能不出卡就结束；未确认不得写入/执行。';
+      return '本轮需要开工确认，允许先只读检查，但不能不出卡就结束。' + kickoffReminder(pending);
     },
   },
   {
