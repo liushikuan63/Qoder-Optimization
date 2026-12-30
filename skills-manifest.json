@@ -782,12 +782,12 @@
   {
    "name": "verify-before-claim",
    "tier": "core",
-   "files": 6
+   "files": 9
   },
   {
    "name": "verify-ui-in-browser",
    "tier": "core",
-   "files": 21
+   "files": 25
   },
   {
    "name": "verify-windows-cmd-tool",
@@ -802,7 +802,7 @@
   {
    "name": "vibecoding-doc",
    "tier": "core",
-   "files": 11
+   "files": 16
   },
   {
    "name": "visual-parity",
