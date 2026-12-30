@@ -44,20 +44,7 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 
 ## 一·六、图标渲染成方框叉（tofu）：静态资源被 SPA fallback 吞掉
 
-**症状**：按钮/标签前的图标显示成方框内 X 或空白方块（用户常直接红框圈出来指认）。
-
-**根因模式（不是"环境问题"）**：CSS 里 `@font-face` / 图片用**绝对站点根路径**（如 `/xxx/static/font/icon.woff2`），而当前宿主（dev server、子路径部署、网关）没有该前缀的路由 ⇒ SPA history fallback 把它答成 **`200 text/html`（不是 404！）** ⇒ 浏览器拿 HTML 当字体/图片解析失败 ⇒ tofu。**关键迷惑点：状态码是 200，网络面板看着"成功"**，只看 `status` 的断言永远抓不到。
-
-**四层判据（都要能失败）**：
-
-1. **网络层（最省事的自动抓法）**：CDP `Network.responseReceived` 收集所有带静态扩展名（`woff2?|ttf|eot|otf|css|js|png|jpe?g|gif|svg|ico`）的响应，断言 `status==200 && mimeType` 命中 `text/html` 的集合**为空**。这里只判静态资源，SPA 入口 document 返回 `text/html` 是正常态；静态资源被答成 HTML 即缺陷，清单直接给出被吞的 URL。
-2. **运行态**：对每个图标字体族枚举 `document.fonts`，找到 `family` 匹配项并断言 `status==='loaded'`；`document.fonts.check('12px <family>')` 只作辅助信号（系统字体也可能返回 true）。找不到匹配项或全部未加载，就是字体没拿到。
-3. **像素层**：改前/改后**同 bbox、同倍率** `compare`，`diff_pixels` 必须 >0（图标真的变了）；同图自比必须 ==0（负对照，证明量具没坏）。
-4. **双端 parity**：把 dev 代理表与生产网关/nginx 的 location 前缀**逐个比对**——生产修过、dev 没同步，是这类缺陷最常见的成因（同一根因在两个环境分别复发）。
-
-**结案纪律**：不得以「headless 环境不加载字体」「第三方页面改不动」结案。先跑第 1 层拿 content-type——`200 text/html` 就是本侧路由缺失，属可修范围；确实上游不可达（5xx）时才可标注「修复效果未实测」，且要写明是哪一条断言因何未能判定。
-
-**修复形态**：给该前缀补同源代理/反代（dev 代理表加一条 `pathRewrite`；生产加 `location` + 静态资源 `expires`），改完必须重启 dev（代理中间件不热加载），再跑第 1/2/3 层复验。
+**症状**：图标显示成方框内 X 或空白方块。**根因模式**：`@font-face` / 图片用绝对站点根路径，宿主没有该前缀路由，SPA fallback 答成 `200 text/html`（不是 404），浏览器解析失败；状态码 200 会让只看 status 的断言永远漏检。**四层判据**（都要能失败）：① CDP 收集静态资源响应，断言 `status==200 && mimeType` 为 `text/html` 的集合为空（SPA 入口 document 返回 `text/html` 正常）；② 枚举 `document.fonts` 匹配字体族并断言 `status==='loaded'`；③ 同 bbox 同倍率像素对比，改前/后 `diff_pixels >0`、同图自比 `==0` 作负对照；④ 双端比对 dev 代理表与生产网关 / nginx 前缀。**结案纪律**：不得以「headless 不加载字体」「第三方页面改不动」结案，先跑第 1 层拿 content-type；200 text/html 就是本侧路由缺失。**修复**：补同源代理 / 反代前缀，重启 dev 后复验 1/2/3 层。完整判据、修复形态与命令见 [references/tofu-icon-and-spa-fallback.md](references/tofu-icon-and-spa-fallback.md)。
 
 ## 一·七、静默失败三件套：依赖失败态 / 主题默认底色 / 站内预览（2026-11-26 补）
 
@@ -82,27 +69,9 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 
 **收尾检查**：本轮每修一类缺陷，回到本表补一行（或确认已有行覆盖）；表里没有对应行的缺陷类，视为验收判据缺失。
 
-## 一·九、控件换行 / 行高异常判据（2026-12-10 补，来源＝用户点出操作列按钮换行被漏检）
+## 一·九、控件换行 / 行高异常判据（2026-12-10 补）
 
-> **单一真源**：缺陷类→判据→脚本→量测代码与设计约定统一见 [references/table-layout-checklist.md](references/table-layout-checklist.md)；本节只留操作要点，避免两处阈值漂移。
-
-**教训**：截图里已经出现「操作列多个按钮放不下、Delete 被挤到第二行、行高忽高忽低」，验收却只核对了"元素存在"就报正常。**元素存在 ≠ 布局正确**；高密度操作列 / 标签组 / 工具栏是多按钮行，必须显式量测是否被挤换行。
-
-**要求**（凡表格列表页、含按钮组的前台验收必做）：
-
-1. 截图复核时**放大/裁剪检查高密度操作列**：按钮是否同行、行高是否一致、是否被固定列裁切；只看整图缩略不算。
-2. 从独立路由清单生成 coverage manifest，分别保存量测 JSON 与预期 manifest，再运行 `assert-no-wrap.cjs <measure.json> --coverage-file <coverage.json>` 与 `assert-column-align.cjs <measure.json> --coverage-file <coverage.json>`：
-   - 核心判据：每行所有可见按钮 `top` 相同（±2px）= 单行；单元格 `scrollWidth > clientWidth+1` 判红；
-   - `--check-row-height` 默认关——**文本列长内容合法换行也会让行高不同**，不能当换行判据；
-   - **独立 coverage**：manifest 声明完整页面、表名及预期行列索引。虚拟滚动表还声明 `virtualized: true` 与完整稳定 `expectedRowIds`。`source` 只是可追溯描述，脚本不认证其真实性。缺少 manifest 返回 `INCONCLUSIVE`，量测 JSON 内联的 coverage 不作为预期；虚拟滚动表需汇总完整数据窗口，不能只测当前视口；
-   - **同类扫描（用户点出一处＝扫一片）**：把**全部声明路由 × 全部页签 × 弹窗内表格**一次量测汇总成 flat measure 再整批判定；非操作表可从 `assert-no-wrap.cjs` 的量测中省略，也可显式声明 `hasOperationColumn:false` 并获得 `NOT_APPLICABLE`，但仍由独立 coverage 与列量测检查路由和列覆盖；
-   - **表头换行与列内对齐**：表头文字换行会把表头行高撑高，看起来像列不齐。判据比较表头行高与正文行高中位数（默认容差 12px），并要求每列提供完整几何、th/td 物理对齐一致、`thWrapped=false`。省略时验证全文字符串完全一致且提示经真实交互可见、键盘/触屏可达并能按 Esc 关闭。复合控件记录跳过坐标比较的理由。修法：按实测宽处理换行与省略，操作组对齐方式与表头一致；
-   - **左右固定列与 RTL**：固定列按物理 `left/right` 分别声明；每个固定侧在其对应逻辑边界采集独立几何。LTR 的物理左/右分别对应逻辑 start/end，RTL 则分别对应逻辑 end/start。双侧固定列必须在两个滚动位置各采一次，不能用一张截图声称同时到达两端。脚本只接受渲染内容边缘，固定侧误差超过 1 CSS px 判红；
-   - **正负例建立**：用自测及隔离量测件证明每个判据的有效正例通过、已知缺陷负例失败；只有旧构建确实存在对应缺陷时才用 `--expect-fail`，新构建使用完整 coverage 的 `--expect-pass`；
-   - 两个脚本都自带 `--selftest`（内置换行/对齐负例必须判红）。
-3. 量测片段（浏览器侧，配合 headless Edge/CDP `Runtime.evaluate`）见 [references/table-layout-checklist.md](references/table-layout-checklist.md) §3，包含覆盖清单、表头/正文行高和逐固定侧滚动证据。
-
-**根因修法**：操作列按内容实测宽度给列宽（宁宽勿挤），按钮容器加 `display:flex; flex-wrap:nowrap; white-space:nowrap;`；超过 3 个操作优先收进「更多」溢出菜单；不要靠 `show-overflow-tooltip` 掩盖换行。
+**教训**：元素存在 ≠ 布局正确；高密度操作列 / 标签组 / 工具栏必须显式量测是否被挤换行。列表 / 表格 / 卡片页按 [references/table-layout-checklist.md](references/table-layout-checklist.md) 的单一真源跑 `assert-no-wrap.cjs`、`assert-column-align.cjs`、`assert-edge-gutter.cjs`：用独立 coverage manifest 提供页面 / 表名 / 行索引 / 列索引，虚拟滚动按稳定 `rowId` 去重并核对逻辑行索引，缺 coverage 返回 `INCONCLUSIVE` 不计通过；旧构建有真实缺陷才跑 `--expect-fail`，新构建 `--expect-pass`，收尾逐条列脚本名 + verdict + EXIT + 截图路径 + 比对结论。操作细节与阈值见 [references/control-wrap-checklist.md](references/control-wrap-checklist.md)。
 
 ## 二、browser-use 无可见视口时的处理
 
@@ -117,24 +86,7 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 
 ## 三、视口尺寸与宿主能力
 
-先读取实际视口、DPR 与可见性，不沿用其他会话的固定尺寸。宿主有 viewport/resize 仿真工具时优先使用，测试结束恢复本轮更改；无该能力时用项目已有浏览器测试、隔离后台浏览器或同源 iframe。没有真实运行的断点明确标未验证，CSS 注入不冒充真实响应式实测。
-
-### 多断点实测
-
-按项目支持范围选择宽度与高度组合，使用现有 viewport 仿真、headless Edge/CDP 或同源 iframe harness；iframe 只能证明嵌入视口的布局，不能替代顶层移动设备、触控与宿主行为。`responsive-craft` 的 `preview.js <页面或URL> --breakpoints 375,768,1024,1440` 与 `--sizes 1366x768,1280x720,825x785` 是可选工具示例。按 [references/multi-breakpoint-checklist.md](references/multi-breakpoint-checklist.md) 检查横向溢出、sticky、触控目标、IME、矮屏关键操作及合法滚动，并在自有隔离实例验证负对照。
-
-机器判据脚本（本技能 scripts/，均可失败、EXIT 1 判红）：
-
-- `assert-shortscreen.cjs <measurements.json>`：矮屏布局断言（横向溢出、双滚动条、未声明溢出、首屏关键操作可见），测量 JSON 由清单内 harness 导出。
-- `assert-scrollbar.py <shot.png> --thumb #… --track #… --width 8 --forbid #…,#…`：滚动条视觉语言像素断言（带宽/反例色/暗轨存在/WCAG ≥3:1）；负对照＝注入旧调色板截图判红后移除复绿。
-- `assert-edge-gutter.cjs <measure.json> --expect r1,r2,… [--min-x 12] [--min-y 8]`：四向内缩与贴边断言（文本轴 + 内容块轴 + 路由覆盖率 + 量测稳定性），消费 `harness-inset-probe.cjs` 的产出。除阈值外还先判 `pageLoadedMeasured`（超时/缺主容器的记录没有可信读数，判红而不是让阈值各报一次 null 不达标）与 `transitionSettled`（过渡类残留会让右/底轴系统性偏移，实测 −20px）。**Git Bash 下必须先 `export MSYS2_ARG_CONV_EXCL="*"`**，否则 `--expect /,/source` 会被改写成 Windows 路径，脚本会直接 exit 2 报出来。
-- `harness-inset-probe.cjs`：内缩量测 harness（同源 iframe、settle 后取第二次；已内置「表头误入文本轴」「滚动条宽度误判贴边」两处修正的参数化版本）。
-- `assert-layout-collapse.cjs <measure.json> [--min-list 200] [--gap-min 8] [--gap-max 20] [--dead-max 40] [--overflow-wide 0] [--overflow-narrow 200]`：列表塌陷 / 分页死白 / 分页贴底 / 横向溢出 / 错误态可解释断言，兼容新旧字段名（`tableHeight`/`listHeight`、`pageFillBottom`/`containerBottom`）。面板高度规则按 `paneIsAncestor` 分叉：pane 是 list 的祖先才判「面板不该比表格矮」，否则只能按下限判塌陷（`.el-table` 含表头本就比 `.el-table__body-wrapper` 高，直接判 `pane>=list` 是反的）；错误态只在**确有 alert/错误 toast 信号**时要求可解释，真实空集显示空表不是缺陷。
-- `harness-layout-probe.cjs`：上述布局量测 harness；会校验溢出容器 `overflow-x` 确为 `auto/scroll`，不是则记 `hOverflowUnusable` 而不是产出恒 0 的假绿读数。
-- `assert-no-wrap.cjs <measure.json> --coverage-file <coverage.json> [--height-tolerance 2] [--check-row-height] [--expect-pass|--expect-fail] | --selftest`：操作组逐组检查按钮 top、操作单元格横向溢出及无可见操作时的受控原因。measure.json 要提供 schema v3 observed 数据，独立 coverage manifest 提供预期页面、表名、行索引和列索引，完整 `columnIndexes`，每行提供唯一 `rowIndex`、操作单元格范围、组与按钮读数；内联 coverage 会被忽略。`--check-row-height` 增加有限行高检查。状态码为 PASS `0`、FAIL `1`、用法/输入错误 `2`、NOT_APPLICABLE `3`、coverage 缺失 `INCONCLUSIVE` `4`。
-- `assert-column-align.cjs <measure.json> --coverage-file <coverage.json> [--tolerance 2] [--height-tolerance 12] [--expect-pass|--expect-fail] | --selftest`：检查表头/正文行高中位数差、完整行列覆盖、th-td 对齐、截断全文可达与固定列遮挡。表格需声明方向、空态、实际固定侧检测结果和 schema v3 observed 数据，独立 coverage manifest 提供预期覆盖。`fixedChecks[]` 每个物理固定侧独立记录逻辑边界、边缘坐标、渲染内容基准及采样行数；RTL 使用已识别的 `scrollModel`。全文提示 `text` 必须与 `headerText` 逐字相等。退出码与 `assert-no-wrap.cjs` 相同。
-
-**六个坑只有真跑才暴露**（A 表头进文本轴 / B 外层 `overflow-x:hidden` 恒 0 / C settle 后二次量测 / D 超时后补量必须冻结读数 / E 隐藏标签页 rAF 被节流→过渡类永久残留→读数系统性偏 20px 并造假出「壳层底边缺陷」/ F 超时定时器未 clear 会把已完成的记录标成 timeout）：细则、参数与本轮实跑数字见 [references/edge-gutter-layout-checklist.md](references/edge-gutter-layout-checklist.md)。
+先读取实际视口、DPR 与可见性，不沿用其他会话的固定尺寸；有 viewport/resize 仿真优先使用，结束恢复；无该能力时用项目已有浏览器测试、隔离后台浏览器或同源 iframe；没有真实运行的断点明确标未验证，CSS 注入不冒充真实响应式实测。多断点按 [references/multi-breakpoint-checklist.md](references/multi-breakpoint-checklist.md) 检查横向溢出、sticky、触控目标、IME、矮屏关键操作及合法滚动，并在自有隔离实例验证负对照。机器判据脚本（`assert-shortscreen.cjs`、`assert-scrollbar.py`、`assert-edge-gutter.cjs`、`harness-inset-probe.cjs`、`assert-layout-collapse.cjs`、`harness-layout-probe.cjs`、`assert-no-wrap.cjs`、`assert-column-align.cjs`）的参数、退出码与六个真跑坑（表头进文本轴 / 外层 overflow-x:hidden 恒 0 / settle 后二次量测 / 超时后冻结读数 / 隐藏标签页 rAF 节流 / 超时定时器未 clear）见 [references/viewport-host-and-scripts.md](references/viewport-host-and-scripts.md)。
 
 ## 三·五、贴边与布局塌陷的根因修法（改哪儿，而不是调阈值）
 
@@ -222,14 +174,7 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 
 ## 七、Playwright / Cypress 稳定性（写 E2E 时）
 
-- **优先项目已装的框架**，能力缺失时先查已有工具；不为一个冒烟测试全局新装 agent-browser 或另一套测试框架。
-- **语义定位器优先**：`role` / `label` / 稳定 `test id`，不用脆弱的层级或文本位置选择器。用自动等待的 locator / 断言，**按具体 UI 或请求结果等待**；不把固定 `sleep`、全站 `networkidle` 或反复重试当成通用修复。
-- **探针报"找不到按钮"先归因，再改口径（2026-11-23 实测采纳）**：按可见文案匹配（`textContent === '查看' / 'View'`）的点击探针，会被他人把操作列改成 icon-only 按钮（只剩图标 + Tooltip，无文字）打断而报"找不到"。这类失败既不是产品回归、也不是环境问题，**不许直接结案成其中任何一种**：先 `svn log` / `git log` 查该组件近期改动的归属与时间，确认是 UI 改造后改探针 —— 换成图标 / 语义定位（`.anticon-eye`、`aria-label`、`data-testid`），并保留旧文案匹配作回退（新旧构建都要能点中）。改完判据仍能失败（匹配不到时返回 null 让断言红），且**"换个选择器就绿"要连同原始失败一起报告**，不合并成一次成功。若日志显示同一时段还有 dev server / 服务被他人重启，`iframe count=0` 一类偶发读数要先在自有实例上复跑排除归属真空，再决定是否算缺陷。
-- **等特定网络事件要在触发操作之前建立等待**，否则竞态（事件先到、监听后建）。
-- **隔离数据与登录状态**；并行只在服务、账户与产物互不干扰时用。
-- **不稳定失败保留初次失败与 trace / 截图**，查选择器、数据竞争、异步顺序与环境差异；重试后成功要**单独报告**，不隐藏原始失败。
-- 真实 OAuth / 支付 / 邮件短信等需相应授权；**mock 或跳过 ≠ 真实流程通过**。Web 验证不替代 Tauri / Android / Cocos 等原生端验收。
-- 来源：Codex `local-browser-e2e`（2026-10-11 并入，原技能已停用）。
+优先项目已装框架，不为一个冒烟测试全局新装；语义定位器（`role` / `label` / 稳定 test id）优先，按具体 UI 或请求结果等待，不用固定 sleep、全站 `networkidle` 或反复重试兜底；探针报"找不到按钮"先查近期 UI 改造归属再改定位器，保留旧文案回退并单独报告原始失败；等网络事件要在触发前建立等待；隔离数据与登录态；不稳定失败保留初次失败与 trace / 截图，重试成功单独报告；mock 或跳过 ≠ 真实流程通过。完整细则与实测案例见 [references/e2e-stability.md](references/e2e-stability.md)。
 
 ## 八、深度技巧（SPA / API 捕获 / 组件交互）
 

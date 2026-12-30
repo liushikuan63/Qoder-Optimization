@@ -305,14 +305,6 @@ spec 与提示词的读者是模型，写法含糊就靠猜。所有 vibecoding 
 - 不把"看起来正常""功能正常"当验收；UI 还要真实运行 + 截图比对。
 - 汇报区分"已落地并验证"与"未做 / 未验证"。
 
-```markdown
-## 2026-10-27 T-03
-- `pnpm --filter api test create-order` → exit 1
-- 失败：第二次同 key 返回 500（期望 201 + 同 order_id）
-- 最小复现：两次 POST /orders，body 相同，头 Idempotency-Key: k-1
-- 下一步：查 key 写入时序，不宣布完成
-```
-
 ### 8.1 最终检测审计：交付前必须调用 `production-readiness-audit`
 
 **typecheck / lint / 单测 / 契约 / e2e 全绿，只证明「本轮改动按判据工作」，不证明「整个产品能上生产」。** 泄露、资金、中断这三类问题大多不在单测覆盖里：越权读他人数据、租户串号、备份恢复没演练、密钥进日志、回滚不可用、值班与签字没人负责。
@@ -338,80 +330,11 @@ node "<当前已绑定客户端绝对路径>/scripts/readiness-report-check.cjs"
 
 ## 9. 运行时提示词模板（每轮真正发出去的）
 
-**初始化 AGENTS.md（只读）**：
-
-```text
-Read the repository and produce a reusable AGENTS.md for an unfamiliar agent. Max two pages.
-Run bootstrap/build/lint/test yourself and record the real commands and versions.
-No secrets, absolute paths, or task-level details. State forbidden areas, the current map,
-verification entry points and an on-demand reading index.
-Finish by listing the 5 project facts most likely to trip up an agent.
-```
-
-**只读研究 → 60 行计划**：
-
-```text
-Enter read-only mode; no edits. Goal: <feature>.
-1. Read AGENTS.md, spec.md and the relevant entry points;
-2. List up to 5 files that must change and 3 likely affected files;
-3. Give the preferred approach, the fallback, and their costs;
-4. Identify shared state, concurrency, migration and cache risks;
-5. Write the verification command, expected result and rollback steps.
-Write the plan to plan.md, max 60 lines; ask on ambiguity, do not choose stacks on your own.
-```
-
-**单任务实现**：
-
-```text
-Implement only T-03 in tasks.md. Do not refactor other modules.
-Anchor: apps/api/src/orders/create.ts:42-88.
-First give a 3-7 line change plan, then edit; output only the diff of changed files, do not echo unchanged code.
-Then run: pnpm typecheck && pnpm test --filter api -t "idempotency".
-On failure: write the command, the last 30 lines and a minimal repro to IMPLEMENTATION_LOG.md, stop, do not claim done.
-```
-
-**整体新建（一稿成型）**：
-
-```text
-Implement spec.md only (form: greenfield build spec), in one pass, no batching.
-Put all copy / data / image paths / links in <content file>; components must not hard-code copy; replace variables per the variable table.
-First give a <=10-line implementation outline, then output all changed files at once; do not echo unchanged files.
-Then run <build command>; open a real browser, walk UC1-UC4 and take screenshots;
-check the reduced-motion fallback, negative cases, artifact size and sourcemaps, and external links.
-On failure: command, exit code, last 30 lines and minimal repro go to IMPLEMENTATION_LOG.md; stop, do not claim done.
-```
-
-**checkpoint / 压缩**：
-
-```text
-Your goal is compression, not repetition. Output <=40 lines:
-current goal / three non-negotiable constraints / confirmed decisions / open questions /
-latest failed command and error within 30 lines / the next three files to read as file:line / risks and rollback point.
-Drop repeated diffs, greetings, intermediate tool output and unrelated exploration.
-```
-
-**子 agent 委托**：
-
-```text
-Research: locate the idempotency key, concurrency control and cache dependencies of POST /orders.
-Read-only, no file changes; budget 10 files and 5 commands; return <=1500 words;
-include file:line evidence, conclusions, risks and at least 3 open questions; do not return full file contents.
-```
+按阶段直接复用现成模板：初始化 AGENTS.md（只读）、只读研究 → 60 行计划、单任务实现、整体新建（一稿成型）、checkpoint / 压缩、子 agent 委托；模板全文见 [references/runtime-prompt-templates.md](references/runtime-prompt-templates.md)。执行面只发英文，审阅面中文 + English 双语（§9.5）。
 
 ## 9.5 双语交付与英文投喂（全部 vibecoding 载体适用）
 
-**两类受众，两种版本**：
-
-- **审阅面（给人看）**：spec / plan / tasks / B0x 批次卡 / 总发起指令 / 验收矩阵 / 交付报告 / 提示词预览，一律**中文 + English 双语成对**呈现，语义等价。推荐版式：每节先中文、后 English，或左右 / 上下对照；标题带双语（`## 1. 目标与成功画面 / Goal & Success`）。
-- **执行面（给模型）**：真正发出去的提示词、上下文包、任务指令**只带英文版**，不附中文副本——重复指令浪费 token，还容易在执行时产生口径分歧。中文内容数据（界面文案、用户原话）保留原文，用英文说明其用途。
-
-**同源与同步**：两版从同一份内容生成；英文版是执行真源，中文版只作审阅。任何一版修改都要同步另一版；冲突时先停下对齐，不各改各的。
-
-**不翻译**：数字、单位、命令、路径、代码、API 名、配置键保持原文；用户原话引用保留原语言并给英文注释。
-
-**例外**：内部草稿（不交付、不审批）可不双语；代码块与生成产物本身不翻译。
-
-**校验边界**：语言检测不可靠，校验器不自动判双语；由 §10 发送前清单人工确认成对与等义。
+审阅面（spec / plan / tasks / B0x 批次卡 / 总发起指令 / 验收矩阵 / 报告 / 提示词预览）中文 + English 双语成对、语义等价；执行面（真正发出去的提示词、上下文包、任务指令）只发英文；两版同源同步，冲突先对齐；数字 / 命令 / 路径 / 代码 / API 不翻译；内部草稿可不双语；校验由 §10 人工确认。细则见 [references/bilingual-delivery.md](references/bilingual-delivery.md)。
 
 ## 10. 发送前 8 问 + 整体新建 1 问 + 双语 1 问（有一条"否"就不要发）
 
@@ -447,78 +370,15 @@ node ~/.qoder/skills/vibecoding-doc/scripts/check-vibecoding-doc.js <AGENTS.md |
 
 它是**结构检查不是质量检查**——"都写了"和"都写对了"是两回事；颗粒度要对照 `references/spec-example.md` 与反面写法逐条过。**判据以脚本实际实现为准**。
 
-### 11.1 判红来源一：围栏注释被当 H1
-
-代码块内的 `# 1) xxx` 会被校验器 `topSections` 当成 H1，把 spec §6 切碎后误判「无可执行命令/无勾选项」。
-
-- **修法**：围栏内注释写成 `#（1）`（半角 `#` 后不接空格），保留 bash 可执行性。
-- **错误修法**：改成全角 `＃` 会把命令也弄跑不起来——注释要能跑、标题要别误中，两个约束都要满足。
-
-### 11.2 已有 B00 旧任务包时，新整改包放哪
-
-仓库已有 B00 旧任务包时，新整改包做成**子目录四层**（子目录内自带 `AGENTS.md + spec.md + plan.md + tasks.md + 收口清单.md`）：
-
-- 根目录放 `AGENTS.md` 会把整仓校验切到四层模式、不再检查存量 B0x 卡；
-- 根目录放 `spec.md` 会要求改 B00 宪法（并发写风险）。
-
-### 11.3 基线红与台账命名
-
-- **落笔前先跑一次校验取基线**，把「既有红」与本批「新增红」分开汇报——既有红不是你造成的，但要在报告里点名。
-- **台账文件名必须匹配 `/收口清单|验收矩阵/`**，否则判「缺台账」；命名前先对齐这条正则。
-
-### 11.4 交付前逐条复核卡内引用
-
-- 交付前逐条 grep 复核卡内引用的 `file:line`（实例：纠出 2 处目录写错）；跨卡引用同一样本时统一文件名。
-- 单卡 body 超 1500 字提示时，压缩措辞而不是新增卡（一卡一验收，不是一卡一文件）。
-
-### 11.5 校验目标识别与标题解析（2026-10-29 补）
-
-- **先识别目标类型再跑校验**：分享包仓库、独立任务包、沿用现行约束的方案目录是三套判据。目录自动识别可能把分享包误判成旧任务包并报 4 项「缺失」；命中这种整目录误判时改用**逐文件校验**，不要为了消红去创建无关的 `B00`/规则文件。
-- **验证小节只按标题层级匹配**：功能名称或正文里出现「验证」二字不应被当成验证命令段。计划的一级标题若含「验证」，检查器可能把标题正文当小节内容并误报「没有验证命令」——改标题措辞或改走逐文件校验，两者选一，别删真实验收内容。
-- **负对照要补齐**：断链、编号重复（任务/验收项）、验收项缺失、代码围栏未闭合，四类各造一个样例确认校验器能判红；判据恒绿等于没校验。
-
-### 11.6 需求扩维后的文档同步
-
-- 从最新用户要求冻结维度和验收 ID，再逐维对齐规格、设计、计划、任务卡与验收矩阵；不要从旧文档计数倒推新范围。
-- 每一维同时有任务主责和验证映射，主责唯一，协作任务注明依赖；任务卡正文的验证段也须覆盖，不能只在总表打勾。
-- 先区分量具口径过期与文档真实缺项。更新旧计数不代表补齐设计、计划或非国际化维度，不能靠减少需求或改预期消红。
-- 负对照分别遗漏一维、指错主责、删除任务验证、伪造完成状态；正常基线仍通过，缺项样本须明确失败。
-- 记录状态后重新验证最终文件并冻结内容指纹，防止“验的是旧副本、交的是后来改过的文件”。文档覆盖通过不等于功能已经实现或部署。
+常见误判与细则：围栏注释被当 H1、已有 B00 时新整改包放哪、基线红与台账命名、交付前引用复核、校验目标识别与标题解析、需求扩维后的文档同步，见 [references/outline-validation.md](references/outline-validation.md)。
 
 ## 12. 与相邻载体的边界
 
-- `rules/vibe-coding.md` 仍是**多批次任务包**的权威格式：B00 ≈ 宪法快照，`B0x` ≈ tasks，台账 ≈ IMPLEMENTATION_LOG。新包优先用根 `AGENTS.md + spec + plan + tasks`，旧 B00 包继续有效。
-- `vibe-coding-workflow` 管五阶段流程；本技能管"产物怎么分层、每层写多深"。
-- `vibecoding-batch-append` 立卡、`vibecoding-batch-execution` 执行；两者都应先读包内 AGENTS/spec/plan/tasks。
-- 不另造第二套格式：分层是概念，落到哪个文件按项目现状决定。整体新建是 `spec.md` 的形态变体（§4.1），不是第五层；需要分步实施时再补 plan/tasks。
-- 最终检测审计（交付 / 上线前）⇒ `production-readiness-audit`：清单式生产就绪审查 + 报告校验器（见 §8.1）。本技能负责把审计要求写进 spec §6 验收与交付汇报，不代替它取证。
+`rules/vibe-coding.md` 管多批次任务包，`vibe-coding-workflow` 管五阶段流程，本技能管产物分层；立卡、执行分别用 `vibecoding-batch-append` / `vibecoding-batch-execution`；不另造第二套格式；最终检测审计交 `production-readiness-audit`（§8.1）。细则见 [references/boundary-with-adjacent.md](references/boundary-with-adjacent.md)。
 
-## 13. 反面写法（对照）
+## 13. 反面写法与依据（对照）
 
-- ❌ 一份 SPEC.md 同时当宪法、契约、计划和运行日志——前期贵，运行时又缺入口。
-- ❌ 小项目上来就冻结全部版本、写字段级模型、补完整四态——边际成本高于收益。
-- ❌ 把同一份长文复制到 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `.cursor/rules`——改一处漂四处。
-- ❌ 根文件塞完整日志、API dump、50 个 `@import`——渐进式披露变成巨提示。
-- ❌ 把 plan 写成第二份 SPEC，或让计划长期维护——计划是短周期快照。
-- ❌ 每轮重写系统提示/工具定义/文件顺序——缓存全失效，费用翻倍。
-- ❌ 以为缓存命中就不占窗口——省的是钱，不是上下文。
-- ❌ 用子 agent 做共享状态修改或顺序迁移——隔离的是噪声，不是一致性。
-- ❌ 相信"已完成"自述，不跑 typecheck/lint/test——自述不是执行结果。
-- ❌ 为每个小需求跑全套 `/clarify → /checklist → /analyze`——文档速度低于编码速度。
-- ❌ 改 bug 时重读全仓、回显所有文件——锚点 + diff 才是低成本路径。
-- ❌ 整体新建只给"感觉"不给数值——颜色、字体、间距、动效时长全凭执行者发挥。
-- ❌ 区块只写结构不写文案与数据来源——执行者自造内容，验收时才发现对不上。
-- ❌ 整站规格拆成多份散落文档——设计口径漂移，改一处漏四处。
-- ❌ 把 typecheck/lint/test 全绿当成能上生产——最终检测审计（`production-readiness-audit`）没跑，越权、租户串号、备份不可恢复这类问题不在单测覆盖里。
-
-## 14. 依据（2026-10 核实）
-
-- spec-kit 阶段门：[Agentic SDD reference](https://github.github.io/spec-kit/reference/agentic-sdd.html)
-- AGENTS.md 治理与规模：[agents.md](https://agents.md/)
-- Claude Code 读取顺序与 `@AGENTS.md`：[Claude Code memory](https://code.claude.com/docs/en/memory)
-- 计划批准与清空规划上下文：[permission modes](https://code.claude.com/docs/en/permission-modes)
-- 缓存费率与最小前缀：[OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
-- 长上下文中的位置效应：[Lost in the Middle](https://arxiv.org/abs/2307.03172)
+一份 SPEC 兼任四层、复制多份规则文件、根文件塞日志、plan 写成第二份 SPEC、每轮重写系统提示、把全绿当可上线等 15 条反面写法，以及 spec-kit / AGENTS.md / 缓存 / 长上下文依据链接，见 [references/anti-patterns-and-basis.md](references/anti-patterns-and-basis.md)。
 
 ## 参考
 
