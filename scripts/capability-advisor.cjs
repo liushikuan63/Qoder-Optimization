@@ -537,22 +537,22 @@ function buildWorkflowNote(context, script, { askTool = true } = {}) {
   const { readOnly, kickoff, verification } = context.restrictions;
   const channel = askTool ? '用 AskUserQuestion' : '在正文中';
   const approval = kickoff
-    ? channel + '只询问仍需授权的事项（ASK_SEPARATELY），写并行默认串行，须明确选中 opt-in。'
-    : '文档、目标、验证档与并行计划审批全部并入开工确认卡（见 KICKOFF 注入块）：' + (askTool ? '用 AskUserQuestion 一次弹窗' : '正文一次问全')
-      + '、最多 4 问；把 cardPrefill 原样并入卡片作预填推荐。';
-  return '\n【工作方式 · 模型判断】由当前主会话模型依据完整用户消息、当前授权和最小只读现场证据，判断并行、目标、验证选档、成文是否值得采用；关键词仅召回候选，不决定启用。hook 不另调模型、不联网。'
+    ? channel + '仅问待批项（ASK_SEPARATELY），并行写须明确 opt-in，默认串行。'
+    : '文档、目标、验证档与并行计划审批全部并入开工确认卡（KICKOFF）：' + (askTool ? '用 AskUserQuestion 一次弹窗' : '正文一次问全')
+      + '、最多 4 问，原样预填 cardPrefill。';
+  return '\n【工作方式 · 模型判断】主会话依完整消息、当前授权和最小只读证据评估并行、目标、选档、成文。关键词只召回，hook 不另调模型、不联网。'
     + '\nWORKFLOW_CONTEXT ' + JSON.stringify(context)
     + '\nWORKFLOW_BINDING ' + binding
     + '\nWORKFLOW_COMMAND ' + JSON.stringify(command)
     + '\nWORKFLOW_SHELL_COMMAND ' + JSON.stringify(shellCommand)
-    + '\n结构化输入：{schema:1,context:<上方原样对象>,model:{schema:1,bindingDigest:<上方绑定值>,taskId:<当前任务ID>,intent:question|read-only|execute|continuation|unclear,confidence:low|medium|high,sourceRefs:[<真实来源>],reason:<简短判断>,parallel:assess|skip,goal:recommend|skip,verification:assess|skip,documentation:recommend|skip},parallelPlan?:<parallel-plan 的完整输入>,verificationRequest?:<verification-policy 的完整输入>}。不能编造事实或授权；confidence 是自评，不是正确性证明。'
-    + '\n在业务写入或启用额外流程前，按 WORKFLOW_COMMAND 的 executable 和 args 原样调用，结构化输入经 stdin 传入；WORKFLOW_SHELL_COMMAND 是本机 ' + (process.platform === 'win32' ? 'PowerShell' : 'POSIX shell') + ' 的等价命令。只读任务不写请求文件。没有当前身份、结果无效或 NEEDS_FACTS 时不回退成关键词自动启用；保留串行/任务清单及必需验证，补足最小证据后再判断。'
+    + '\n结构化输入：{schema:1,context:<上方原样对象>,model:{schema:1,bindingDigest:<上方绑定值>,taskId:<当前任务ID>,intent:question|read-only|execute|continuation|unclear,confidence:low|medium|high,sourceRefs:[<真实来源>],reason:<简短判断>,parallel:assess|skip,goal:recommend|skip,verification:assess|skip,documentation:recommend|skip},parallelPlan?:<parallel-plan 的完整输入>,verificationRequest?:<verification-policy 的完整输入>}。严禁虚构事实/授权，confidence 仅自评。'
+    + '\n业务写入或启用额外流程前，原样调用 WORKFLOW_COMMAND 的 executable 和 args，stdin 传上方结构。WORKFLOW_SHELL_COMMAND 为 ' + (process.platform === 'win32' ? 'PowerShell' : 'POSIX shell') + ' 等价命令。只读禁写请求文件。缺当前身份、结果无效或 NEEDS_FACTS 则串行，保留清单及必需验证，补证重判，禁按词启用。'
     + '\n只读检查可并行、无需征求；' + (readOnly ? '本轮只展示计划，不启动实施、不派发。' : approval)
-    + '未确认按不建目标、不成文、不启用并行处理，不依据模型建议调用 CreateGoal。'
+    + '未确认不建目标、不成文、不启用并行。不依据模型建议调用 CreateGoal。'
     + (readOnly || verification ? '\n保留必需验证，跳过可选选档。'
-      : '\n验证选档须给真实 facts/checks/baseline，taskId 绑定当前任务，sessionId/workspaceKey/requestMessageId 与本轮 context 一致；执行前按裁决展示推荐档与四个选项，取得明确选择，未答复/取消不默认档。没有 resolveAuthority 仍为咨询模式，不调用 applyChoice/beginVerification。skip 不能删除必需验证或降低发布检查。'
-        + '\nfacts.uncertainty 描述动作风险；只是结论尚待取证时写 uncertaintyScope=conclusion（仅本地+可逆+非敏感+低影响低风险免阻断并标注结论待取证，高风险仍 NEEDS_FACTS）。')
-    + '\n继续同一任务先核对既有计划、目标和明确答复；已有适用选择不重复询问，拒绝/取消不催问，范围或事实改变重新判断。所有裁决只是建议，不发放创建目标、派发、写入、安装、发布或生产操作权限。';
+      : '\n选档用真实 facts/checks/baseline，taskId 指当前任务，sessionId/workspaceKey/requestMessageId 须匹配 context。执行前展示裁决推荐档和四个选项，须明确选择，取消/未答无默认。缺 resolveAuthority 仅咨询，禁调 applyChoice/beginVerification。skip 保留必需验证及发布门槛。'
+        + '\nfacts.uncertainty 指动作风险。仅结论待证写 uncertaintyScope=conclusion，限本地、可逆、非敏感、低影响低风险时标待证放行，高风险仍 NEEDS_FACTS。')
+    + '\n续做先核对计划、目标与答复。已选不重问，拒绝/取消不催，范围或事实变更重判。裁决不授权建目标、派发、写入、安装、发布或生产操作。';
 }
 function evaluateWorkflowDecision(input, expectedBinding) {
   workflowObject(input, ['schema', 'context', 'model', 'parallelPlan', 'verificationRequest'], 'INVALID_WORKFLOW_DECISION');

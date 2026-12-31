@@ -16,22 +16,24 @@
 
 ## 15 个个人技能的对应关系
 
+在当前客户端根目录运行 `node ./scripts/skill-load.cjs "技能名"`，按结果中的实际路径读取。表中“同名技能”用左栏名称查询，`local-skill-quality` 的三个旧名都由 `skill-authoring-closure` 承接，命中后按旧名读对应参考页。插件、按需库和规则版的可用项随装配而异。
+
 | Codex 个人技能 | Qoder 当前承接 | 状态与独有边界 |
 | --- | --- | --- |
-| `local-api-contracts` | [同名技能](../../local-api-contracts/SKILL.md) | 正文已覆盖；按项目实际接口和版本执行 |
-| `local-browser-e2e` | [同名技能](../../local-browser-e2e/SKILL.md) | 基本流程已覆盖；已补入动效/主题的可观察验收，避免只看 class、动画数或静态截图 |
-| `local-db-migrations` | [同名技能](../../local-db-migrations/SKILL.md) | 正文已覆盖；迁移、数据与环境授权另核 |
-| `local-frontend-a11y` | [同名技能](../../local-frontend-a11y/SKILL.md) | 正文已覆盖；随受影响交互检查，不扩成所有前端任务的固定审计 |
-| `local-performance-evidence` | [同名技能](../../local-performance-evidence/SKILL.md) | 正文已覆盖；基线、瓶颈、对照和停止条件随真实任务确定 |
-| `local-rust-engineering` | [同名技能](../../local-rust-engineering/SKILL.md) | 正文已覆盖；沿项目锁定工具链与运行边界 |
-| `local-spring-mybatis` | [同名技能](../../local-spring-mybatis/SKILL.md) | 正文已覆盖；不以通用建议覆盖仓库 JDK/Spring 版本 |
-| `local-parallel-write` | [parallel-orchestration](../../parallel-orchestration/SKILL.md) 及包内计划、上下文和写入工具 | 已有可执行承接；基线/ownedPaths/依赖、共享 Git 配置、逐提交范围和真实集成验收都须保留；worktree 不是安全沙箱 |
-| `local-skill-quality` | [引用审计](../../skill-authoring-closure/references/skill-reference-integrity-audit/SKILL.md)、[描述路由](../../skill-authoring-closure/references/skill-description-route-cue-rewrite/SKILL.md)、[能力让渡](../../skill-authoring-closure/references/skill-trim-with-capability-transfer/SKILL.md)及落地闭环 | 方法已有分工；已增强引用覆盖及错误分类，保留嵌套/中文/多扩展名、递归终止和读取失败边界 |
+| `local-api-contracts` | 同名技能 | 正文已覆盖；按项目实际接口和版本执行 |
+| `local-browser-e2e` | 同名技能 | 基本流程已覆盖；已补入动效/主题的可观察验收，避免只看 class、动画数或静态截图 |
+| `local-db-migrations` | 同名技能 | 正文已覆盖；迁移、数据与环境授权另核 |
+| `local-frontend-a11y` | 同名技能 | 正文已覆盖；随受影响交互检查，不扩成所有前端任务的固定审计 |
+| `local-performance-evidence` | 同名技能 | 正文已覆盖；基线、瓶颈、对照和停止条件随真实任务确定 |
+| `local-rust-engineering` | 同名技能 | 正文已覆盖；沿项目锁定工具链与运行边界 |
+| `local-spring-mybatis` | 同名技能 | 正文已覆盖；不以通用建议覆盖仓库 JDK/Spring 版本 |
+| `local-parallel-write` | `parallel-orchestration` 及包内计划、上下文和写入工具 | 已有可执行承接；基线/ownedPaths/依赖、共享 Git 配置、逐提交范围和真实集成验收都须保留；worktree 不是安全沙箱 |
+| `local-skill-quality` | `skill-reference-integrity-audit`、`skill-description-route-cue-rewrite`、`skill-trim-with-capability-transfer` 及落地闭环 | 方法已有分工；已增强引用覆盖及错误分类，保留嵌套/中文/多扩展名、递归终止和读取失败边界 |
 | `windows-project-workflow` | 现有 Windows Shell 技能、完整工作流规则 | 已补入实际 argv 对照、解释器/编码/退出码诊断；多栈预检方法由完整工作流与现有专项技能承接。不得统一全机工具链或执行 setup/build 猜版本 |
-| `local-development-delivery` | [verify-before-claim](../../verify-before-claim/SKILL.md)、[分享包发布](../../share-package-release/SKILL.md)、[仓库文档](../../write-repowiki/SKILL.md) | 已补入通用开发交付参考：行为→可分享实现→依赖→接线→真实触发→结果，以及干净安装/旧环境增量与独立实装 |
-| `github-ci-evidence` | [CI 定性](../../diagnose-github-actions-quota/SKILL.md)、[成本审计](../../audit-ci-cost-levers/SKILL.md) | 已有同域入口；零步骤/404/短运行时间只作线索，必须核对真实 job/step/annotations 与可比成功 run；费率和额度现查 |
-| `self-evolution` | [同名技能](../../self-evolution/SKILL.md)与 Node 记录/暂停/快照/回退工具 | 方法和可执行机制已有承接；不搬 Python 状态库或个人历史。经验门槛、暂停、当前授权与回退后置摘要都要保留 |
-| `local-chat-continuation` | [接续审计](../../continuation-state-audit/SKILL.md)、[目标执行](../../goal-driven-execution/SKILL.md)、checkpoint/队列检查 | 通用交接方法已有；Codex 原生线程/写入者验收器不能当 Qoder 原生适配。用目标宿主入口证明实际继续，创建 ID 或保存文件不算接续完成 |
+| `local-development-delivery` | `verify-before-claim`、`share-package-release`、`write-repowiki` | 已补入通用开发交付参考：行为→可分享实现→依赖→接线→真实触发→结果，以及干净安装/旧环境增量与独立实装 |
+| `github-ci-evidence` | `diagnose-github-actions-quota`、`audit-ci-cost-levers` | 已有同域入口；零步骤/404/短运行时间只作线索，必须核对真实 job/step/annotations 与可比成功 run；费率和额度现查 |
+| `self-evolution` | 同名技能与 Node 记录/暂停/快照/回退工具 | 方法和可执行机制已有承接；不搬 Python 状态库或个人历史。经验门槛、暂停、当前授权与回退后置摘要都要保留 |
+| `local-chat-continuation` | `continuation-state-audit`、`goal-driven-execution`、checkpoint/队列检查 | 通用交接方法已有；Codex 原生线程/写入者验收器不能当 Qoder 原生适配。用目标宿主入口证明实际继续，创建 ID 或保存文件不算接续完成 |
 | `local-native-computer-use` | 现有桌面自动化、UI 取证与 CUA 守卫 | 方法可提炼；Codex 原生包、REPL 模块与服务端点属于宿主。先后台接口，再合适的电脑控制；每次输入绑定准确窗口并读回结果，未知状态不盲目重放 |
 
 本机七个 `local-*` 专项技能去掉元数据后，有六个正文已经相同；浏览器技能新增的动效/主题参考是此次发现的实质差异。不同 description 不自动等于功能缺失。
@@ -50,5 +52,3 @@
 ## 官方资料与安装边界
 
 OpenAI 的技能机制采用按需披露，名称/描述用于选择，正文与资源按任务加载；本图将方法适配到 Qoder 自己的发现与安装入口。会话、权限、连接器及服务由目标宿主提供，不随本包获得。参考 [Build skills](https://learn.chatgpt.com/docs/build-skills) 与 [Codex App Server](https://learn.chatgpt.com/docs/app-server)。
-
-表内链接指向分享包内的来源地图，并不代表每个可选技能已经安装。实际调用先从当前客户端检索已安装入口；按需技能单独安装不自动带入全部地图条目。

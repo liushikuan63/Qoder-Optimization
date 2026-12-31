@@ -213,6 +213,8 @@ Details: [installation and tiers](README-安装说明.md), [working rules](Qoder
 
 ### Catalog snapshot
 
+Read the selected `SKILL.md` first, then follow the links for the task at hand. Keep each skill’s `references/` directory with its entry when copying it. The installer includes these files. In `model` mode, `WORKFLOW_BINDING` identifies the request and `WORKFLOW_COMMAND` supplies the executable and arguments.
+
 In the catalog generated on 2026-12-29, 5 core skill descriptions total 1,046 characters; all 166 skill descriptions total 35,437 characters. The core descriptions are 3.0% of the full catalog description text. These figures sum each catalog description's JavaScript string length; they do not measure total prompt tokens.
 
 ### Requirements and limits
@@ -457,6 +459,8 @@ node ~/.qoder/scripts/build-skills-index.cjs
 详细说明见[安装与分层](README-安装说明.md)、[工作约定](Qoder-AI编码通用规则.md)、[验证证据](skills/verify-before-claim/SKILL.md)、[守卫接线](hooks/README-hooks.md)和[机制说明](scripts/README-rule-enforcement.md)。
 
 ### 目录快照
+
+先读命中的 `SKILL.md`，按当前步骤打开对应清单与示例。安装器随技能复制 `references/`，手动复制时也要带上它。`model` 模式用 `WORKFLOW_BINDING` 标识本轮请求，用 `WORKFLOW_COMMAND` 提供可执行文件和参数。
 
 截至 2026-12-29 生成的目录，5 个常驻技能的描述共 1,046 字符；166 个技能的描述共 35,437 字符。常驻描述占全部技能描述文本的 3.0%。数据按 catalog 中 description 的 JavaScript 字符串长度求和，不是完整提示词 token 数。
 
