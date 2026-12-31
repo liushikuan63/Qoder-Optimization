@@ -9,6 +9,7 @@ const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const installer = require('../scripts/install-package.cjs');
 const profile = require('../scripts/workflow-profile.cjs');
+const { refsIn } = require('../scripts/skill-reference-integrity.cjs');
 
 test('manual hook template matches the installed workflow events, matchers and timeouts', () => {
   const { hooks } = JSON.parse(fs.readFileSync(path.join(root, 'hooks', 'hooks.example.json'), 'utf8'));
@@ -126,6 +127,50 @@ test('Windows keeps the same Node command across extension casing, without accep
   }
 });
 
+test('installed prompt, rule and core skill sizes stay bounded without truncating requests', t => {
+  const f = fixture(t);
+  assert.equal(f.install().ready, true);
+  const prompt = '什么是闭包？';
+  const run = f.run('rules-reminder.js', {
+    hook_event_name: 'UserPromptSubmit', cwd: f.home, session_id: 'budget', request_message_id: 'question', prompt,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const note = JSON.parse(run.stdout).hookSpecificOutput.additionalContext;
+  const [reminder, workflow] = note.split('\n【工作方式 · 模型判断】');
+  assert.ok(workflow && workflow.includes('WORKFLOW_BINDING ') && workflow.includes('完整用户消息为准】' + prompt));
+  assert.match(reminder, /先只读预览命中范围/);
+  assert.match(reminder, /沉默.*取消.*不授权/);
+  assert.match(reminder, /重置/);
+  assert.match(reminder, /只读.*零文件写入/);
+  // UTF-8 is reproducible across hosts. Exclude machine fields with variable paths and binding IDs.
+  const sizes = {};
+  function budget(label, body, limit) {
+    const bytes = Buffer.byteLength(body.replaceAll('\r\n', '\n'));
+    if (bytes > limit) sizes[label] = { bytes, limit };
+  }
+  budget('static reminder', reminder, 3100);
+  budget('workflow prose and schema', workflow.split('\n').filter(line => !line.startsWith('WORKFLOW_')).join('\n'), 2300);
+  const read = rel => fs.readFileSync(path.join(f.client, rel), 'utf8');
+  budget('managed rules', Object.keys(profile.RULES).map(read).join('\n'), 14336);
+  for (const name of profile.CORE_SKILLS) {
+    const installed = path.join(coreSkillTier(name), name);
+    const entry = read(path.join(installed, 'SKILL.md'));
+    budget(name, entry, 12288);
+    // Moving detail out of the entry saves context only if the installed link still works.
+    const docs = new Set(['SKILL.md']);
+    for (const doc of docs) {
+      const source = fs.readFileSync(path.join(root, 'skills', name, doc), 'utf8');
+      assert.ok(source.trim(), name + ': empty document ' + doc);
+      assert.equal(read(path.join(installed, doc)), source, name + ': ' + doc);
+      // Follow Markdown links from the document that contains them, including merged skills.
+      for (const ref of refsIn(source)) {
+        const target = ref.split('#')[0];
+        if (target.endsWith('.md')) docs.add(path.join(path.dirname(doc), target));
+      }
+    }
+  }
+  assert.deepEqual(sizes, {});
+});
 test('clean complete installation supplies bounded clarify/grill policy and usable kickoff fields', t => {
   const f = fixture(t), result = f.install();
   assert.equal(result.ready, true);

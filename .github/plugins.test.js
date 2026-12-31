@@ -95,7 +95,17 @@ test('standalone ZIPs and the marketplace contain the same independent, document
   const get = file => files.get('plugins/' + file).toString();
   assert.match(get('qo-planning/commands/grill-me.md'), /\.\.\/references\/clarification\.md.*\.\/clarify\.md/);
   assert.match(get('qo-planning/commands/clarify.md'), /\/qo-planning:grill-me/);
-  assert.match(get('qo-planning/references/clarification.md'), /\/qo-planning:clarify/);
+  const clarify = get('qo-planning/references/clarification.md');
+  assert.match(clarify, /\/qo-planning:clarify/);
+  // Standalone planning keeps the human decision rules even though the host owns the hook.
+  assert.match(clarify, /含混自检/);
+  assert.doesNotMatch(clarify, /ambiguity-core[.]cjs|AMBIGUITY_COMMAND/);
+  const verify = 'qo-acceptance/skills/verify-before-claim/';
+  for (const file of ['SKILL.md', 'references/evidence-audit.md']) {
+    assert.ok(get(verify + file).includes('node "<插件根>/scripts/evidence-audit.cjs"'), file);
+  }
+  assert.ok(files.has('plugins/qo-acceptance/scripts/evidence-audit.cjs'));
+  assert.ok(files.has('plugins/qo-acceptance/scripts/evidence-audit.test.js'));
   assert.match(get('qo-acceptance/agents/runtime-truth-verifier.md'), /- qo-acceptance:verify-before-claim\s+mcpServers:\s+- dbhub/);
   assert.ok(files.has('plugins/qo-acceptance/scripts/verification-policy.cjs'));
   assert.ok(files.has('plugins/qo-acceptance/scripts/verification-benchmark.cjs'));

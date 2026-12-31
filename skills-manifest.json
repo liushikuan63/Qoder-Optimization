@@ -702,7 +702,7 @@
   {
    "name": "skills-router",
    "tier": "core",
-   "files": 4
+   "files": 6
   },
   {
    "name": "spa-loading-hang-triage",
@@ -782,12 +782,12 @@
   {
    "name": "verify-before-claim",
    "tier": "core",
-   "files": 9
+   "files": 14
   },
   {
    "name": "verify-ui-in-browser",
    "tier": "core",
-   "files": 25
+   "files": 29
   },
   {
    "name": "verify-windows-cmd-tool",
@@ -802,7 +802,7 @@
   {
    "name": "vibecoding-doc",
    "tier": "core",
-   "files": 16
+   "files": 23
   },
   {
    "name": "visual-parity",

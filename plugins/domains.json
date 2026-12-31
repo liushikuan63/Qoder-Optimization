@@ -2,7 +2,7 @@
   "plugins": [
     {
       "name": "qo-planning",
-      "version": "0.4.6",
+      "version": "0.4.7",
       "description": "需求与计划 · 澄清需求、编写 PRD、评审方案和拆分目标。",
       "skills": ["deliver-prd", "interrogate", "goal-driven-execution", "counterexample-driven-plan-review", "i-have-adhd"],
       "commands": ["clarify", "grill-me"],
@@ -10,7 +10,7 @@
     },
     {
       "name": "qo-engineering",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "工程与评审 · 架构设计、改动影响、代码评审、协作编辑与 PR 交付。",
       "skills": ["architecture-designer", "blast-radius", "comment-review", "concurrent-edit-attribution-check", "foreign-subsystem-reuse-probe", "long-task-merge-takeover", "open-code-review-delegate", "reference-contract-to-domain-migration", "safe-text-editing", "ship-clean-pr", "structured-edit-safety", "versioned-workspace-freshness-audit", "why-from-record", "svn-branch-copy-merge"],
       "optionalSkills": ["repair-contract"],
@@ -19,7 +19,7 @@
     },
     {
       "name": "qo-continuity",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "会话与接续 · 提取对话证据、核对上下文与任务队列状态。",
       "skills": ["chat-session-evidence-extraction", "context-continuity-verification", "continuation-state-audit", "dsh-session-format-debug", "session-handoff-recovery-verify"]
     },
@@ -31,7 +31,7 @@
     },
     {
       "name": "qo-acceptance",
-      "version": "0.4.6",
+      "version": "0.4.7",
       "description": "交付验收 · 浏览器端到端验证、部署复核、性能与运行期证据。",
       "skills": ["cross-frame-drag-drop-verification", "headless-spa-screenshot", "local-browser-e2e", "local-performance-evidence", "remote-control-plane-review", "user-side-deploy-verify", "verify-before-claim", "verify-ui-in-browser"],
       "agents": ["deploy-verifier", "runtime-truth-verifier"],
@@ -40,7 +40,7 @@
     },
     {
       "name": "qo-readiness",
-      "version": "0.4.7",
+      "version": "0.4.8",
       "description": "项目交付文档 · 编排开发任务、审查生产就绪条件、校验报告与仓库 Wiki。",
       "skills": ["production-readiness-audit", "vibecoding-doc", "write-repowiki", "generated-artifact-content-audit"],
       "scripts": ["work-queue-check.js"]
@@ -60,7 +60,7 @@
     },
     {
       "name": "qo-api",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "API 与集成 · 接口契约、从代码生成对接文档、OAuth 登录与静态文档部署。",
       "skills": ["api-doc-from-code-evidence", "local-api-contracts", "knife4j-static-deploy", "oauth-login-failure-triage", "readonly-api-handoff-delivery"],
       "scripts": ["integration-doc-check.cjs"]
@@ -97,7 +97,7 @@
     },
     {
       "name": "qo-messaging",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "description": "消息与实时通信 · Kafka、RabbitMQ、WebSocket 与投递验证。",
       "skills": ["kafka-best-practices", "mq-delivery-truth-verification", "rabbitmq-expert", "realtime-channel-delivery-triage", "mq-consume-volume-forensics"]
     },

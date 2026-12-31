@@ -16,11 +16,13 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 1. **结构层 rubric**（每条都要能判红）：层次与间距节奏、对齐与视觉重心、信息密度、颜色语义与对比、状态覆盖（默认 / hover / active / disabled / 主题切换）、空态 / 加载 / 错误 / 窄屏四态。按实际问题给出证据；没有问题时写已查范围与依据，不凑问题数量。
 2. **细节精修**：按需读 `better-ui`（圆角、视觉对齐、阴影层级、图标与切换、微交互精确值）与 `better-typography`（字阶、行高、换行与截断、标点）；建站审美用 `design-taste-frontend`，AI 味的确定性检测用 `impeccable detect`。**表格布局不靠肉眼**：按 [references/table-layout-checklist.md](references/table-layout-checklist.md) 量测并跑 §三 的 `assert-no-wrap.cjs` / `assert-column-align.cjs`。
 3. **负对照**：在自有隔离实例或既有缺陷量测件上确认间距 / 对比断言能失败；不为了制造负例破坏共享或生产页面。未做负对照时明确判据未验证。
-4. **落证据**：汇报写“哪项 / 证据（截图、计算样式、像素差）/ 结论”；没做就写“审美门未做 + 原因”，不得用“看起来不错”结案。
+4. **落证据**：汇报写“哪项 / 证据（截图、计算样式、像素差）/ 结论”；没做就写“审美门未做 + 原因”，不得用“看起来不错”结案。视觉审阅清单与 ROI/审阅 manifest 见 [references/visual-review.md](references/visual-review.md)。
 5. **量化内缩与布局契约门**：涉及列表/表单/卡片布局时，用可失败脚本检查四向内缩、列表塌陷、分页间距、真实滚动容器的横向溢出和声明路由覆盖率。**项目布局契约优先**；12px 水平 / 8px 垂直、分页间距 8–20px、底部留白 ≤40px 是随包样例默认值，不是所有产品的通用要求，采用前记录适用契约及理由，不为通过而放宽阈值。流程见 [references/edge-gutter-layout-checklist.md](references/edge-gutter-layout-checklist.md)，脚本见 §三。负对照可用已知缺陷量测件，或在自有隔离实例使用 `probeCss` / `clearTransitionResidue:false`；报告注入范围，恢复后重测，注入轮不能当交付证据。
 6. **控件落位检查**：元素存在、页面不报错，不等于位置合理。对本次新增或移动的每个控件，先记录它应与哪组控件同行，或应独立成块，再量测 DOM 几何。控件条带高度至少为控件高度 + 8px；同组控件按垂直中心差 ≤2px 判断同行；独立控件到最近相邻区块的间距至少 8px。8px / 2px 是样例默认值，使用前按项目契约确认。运行 `scripts/assert-control-placement.cjs --selftest`；负例应判红，正例应判绿。量测件必须同时提供 `siblings` 和 `neighbors` 数组，独立成块时至少提供一个有效相邻区块矩形。真实 UI 验收记录量测文件路径和退出码。
 
 ## 一、标准验收流程
+
+常见回归判据见 [references/ui-regression.md](references/ui-regression.md)，布局量测与修复见 [references/layout-measurement.md](references/layout-measurement.md)。
 
 1. 启动服务：后端与前端各自起好（示例：`yarn run start:community:hot`，127.0.0.1:8889）。
 2. 用真实浏览器走**完整用户路径**，包含**负向用例**（无权限 / 未登录 / 边界输入）。
@@ -87,6 +89,8 @@ description: "触发：前端验收、UI 验证、打开界面、dev server、pl
 ## 三、视口尺寸与宿主能力
 
 先读取实际视口、DPR 与可见性，不沿用其他会话的固定尺寸；有 viewport/resize 仿真优先使用，结束恢复；无该能力时用项目已有浏览器测试、隔离后台浏览器或同源 iframe；没有真实运行的断点明确标未验证，CSS 注入不冒充真实响应式实测。多断点按 [references/multi-breakpoint-checklist.md](references/multi-breakpoint-checklist.md) 检查横向溢出、sticky、触控目标、IME、矮屏关键操作及合法滚动，并在自有隔离实例验证负对照。机器判据脚本（`assert-shortscreen.cjs`、`assert-scrollbar.py`、`assert-edge-gutter.cjs`、`harness-inset-probe.cjs`、`assert-layout-collapse.cjs`、`harness-layout-probe.cjs`、`assert-no-wrap.cjs`、`assert-column-align.cjs`）的参数、退出码与六个真跑坑（表头进文本轴 / 外层 overflow-x:hidden 恒 0 / settle 后二次量测 / 超时后冻结读数 / 隐藏标签页 rAF 节流 / 超时定时器未 clear）见 [references/viewport-host-and-scripts.md](references/viewport-host-and-scripts.md)。
+
+视口异常、非网页交付或编写 E2E 时先读[浏览器与原生端检查](references/browser-and-native.md)。
 
 ## 三·五、贴边与布局塌陷的根因修法（改哪儿，而不是调阈值）
 

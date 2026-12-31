@@ -25,6 +25,8 @@ when_to_use: 需求模糊或要生成 Vibecoding 文档/规格；项目缺 AGENT
 
 ## 1. 宪法：AGENTS.md 作为统一入口
 
+创建或调整 AGENTS.md 时按[项目入口与多工具桥接](references/project-entry.md)写地图、启动和验证命令、禁区与按需索引。
+
 **事实（2026-10 核实）**：AGENTS.md 已被 60k+ 开源项目采用，由 Linux Foundation 下的 Agentic AI Foundation 托管；Claude Code 只在工作目录及上层**没有 CLAUDE.md** 时才读 AGENTS.md。所以做法是"一份事实、多工具入口"，而不是复制五份长文：
 
 | 工具 | 默认读什么 | 桥接方式 |
@@ -78,6 +80,8 @@ when_to_use: 需求模糊或要生成 Vibecoding 文档/规格；项目缺 AGENT
 - 容量按"加载频率"定价：每轮都加载的才配放根文件；偶尔用的放子文件，用路径指针引用。
 
 ## 3. 风险分级：先决定仪式强度，再决定写多少
+
+写作示例与风险分级模板见[风险分级与写作示例](references/spec-writing.md)。
 
 | 强度 | 判据 | 产物 | 默认**不做** |
 |---|---|---|---|
@@ -151,6 +155,8 @@ when_to_use: 需求模糊或要生成 Vibecoding 文档/规格；项目缺 AGENT
 
 ### 4.1 整体新建：一稿成型 spec（greenfield）
 
+完整规格要求见[整体新建规格](references/greenfield.md)。
+
 **触发**：从零新建、无存量系统；交付物能在单篇说清（单页站、落地页、单场景原型、演示页、小程序单流程）；内容与视觉精度要求高；希望 AI 一次成形而不是多批增量。
 
 **形态**：仍是 `spec.md`（顶部写 `形态: 整体新建`），不是新文件类型。四层分工不变：spec 定完整交付契约；`plan.md` / `tasks.md` 只在实现需要分步或多方协作时才补。
@@ -197,6 +203,8 @@ spec 与提示词的读者是模型，写法含糊就靠猜。所有 vibecoding 
 关键约束放开头与验收处各一次（首尾），不要只埋在中段。
 
 ## 5. 计划：plan.md ≤60 行 + tasks.md 一卡一验收
+
+计划、任务卡与阶段门的完整格式见[计划、任务卡和阶段门](references/implementation-plan.md)。
 
 **plan.md**（短生命周期快照，获批即用，不长期维护）：
 
@@ -297,6 +305,8 @@ spec 与提示词的读者是模型，写法含糊就靠猜。所有 vibecoding 
 
 ## 8. 验证闭环替代"自述完成"
 
+验证闭环与最终检测审计细则见[验证闭环与最终检测审计](references/delivery-audit.md)。
+
 按顺序跑，退出码进判据：**typecheck → lint → 单元/属性 → 契约/集成 → 端到端（有 UI 时）**。
 
 - 真实输出写入 `IMPLEMENTATION_LOG.md`：命令 / 退出码 / 最后 30 行 / 最小复现 / 时间。
@@ -330,7 +340,7 @@ node "<当前已绑定客户端绝对路径>/scripts/readiness-report-check.cjs"
 
 ## 9. 运行时提示词模板（每轮真正发出去的）
 
-按阶段直接复用现成模板：初始化 AGENTS.md（只读）、只读研究 → 60 行计划、单任务实现、整体新建（一稿成型）、checkpoint / 压缩、子 agent 委托；模板全文见 [references/runtime-prompt-templates.md](references/runtime-prompt-templates.md)。执行面只发英文，审阅面中文 + English 双语（§9.5）。
+按阶段直接复用现成模板：初始化 AGENTS.md（只读）、只读研究 → 60 行计划、单任务实现、整体新建（一稿成型）、checkpoint / 压缩、子 agent 委托；模板全文见 [references/runtime-prompt-templates.md](references/runtime-prompt-templates.md)，英文运行时模板另见 [references/runtime-prompts.md](references/runtime-prompts.md)。执行面只发英文，审阅面中文 + English 双语（§9.5）。
 
 ## 9.5 双语交付与英文投喂（全部 vibecoding 载体适用）
 
@@ -350,6 +360,8 @@ node "<当前已绑定客户端绝对路径>/scripts/readiness-report-check.cjs"
 10. **双语**了吗（§9.5）：审阅件是否中文 + English 成对且语义等价？真正发给模型的提示词是否只含英文版本（无中文副本）？
 
 ## 11. 出稿后必跑校验（结构判据）
+
+文档校验、反例与需求扩维见[文档校验与反例](references/document-checks.md)。
 
 ```bash
 node ~/.qoder/skills/vibecoding-doc/scripts/check-vibecoding-doc.js <AGENTS.md | spec.md | plan.md | tasks.md | 任务包目录 | 单篇 .md>

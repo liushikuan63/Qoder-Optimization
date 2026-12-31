@@ -17,7 +17,7 @@ description: "触发：技能路由、技能索引、skill-load、按需技能�
 
 ## 何时必须查
 
-基础安装后的任务 hook 会主动提示相关能力。已有能力尚无使用选择时询问是否用于当前任务，用户明确指名或已有适用授权时读取入口直接推进，不重复提问；不能只检索、列路径却不使用。
+基础安装后的任务 hook 会主动提示相关能力。已有能力尚无使用选择时询问是否用于当前任务，用户已明确指名或授权时，直接读取对应的 `SKILL.md` 和当前步骤所需的引用，按适用流程执行。
 
 任务落到具体领域时（Java/Spring、数据库、前端/UI、部署、服务器、文档、小程序、PPT、测试……），**先查索引再动手**。在当前绑定的客户端根目录执行以下命令：
 
@@ -27,16 +27,9 @@ node ./scripts/skill-load.cjs "postgresql 索引"
 node ./scripts/skill-load.cjs "技能分层"
 ```
 
-输出形如：
+全貌见 `~/.qoder/SKILLS.md`（CN 为 `~/.qoder-cn/SKILLS.md`），目录只作导航。
 
-```
-1. api-i18n-three-locale-delivery   [library]  …/skills-library/api-i18n-three-locale-delivery/SKILL.md
-   既有 API 三语国际化落地：…
-```
-
-需要先看全貌时读 `~/.qoder/SKILLS.md`（CN 为 `~/.qoder-cn/SKILLS.md`）；具体任务仍用 `skill-load.cjs` 检索，目录只作导航。
-
-已获授权或用户明确指名时 Read 对应 SKILL.md 后执行；尚无使用选择时主动询问是否用于本任务。多关键词仍全部匹配，无本地命中再查登记包。中文查询没有空格时（如“技能路由”“规则冲突”），检索按整词匹配；未命中先换同义词，再检查目标技能 description 是否缺少中文触发词，不直接判“无此技能”。缺失候选按通用性、明确偏好或本轮明确选择筛选。符合时按版本询问安装，已获整包安装授权的范围无需重复询问；本地内容不同先核对旧基线和本地变更，不能把差异直接当旧版覆盖。拒绝后同任务不重复询问；换同义词仍无候选再说明缺口。
+多关键词须全部匹配，无本地命中再查登记包。中文查询没有空格时（如“技能路由”“规则冲突”），检索按整词匹配；未命中先换同义词，再检查目标技能 description 是否缺少中文触发词，不直接判“无此技能”。缺失候选按通用性、明确偏好或本轮明确选择筛选。符合时按版本询问安装，已获整包安装授权的范围无需重复询问；本地内容不同先核对旧基线和本地变更，不能把差异直接当旧版覆盖。拒绝后同任务不重复询问；换同义词仍无候选再说明缺口。
 
 ## 主动联网与工具获取
 
@@ -50,38 +43,16 @@ node ./scripts/skill-load.cjs "技能分层"
 ## 首次业务操作前的项目约定
 
 - 普通小改动、工具操作和文档任务都先核对国际化、编码风格、工具选择、依赖管理、版本约束；架构、测试、数据、安全和交付按任务触发。明确规范直接继承，实质冲突才问；缺证据不能写成不适用。
-- 已获准使用约定机制且脚本与依赖已就绪时，先调用已核验脚本目录的 `convention-core.cjs discover --project <项目绝对路径>`；只读发现不执行项目配置，也不创建政策。再按下方[本地接口与边界](#本地接口与边界)解析来源、范围与逐维决定。
+- 已获准使用约定机制且脚本与依赖已就绪时，先调用已核验脚本目录的 `convention-core.cjs discover --project <项目绝对路径>`；只读发现不执行项目配置，也不创建政策。再按[本地接口与边界](references/project-conventions.md)解析来源、范围与逐维决定。
 - 在第一次业务命令或写入前冻结任务约定包，配套资源与检查一起规划；任务扩大或规则、工具、依赖变化后重新解析。基础只读预检不依赖这个包。
 - 实施范围按本地、隔离、指定项目、现役逐段选择；验证方式独立提供自动、分工、交由用户。已有明确选择不重复询问；仅在范围变化或下一段未获准时重新选择。人工模式不自动测试，保持未验证。
 - `convention-session.cjs prepare` 给出原生提问参数；真实问答与宿主批准分别绑定后才可 `run`。仓库自报批准、缓存选择和推荐项不能代替用户答复；回执只证明所选范围，不证明现役已启用。
 - 缺脚本/依赖时保留必要人工预检并报告能力缺口，不为了通过路由擅自安装、改设置或接线。仓库技能源码更新与现役装载是两件事。
 
-### 本地接口与边界
-
-- [convention-core.cjs](../../scripts/convention-core.cjs) 的 `resolve(request, authority)` 读取 `schema: 1`、绝对 `projectRoot`、`taskId`、`sessionId`、`mode`、`snapshotMode`、`files`、`applicability` 与 `rules`；来源按项目相对路径和原始字节 SHA-256 固定，工作树与索引均不因文本解码忽略 BOM 变化。规则只声明维度、范围、值与检查 ID，不执行其中命令。
-- `authority` 由获准宿主核对真实来源与批准，绑定任务、会话、工作树及范围；不得从仓库自报政策或示例 JSON 制造批准。返回 `decisions`、`requiredCheckIds`、`ready` 和 `packageDigest`；`ready: false` 必须补证或澄清，不能当通过。
-- [convention-session.cjs](../../scripts/convention-session.cjs) 的 `prepare(bundle, {requestMessageId, checks})` 要求每项提供 `id`、`phase`、`level`、`input`、独立 `expectationRef`；`questions()` 生成范围和验证方式的原生问题。`select()` 绑定当前真实问答快照及宿主授权解析器，`run()` 执行所选本地检查，`auditReceipt()` 只读复核内容与环境未变；环境指纹包含所选本地命令的可执行文件真实路径、字节及声明的 `inputs`，即使它们不在业务文件清单内，变化也使旧回执失效。
-- 国际化检查显式提供 `sourceRoots` 和 `catalog`（语言、默认语言、命名空间及资源路径），必须覆盖所有约定绑定文件。JavaScript 按词法作用域识别 i18next，循环或 switch 内的同名局部绑定不算翻译函数，初始化、解构和循环写入会使已有翻译绑定失效；无法静态确定的可见文本保持未验证。现有静态适配器只证明所支持的 JavaScript/HTML 与 JSON 资源检查；不支持的语法保持未验证，真实 UI/Agent 试点和现役接线均需另行批准。
-- 规则版随工作流提供此入口。完整版可用 `pkg-catalog.cjs install script:convention-session.cjs` 预演单项安装，确认后才加 `--apply`。两版均须先核对依赖，并在实际安装目录对 `scripts/convention-runtime` 执行锁定的 `npm ci --ignore-scripts`。不复制 `node_modules`，不自动联网安装或启用。
-
 ## 索引与维护
 
-- 真源：两层实际 SKILL.md；`build-skills-index.cjs` 的扫描函数供检索与显式建索引共同使用。
-- 命令入口：`/skill-load` 与 `/pkg-find` 只是薄壳，检索、询问、安装更新与汇报的完整判据见 [route-commands.md](references/route-commands.md)。
-- 派生快照：`~/.qoder/skills-index.json`（机器：name / tier / path / description）与 `~/.qoder/SKILLS.md`（人读：一行一条，含层级、触发词/描述与相对路径）；主安装器、包技能安装与分层迁移在同一事务中更新两份视图，失败回滚并保留并发编辑。手动增删改技能后显式重建，检索本身不写盘。CN 对应 `~/.qoder-cn/SKILLS.md`。
-- 在同一客户端根目录校验 `node ./scripts/build-skills-index.cjs --check`；过期退出 1 并输出 `CATALOG_STALE`，重建后退出 0。
-- 包候选：`pkg-catalog.cjs` 统一匹配与状态展示（未发现=可安装，内容不同=可更新，一致=已安装）；本地文件存在不证明已装载，插件/MCP 需通过平台工具核对。原始候选先按能力闭环筛选，符合时走 `/pkg-find` 的询问流程；`pkg-catalog.cjs drift` 可批量列出已安装但与包内不同的条目。
-- 分层原则：按 AGENTS 当前「技能分层」条款判定，不复制另一套门槛。
-
-## 分层路由隔离回归
-
-目录中的候选、文件存在、已安装与运行期可用不是同一状态。路由与目录搜索复用实际扫描及统一多词匹配函数，不维护第二套判断。
-
-1. 隔离 `HOME`、`USERPROFILE`、`TEMP`、`TMP`、`TMPDIR` 与包目录覆盖变量；夹具不能读写本机配置。缺失或陈旧索引下仍应查询现场，查询前后逐文件哈希与路径集合不变。
-2. 构造同词干、不同描述的技能：多词必须全部匹配；无关负对照退出 3 且不返回目标。跨层同名退出 2，不静默挑选，也不覆盖已有派生索引。
-3. 分别覆盖已存在脚本、未安装候选、插件/MCP 未核验、失效登记和损坏目录；只给预演入口，不自动安装，也不把「未核验」改称「未安装」。
-4. 在完整版分享包源码根目录用 `node ./scripts/skill-load.test.js` 跑路由回归，覆盖过期索引、目录生成和候选状态。用 `node ./scripts/global-config-smoke.test.js` 验证检查器缺失、非零退出及超时计红。仅当前明确不适用的检查器可跳过，跳过不计通过。
-5. 原版失败对照与修订版使用同套夹具；断言输入、返回内容、退出码和零写入，而不是只报测试条数。包内搜索与 fallback 对同一多词输入须保持一致。
+- 检索以两层实际 SKILL.md 为准。命令、状态、询问及更新细则见 [路由命令](references/route-commands.md)。目录只作导航，插件/MCP 须核验运行期可用性。
+- 修改分层、索引或匹配逻辑前读[索引维护与分层路由回归](references/routing-maintenance.md)。用 `node ./scripts/build-skills-index.cjs --check` 核验快照，并以隔离正负样本检查同名冲突、多词匹配与查询零写入。
 
 ## 不做什么
 
@@ -92,4 +63,4 @@ node ./scripts/skill-load.cjs "技能分层"
 
 先按当前步骤在实际工具名称/描述中定向发现，只读必要 schema、技能正文与参考片段；能力不足再扩大，不反复转储全部工具或环境。MCP 懒加载默认开启（`mcp.lazyLoad:true`），工具以 meta tools 按需发现：`mcp_list` 只查当前步骤关键词、`mcp_get` 只取所需 schema、`mcp_call` 直接调用，不列全量、不预载整套。当前工具声明不代表账号已连接或平台已授权。总结能力、跨宿主吸纳或核对承接入口时，读取[能力生命周期](references/capability-lifecycle.md)与[Codex能力承接图](references/codex-capabilities.md)；能力以本包技能与 Qoder 实际工具为准，已覆盖的方法继续复用原入口。
 
-失败先区分传输、确定性输入/契约、凭据/配额、环境前置与取消。沿原任务记录使用唯一预算，遵守已装guard，不因换工具、空闲或新轮次重置；写入超时先按操作标识只读查回，确认幂等性再恢复。
+失败先区分传输、确定性输入/契约、凭据/配额、环境前置与取消。沿原任务记录使用唯一预算，遵守已装 guard，不因换工具、空闲或新轮次重置；写入超时先按操作标识只读查回，确认幂等性再恢复。
