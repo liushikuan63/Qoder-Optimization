@@ -165,7 +165,7 @@ description: "触发：检查排错、证据审计、验收、测试判据、全
 
 - 报告顶层写 `requirements: [{id, text, checkIds}]`，每条用户需求至少映射到一个检查；没有映射、或映射的检查未验证，审计判红。
 - 报告顶层写 `lastChangeAt`（最后一次改动的 ISO 时间），每条证据记录写 `finishedAt`；证据早于最后一轮改动会被判红。
-- 运行 `node ~/.qoder/scripts/evidence-audit.cjs <report.json>`，只有 PASS（退出 0）才能宣布完成；INCOMPLETE / PARTIAL 必须继续补证或写明未验证。
+- 代入实际路径运行 `node "<当前已绑定客户端绝对路径>/scripts/evidence-audit.cjs" "<report.json>"`。脚本缺失时按上方审计清单检索，只有 PASS（退出 0）才能宣布完成。INCOMPLETE / PARTIAL 继续补证或写明未验证。
 
 典型返工形态与可失败判据见 [references/rework-guard.md](references/rework-guard.md)。
 
